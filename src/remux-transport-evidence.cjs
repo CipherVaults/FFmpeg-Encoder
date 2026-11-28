@@ -35,14 +35,20 @@ function codecParameters(stream, admitted, asc) {
   if (!Number(v.trailing_padding || 0)) delete v.trailing_padding;
   return sha(JSON.stringify(remuxCodecParameters(v)));
 }
-function binaryPacketSink(rows, consume, signal, waitForRow) {
+function binaryPacketSink(rows, consume, signal, waitForRow, nativePes = false) {
   let ordinal = 0, filled = 0, buffer = null;
-  function start(record) {
+  function packetSize(record) {
     const size = Number(record?.size);
     need(Number.isSafeInteger(size) && size > 0 && size <= MAX_BINARY_PACKET_BYTES
       && /^SHA256:[a-f0-9]{64}$/i.test(record?.data_hash || ''),
     BINARY_PROJECTION, 'Source packet metadata cannot bind a bounded binary packet.');
-    return Buffer.alloc(size);
+    return size;
+  }
+  function consumeVerified(record, bytes) {
+    ordinal++;
+    need('sha256:' + sha(bytes) === record.data_hash.toLowerCase(),
+      BINARY_PROJECTION, 'The binary source packet differs from the independently probed packet hash.');
+    return consume(record, bytes);
   }
   return {
     async push(chunk) {
@@ -50,17 +56,22 @@ function binaryPacketSink(rows, consume, signal, waitForRow) {
         need(!signal?.aborted, 'CANCELLED', 'Transport packet read cancelled.');
         if (!buffer) {
           const record = rows[ordinal] || await waitForRow?.(rows, ordinal);
-          buffer = start(record);
+          const size = packetSize(record);
+          if (nativePes && size <= chunk.length - offset) {
+            // The native PES reader awaits this sink before reusing its buffer.
+            // Consume the verified packet here and retain only owned proof data.
+            await consumeVerified(record, chunk.subarray(offset, offset + size));
+            offset += size;
+            continue;
+          }
+          buffer = Buffer.alloc(size);
         }
         const bytes = Math.min(buffer.length - filled, chunk.length - offset);
         chunk.copy(buffer, filled, offset, offset + bytes);
         filled += bytes;
         offset += bytes;
         if (filled === buffer.length) {
-          const record = rows[ordinal++];
-          need('sha256:' + sha(buffer) === record.data_hash.toLowerCase(),
-            BINARY_PROJECTION, 'The binary source packet differs from the independently probed packet hash.');
-          await consume(record, buffer);
+          await consumeVerified(rows[ordinal], buffer);
           buffer = null;
           filled = 0;
         }
@@ -300,7 +311,7 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       };
       const streams = [...media.streams].sort((a, b) => Number(b.codec_type === 'video') - Number(a.codec_type === 'video'));
       const packetSinks = waitForRow => new Map(streams.map(stream =>
-        [stream.index, binaryPacketSink(packets.get(stream.index), onRecord, signal, waitForRow)]));
+        [stream.index, binaryPacketSink(packets.get(stream.index), onRecord, signal, waitForRow, Boolean(readSourcePayloads))]));
       if (readSourcePayloads) {
         const project = async waitForRow => {
           const sinks = packetSinks(waitForRow);

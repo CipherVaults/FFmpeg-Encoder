@@ -13,7 +13,7 @@ const { readSourceIdentity } = require('../src/source-identity.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
 const { collectRemuxEvidence, compareRemuxPackets } = require('../src/remux-evidence.cjs');
-const { prepareTransport, getTransportPreparation, initialization } = require('../src/remux-transport-evidence.cjs');
+const { prepareTransport, getTransportPreparation, initialization, scanTransportPackets } = require('../src/remux-transport-evidence.cjs');
 const { canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio, transportNals, dumpBytes,
   transportClock, createTransportIntegrity } = require('../src/remux-transport.cjs');
 const admission = require('./helpers/remux-admission-fixture.cjs');
@@ -99,6 +99,43 @@ test('native PES projection preserves the independently demuxed source records w
   assert.deepEqual([...actual.entries].map(([index, entry]) => [index, entry.record]),
     [...expected.entries].map(([index, entry]) => [index, entry.record]));
 });
+test('native PES sink preserves complete proof across borrowed and split packets', async t => {
+  const f = await fixture(t, { stereo: true });
+  const baselineToken = await prepare(f);
+  const sourceStamp = await fs.lstat(f.file, { bigint: true });
+  const stamp = Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs']
+    .map(key => [key, String(sourceStamp[key])]));
+  const baseline = getTransportPreparation(baselineToken, f.file, f.raw, stamp);
+  const capture = await runTool(ffprobe, ['-v', 'error', '-show_packets', '-show_data', '-of', 'json', f.file],
+    { stdoutLimit: 4 * 1024 * 1024 });
+  const rows = JSON.parse(capture.stdout).packets;
+  const observed = await scanTransportPackets({
+    file: f.file, probe: f.raw, budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    async invoke(args, maximum, sink) {
+      const result = await runTool(ffprobe, args, { stdoutLimit: maximum, onStdoutChunk: chunk => sink.push(chunk) });
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.stderr, '');
+      await sink.finish();
+    },
+    async readSourcePayloads(streams, sinks) {
+      for (const stream of streams) {
+        const packets = rows.filter(row => row.stream_index === stream.index)
+          .map(row => dumpBytes(row.data, row.size));
+        assert(packets.length > 2 && packets[0].length > 7);
+        const windows = [packets[0].subarray(0, 7), Buffer.concat([packets[0].subarray(7), packets[1]]), ...packets.slice(2)];
+        const window = Buffer.alloc(Math.max(...windows.map(chunk => chunk.length)));
+        for (const chunk of windows) {
+          chunk.copy(window);
+          await sinks.get(stream.index).push(window.subarray(0, chunk.length));
+          window.fill(0);
+        }
+      }
+    },
+  });
+  const proof = entries => [...entries].map(([index, entry]) => [index, entry.record, entry.firstClip, entry.lastClip]);
+  assert.deepEqual(proof(observed.entries), proof(baseline.entries));
+});
+
 test('native payload mismatch closes its held source before one binary retry', async t => {
   const f = await fixture(t, { audio: false });
   const stat = await fs.lstat(f.file, { bigint: true });

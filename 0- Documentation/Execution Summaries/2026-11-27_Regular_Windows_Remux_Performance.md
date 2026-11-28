@@ -135,3 +135,55 @@ Each time is one warmed observation of normal Prepare. All 11 owned children clo
 The first Prepare-only launcher raced its own input and output folder registration. The service refused it with `[BUSY]` before any child or Start and the lease released. That retained report `095c30b5-ba49-41c7-bc73-da51b65746b8` has SHA-256 `2cdf54173f77243c8b28b930030516f809852338c7787fa85b2a549b11091a5d`. The fresh launcher registered folders sequentially.
 
 The full-service result remains the earlier measured target miss. Exact current-source seek and full timing still require their respective 768 MiB and 800 MiB allowances above the fixed floor. The Prepare-only run adds current source-side evidence and leaves those verdicts open.
+
+## F scratch normal seek and timing
+
+Ahmed authorized use of F: for scratch on November 28. The two finite
+Windows harnesses use an explicit flag and fresh project-owned run
+directories on fixed NTFS. Project reports and the exclusive media
+lease stay on D:. D: retained its 25 GiB minimum. F: had to pass
+25 GiB plus 768 MiB for seek and 800 MiB for full timing before each
+run, followed by its existing per-case output/evidence and monitored
+growth reserves. The existing F: personal-media folder was outside the
+run. Product source and the verified regular Windows FFmpeg 9.1 pair
+were the same for both runs. The change was limited to the owned proof
+harnesses.
+
+The ordinary TS Remux service published one protected output from the
+pinned generated lab fixture. A separate linear decode of all 240
+frames agreed with the first presented frame's SHA-256 and exact PTS
+at all six frozen targets. The cut-mid-GOP input was refused before
+Start. The 23 observed children closed and the lease was released.
+Run 6245a0a7-af01-4021-8b22-a7643f605a34 has report SHA-256
+e387649762ca31f2200460b03439d8874af1adc4e99d103628903c588afdbbf6.
+The earlier 1,340 TS rows remain historical evidence. This run
+establishes the current normal-service result for the stated
+project-generated fixtures.
+
+The matched full run then read the original sealed D: pair and wrote
+new staging, diagnostics and outputs to F:. Both cases published with
+the qualified route's disclosed warnings. The previous run used D:
+for both inputs and outputs, which limits comparison of latency across
+the runs.
+
+| Coded source | Prepare to Ready | Copy close to terminal | Full wall excluding copy | Speed envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 1.370 s | 2.827 s | 4.644 s | 3.086 s |
+| 110,020,420 bytes | 2.867 s | 3.574 s | 7.073 s | 3.660 s |
+
+Both full measurements exceed the envelope. The two-point fit for full
+wall excluding copy was 4.280 s fixed and 25.385 s per decimal GB.
+Each post-copy measurement fell below its envelope. The post-copy fit
+was 2.715 s fixed and 7.807 s/GB, above the separate slope target of
+6 s/GB. The run retained its measured-target-miss status and exit 2.
+The 27 observed children closed, the lease was released and the final
+Windows census found no integration app or media process. Run
+1d3769fa-10de-43be-860f-29a14c184777 has report SHA-256
+ccf76b14d3f0f2e46d73bba858f9a3b997a28156ffc7b9bb06d0c3d4233d6351.
+
+The controlled Remux harness and transport suites passed all 104
+checks. Log SHA-256
+f9c86f3cf4ae94ed85981e6b858114ffb4aef5a14864e5d73fa7b936d3785e9c.
+Full timing remains open at the recorded target. Quick Copy remains a
+design. Native Linux and final package qualification retain their own
+inputs, host and acceptance gates.

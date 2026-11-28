@@ -106,3 +106,23 @@ Electron exited 0 and released the lease. The report `artifacts/v0.7/r-windows-n
 - The native History storage failure and ordinary Windows Archive file are documented above. Finish audible screen-reader checks and native Windows cancellation during validation, source verification and publication where observable. Controlled publication race coverage remains separate. Package checks are still pending.
 - Keep the combined Prepare-through-terminal Remux timing target open. The matched Windows post-copy measurement met 3 s fixed plus 6 s per decimal GB for its measured sizes. The combined measurement still missed.
 - Finish final source review and native package qualification only after applicable earlier gates. Windows requires both a portable artifact and an installer with isolated lifecycle evidence. Native Linux engine and package gates remain separate. Candidate readiness, Ahmed's acceptance and publication are distinct checkpoints.
+
+## Keyboard re-entry to the selected workspace
+
+The loose Windows app at c7c60351b27d57078aa9b7a64411d8c0a510b371
+opened on an empty isolated profile. With Encode selected, Arrow Right
+focused Remux without opening it. Tab exited to Choose input folder
+and restored Encode as the sole workspace tab stop. Shift+Tab returned
+to Encode. Then Enter activated Remux and Arrow Left focused Encode
+without opening it. Shift+Tab exited to the Remux target control and
+restored Remux as the sole workspace tab stop. Tab returned to Remux.
+The observed visible panel followed selection independently of focus.
+
+Eight live keyboard observations showed zero items, no plan or batch,
+and no chosen media folders. The output folder stayed empty, the app
+exited 0 and the lease released. Normal startup capability checks were
+in scope. The window was 1102 × 800 with a 1087 × 763 viewport at DPR
+1.25. Run 1ba9c4a0-5ba0-41f8-8ab8-4425817866df has report SHA-256
+fa624a57c3b906da94c14b4ecd302ee2357b5d3231c69d06b28c7d9685681807.
+The packaged display matrix and keyboard re-entry during an active job
+remain open.

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — exact TS seek, F scratch timing and keyboard re-entry
+
+Ahmed authorized F: scratch. The ordinary Windows service matched all six first frames and PTS to linear decode and refused the cut-head source. Full service excluding copy measured 4.644 s and 7.073 s against 3.086 s and 3.660 s, preserving the miss. The loose native app passed workspace keyboard re-entry with zero Starts. [TS seek and timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#f-scratch-normal-seek-and-timing) · [Keyboard re-entry](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-to-the-selected-workspace)
+
 # 📘 Session checkpoint — November 28, 2026 — native generated-source change after permission
 
 Native Start rejected the only selected generated output when its prepared path changed, revoked the grant and preserved both test source byte sets. [Generated-source change after permission](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#generated-source-change-after-permission)

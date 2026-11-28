@@ -8,6 +8,7 @@ const { EncoderService } = require('../src/encoder-service.cjs');
 const { createOperationControls } = require('../src/operation-controls.cjs');
 const { FAMILIES, POLICY_ID } = require('../src/operation-catalog.cjs');
 const { REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+const { assertOrdinaryPath } = require('../src/candidate-runtime.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { createOwnedSession, generationArgs, cutTransportFixture, copyPinnedFile, hashFile, sha, fault, TS_FIXTURES, ROOT, readBoundedFile } =
   require('./v07-remux-long-fixtures.cjs');
@@ -119,11 +120,17 @@ async function readLab(id, digest) {
   assert.equal(report.enginePair, REGULAR_WINDOWS_PAIR);
   assert.equal(report.leaseReleased, true);
   assert.deepEqual(report.closureFailures, []);
+  const owned = path.join(path.dirname(file), 'owned');
+  for (const [key, dir, base] of [['positive', 'source', 'ts-av.ts'], ['negative', 'cut-source', 'ts-cut.ts']]) {
+    const expected = path.join(owned, dir, base);
+    assert.equal(report.fixtures[key].file, expected);
+    await assertOrdinaryPath(expected);
+  }
   return report.fixtures;
 }
 
-async function run(mode, lab) {
-  const session = createOwnedSession({ kind: 'smoke', limits: LIMITS, regularProof: true });
+async function run(mode, lab, useFScratch) {
+  const session = createOwnedSession({ kind: 'smoke', limits: LIMITS, regularProof: true, useFScratch });
   const { report, io } = session;
   report.mode = mode;
   report.frozenTargets = TARGETS;
@@ -182,6 +189,7 @@ async function run(mode, lab) {
     assert.equal(ready.items.length, 1);
     const item = ready.items[0];
     assert.equal(item.status, 'ready', item.reason);
+    if (useFScratch) await session.assertHealthy();
     assert.equal(report.acceptedStarts, 0);
     service.startBatch({ planId: ready.planId, fileIds: [item.id] });
     report.acceptedStarts++;
@@ -233,9 +241,10 @@ async function run(mode, lab) {
 
 if (require.main === module) {
   (async () => {
-    const [mode, labId, digest, ...extra] = process.argv.slice(2);
-    assert((mode === '--lab' && !labId) || (mode === '--normal' && labId && digest && !extra.length));
-    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null);
+    const [mode, labId, digest, scratch, ...extra] = process.argv.slice(2);
+    assert((mode === '--lab' && !labId && !digest && !scratch && !extra.length) || (mode === '--normal' && labId && digest
+      && (scratch === undefined || scratch === '--use-f-scratch') && !extra.length));
+    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null, scratch !== undefined);
     console.log(JSON.stringify({ id: report.id, status: report.status, report: path.join(report.directory, 'report.json'),
       acceptedStarts: report.acceptedStarts, childrenClosed: report.childrenClosed, failure: report.failure, closureFailures: report.closureFailures }));
     if (!report.status.startsWith('passed')) process.exitCode = 1;

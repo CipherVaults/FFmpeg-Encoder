@@ -11,6 +11,7 @@ const { verifyRegularWindowsRuntime } = require('../src/regular-windows-runtime.
 const { normalizeProbe, parseProbeJson } = require('../src/inspection.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const OWNED = 'F:\\FFmpeg Encoder Project supplied videos\\_FFmpeg-0.7-Owned';
+const REGULAR_F_SCRATCH = 'F:\\FFmpeg Encoder v0.7 Integration Scratch';
 const MiB = 1024 ** 2, GiB = 1024 ** 3;
 const LIMITS = Object.freeze({ totalMs: 15 * 60000, childMs: 6 * 60000, forecastBytes: 6 * GiB,
   maxChildren: 6, maxStarts: 0, minimumDFreeBytes: 25 * GiB, marginBytes: 512 * MiB, reportBytes: 32 * MiB });
@@ -35,10 +36,10 @@ const stamp = stat => Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeN
 const same = (a, b) => a.dev !== 0n && a.ino !== 0n && JSON.stringify(stamp(a)) === JSON.stringify(stamp(b));
 const ordinary = stat => stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1n && stat.dev !== 0n && stat.ino !== 0n;
 const fault = error => ({ code: String(error.code || 'ERROR').slice(0, 128), message: String(error.message || error).slice(0, 2000) });
-function requireSpace(d, f, limits, remaining = limits.forecastBytes) {
+function requireSpace(d, f, limits, remaining = limits.forecastBytes, ownedFloor = 0) {
   for (const s of [d, f]) assert.ok(typeof s.bavail === 'bigint' && s.bavail >= 0n && typeof s.bsize === 'bigint' && s.bsize > 0n, 'Exact volume free space required.');
   assert.ok(d.bavail * d.bsize >= BigInt(limits.minimumDFreeBytes), 'D: 25GiB free-space floor.');
-  assert.ok(f.bavail * f.bsize >= BigInt(remaining + limits.marginBytes), 'The owned fixture volume needs the forecast plus margin.');
+  assert.ok(f.bavail * f.bsize >= BigInt(ownedFloor + remaining + limits.marginBytes), 'The owned fixture volume needs the forecast plus margin.');
 }
 function generationArgs(spec, output) {
   assert.ok(FIXTURES.includes(spec) || TS_FIXTURES.includes(spec) && !spec.cut, 'Only a frozen fixture specification may generate.');
@@ -219,7 +220,7 @@ async function moduleSeals(io, regularProof = false) {
   return Promise.all(names.map(async file => { const target = path.join(ROOT, file), stat = await io.lstat(target); assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 2 * MiB);
     return { file, sha256: sha(await readBoundedFile(target, 2 * MiB, { io })) }; }));
 }
-function createOwnedSession({ kind, limits, dependencies = {}, regularProof = false, readOnlyInputs = [] }) {
+function createOwnedSession({ kind, limits, dependencies = {}, regularProof = false, readOnlyInputs = [], useFScratch = false }) {
   const { fs: io = fs, runTool: execute = runTool,
     verifyCandidateRuntime: verify = regularProof ? verifyRegularWindowsRuntime : verifyCandidateRuntime,
     assertOrdinaryPath: checkPath = assertOrdinaryPath, randomUUID: uuid = randomUUID, platform = process.platform } = dependencies;
@@ -228,9 +229,11 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
   const retainedFiles = ['high', 'low'].map(id => path.join(retainedRoot, id, 'input', 'ts-av.ts'));
   assert(Array.isArray(readOnlyInputs) && (!readOnlyInputs.length || regularProof === 'remux-performance'
     && readOnlyInputs.length === 2 && retainedFiles.every(file => readOnlyInputs.includes(file))));
+  assert(!useFScratch || kind === 'smoke' && (regularProof === true || regularProof === 'remux-performance' && readOnlyInputs.length === 2));
   const retainedInputs = new Set(readOnlyInputs);
   const id = uuid();
-  const ownedRoot = regularProof ? path.join(ROOT, 'artifacts/v0.7') : OWNED;
+  const ownedRoot = useFScratch ? REGULAR_F_SCRATCH : regularProof ? path.join(ROOT, 'artifacts/v0.7') : OWNED;
+  const ownedFloor = useFScratch ? limits.minimumDFreeBytes : 0;
   const campaign = regularProof === 'remux-performance' ? 'q2o-regular-performance'
     : regularProof === 'ancillary' ? 'q2m-regular-ancillary'
     : regularProof === 'multi-audio' ? 'q2l-regular-multi-audio'
@@ -239,13 +242,16 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     : regularProof === 'resize' ? 'q2n-regular-resize' : regularProof === 'mp3-service' ? 'q2j-regular-mp3-service'
     : regularProof === 'mp3' ? 'q2j-regular-mp3' : regularProof ? 'q2j-regular' : 'q2i';
   const directory = path.join(ROOT, 'artifacts/v0.7', campaign, kind, id);
-  const owned = regularProof ? path.join(directory, 'owned') : path.join(OWNED, kind === 'fixtures' ? 'fixtures' : 'outputs', 'remux-long-' + id);
+  const owned = useFScratch ? path.join(ownedRoot, campaign + '-' + id)
+    : regularProof ? path.join(directory, 'owned') : path.join(OWNED, kind === 'fixtures' ? 'fixtures' : 'outputs', 'remux-long-' + id);
+  const storageRoots = new Set([path.parse(owned).root, ...readOnlyInputs.map(file => path.parse(file).root)]);
   const controller = new AbortController(), children = new Set(), report = { schema: 1, id, kind, status: 'running', directory, owned,
     startedAt: new Date().toISOString(), limits, cases: [], invocations: [], peakRssBytes: process.memoryUsage().rss, rssSamples: 1,
     maxConcurrentChildren: 0, pipeBytes: { stdout: 0, stderr: 0 }, childrenClosed: 0, acceptedStarts: 0,
     limitations: ['Root-only owned synthetic proof; not native UI, clean-machine, owner or release acceptance.',
       'No process census is run here; root budgets fresh pre/post censuses separately.', 'Main RSS is sampled; child RSS is not measured.',
       'Polling observes growth, not an atomic hard filesystem quota. No failed media/evidence is deleted.'] };
+  if (useFScratch) report.scratch = { root: ownedRoot, floorBytes: ownedFloor };
   let runtime, lease, leaseStamp, reportHandle, reportStamp, timer, monitor, monitorTask = Promise.resolve(), checking = false, opened = false;
   let inFlight = 0, admitted = 0, saveTail = Promise.resolve();
   const directories = [];
@@ -289,9 +295,9 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     // Namespace churn must never suppress the independent free-space floor or
     // conservative remaining-growth reserve while awaiting a stable sample.
     const beforeD = await io.statfs(ROOT, { bigint: true }), beforeF = await io.statfs(ownedRoot, { bigint: true });
-    requireSpace(beforeD, beforeF, limits, Math.max(0, limits.forecastBytes - (report.ownedBytes || 0)));
+    requireSpace(beforeD, beforeF, limits, Math.max(0, limits.forecastBytes - (report.ownedBytes || 0)), ownedFloor);
     const bytes = await ownedBytes(owned, io); assert.ok(bytes <= limits.forecastBytes, 'Actual owned growth exceeded the prospective forecast.'); report.ownedBytes = bytes;
-    const d = await io.statfs(ROOT, { bigint: true }), f = await io.statfs(ownedRoot, { bigint: true }); requireSpace(d, f, limits, Math.max(0, limits.forecastBytes - bytes));
+    const d = await io.statfs(ROOT, { bigint: true }), f = await io.statfs(ownedRoot, { bigint: true }); requireSpace(d, f, limits, Math.max(0, limits.forecastBytes - bytes), ownedFloor);
     report.freeBytes = { D: String(d.bavail * d.bsize), [regularProof ? 'ownedVolume' : 'F']: String(f.bavail * f.bsize) };
   };
   return { id, directory, owned, report, io, controller, children, get runtime() { return runtime; }, save: persist,
@@ -314,11 +320,21 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     },
     async open() {
       assert.equal(platform, 'win32'); await checkPath(ownedRoot, 'directory');
-      requireSpace(await io.statfs(ROOT, { bigint: true }), await io.statfs(ownedRoot, { bigint: true }), limits);
+      if (useFScratch) {
+        const drive = await io.lstat(path.parse(ownedRoot).root, { bigint: true });
+        const scratch = await io.lstat(ownedRoot, { bigint: true });
+        assert.ok(scratch.dev !== 0n && scratch.dev === drive.dev, 'Scratch root must belong to F:.');
+        report.scratch.volumeId = String(scratch.dev);
+      }
+      requireSpace(await io.statfs(ROOT, { bigint: true }), await io.statfs(ownedRoot, { bigint: true }), limits, limits.forecastBytes, ownedFloor);
       await io.mkdir(path.dirname(directory), { recursive: true }); await io.mkdir(directory);
-      await io.mkdir(path.dirname(owned), { recursive: true }); await checkPath(path.dirname(owned), 'directory'); await io.mkdir(owned);
-      await bindDirectory(ownedRoot); await bindDirectory(path.dirname(owned)); await bindDirectory(owned);
-      if (!regularProof) await bindDirectory(directory);
+      if (!useFScratch) await io.mkdir(path.dirname(owned), { recursive: true });
+      await checkPath(path.dirname(owned), 'directory'); await io.mkdir(owned);
+      await bindDirectory(ownedRoot);
+      if (path.dirname(owned) !== ownedRoot) await bindDirectory(path.dirname(owned));
+      await bindDirectory(owned);
+      if (useFScratch) assert.equal(String(directories.at(-1).stat.dev), report.scratch.volumeId);
+      if (!regularProof || useFScratch) await bindDirectory(directory);
       reportHandle = await io.open(path.join(directory, 'report.json'), 'wx+'); reportStamp = await reportHandle.stat({ bigint: true }); assert.ok(ordinary(reportStamp));
       lease = await io.open(leasePath, 'wx+'); leaseStamp = await lease.stat({ bigint: true }); assert.ok(ordinary(leaseStamp));
       await lease.writeFile(JSON.stringify({ token: id, pid: process.pid, purpose: regularProof === 'remux-performance' ? 'Windows Q2o owned Remux performance'
@@ -357,7 +373,9 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
       try {
       const helper = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
       if (file.toLowerCase() === helper.toLowerCase() && kind === 'smoke') { assert.deepEqual(argv.slice(0, 4), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command']);
-        assert.equal(argv.length, 5); assert.ok(argv[4].includes('[System.IO.DriveInfo]::new')); assert.deepEqual(JSON.parse(options.input), { root: path.parse(owned).root });
+        assert.equal(argv.length, 5); assert.ok(argv[4].includes('[System.IO.DriveInfo]::new'));
+        const request = JSON.parse(options.input);
+        assert.deepEqual(Object.keys(request), ['root']); assert.ok(storageRoots.has(request.root));
       } else assert.ok([runtime.ffmpeg, runtime.ffprobe].includes(file), 'Only the verified paired media runtime.');
       assert.ok(!argv.includes('-y'));
       if (file === runtime.ffmpeg && argv.at(-1) === 'pipe:3') {

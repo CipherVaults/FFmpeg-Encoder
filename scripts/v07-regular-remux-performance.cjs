@@ -87,18 +87,19 @@ async function retainedSources() {
   return result;
 }
 
-async function run(reuse) {
+async function run(reuse, useFScratch) {
   const retained = reuse ? await retainedSources() : null;
   const limits = reuse ? { ...LIMITS, marginBytes: 32 * MiB } : LIMITS;
   const forecast = reuse ? 800 * MiB : FORECAST;
-  const session = createOwnedSession({ kind: 'smoke', limits, regularProof: 'remux-performance',
+  const session = createOwnedSession({ kind: 'smoke', limits, regularProof: 'remux-performance', useFScratch,
     ...(retained ? { readOnlyInputs: [...retained.values()].map(row => row.source.file) } : {}) });
   const { report, io, controller: { signal } } = session;
   report.target = TARGET;
   if (retained) report.baseline = { id: BASELINE, sha256: BASELINE_SHA, inputOrder: ['high', 'low'], marginBytes: limits.marginBytes };
   report.scope = 'Normal Windows 9.1 MPEG-TS to MP4, two 60-second 1080p30 owned files with different coded byte sizes';
-  report.limitations.push('One measurement at each size on the current drive. Source hashing warmed the cache. Per-child guard and receipt costs are included in raw times.',
+  report.limitations.push('One measurement at each size on the selected storage layout. Source hashing warmed the cache. Per-child guard and receipt costs are included in raw times.',
     'Only the chosen Windows transport route and byte range are measured. No drive speed, fixed overhead or slope may be generalized across routes.');
+  if (useFScratch) report.limitations.push('Retained sources are on D: and new writes are on F:. The earlier timing used D: for both.');
   let service;
   try {
     report.sameVolumeAdmission = { availableBytes: await available(io, path.parse(session.owned).root),
@@ -225,9 +226,10 @@ async function run(reuse) {
 }
 
 if (require.main === module) {
-  const [mode, reuse, ...extra] = process.argv.slice(2);
-  assert(mode === '--run-owned-remux-performance' && (reuse === undefined || reuse === '--reuse-pinned-baseline') && extra.length === 0);
-  run(reuse !== undefined).then(report => {
+  const [mode, reuse, scratch, ...extra] = process.argv.slice(2);
+  assert(mode === '--run-owned-remux-performance' && (reuse === undefined || reuse === '--reuse-pinned-baseline')
+    && (scratch === undefined || reuse === '--reuse-pinned-baseline' && scratch === '--use-f-scratch') && extra.length === 0);
+  run(reuse !== undefined, scratch !== undefined).then(report => {
     console.log(JSON.stringify({ id: report.id, status: report.status, closed: report.childrenClosed, starts: report.acceptedStarts,
       report: path.join(report.directory, 'report.json'), failure: report.failure, fit: report.fit,
       closureFailures: report.closureFailures, serviceClosureFailure: report.serviceClosureFailure }));

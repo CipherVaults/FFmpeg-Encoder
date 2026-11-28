@@ -1,3 +1,7 @@
+- **November 28, 2026 — [F scratch normal seek and timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#f-scratch-normal-seek-and-timing).** Current normal-service six-target frame and PTS proof, two matched protected outputs and a retained full-service timing miss.
+
+- **November 28, 2026 — [Keyboard re-entry to the selected workspace](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-to-the-selected-workspace).** Forward and backward native tab re-entry in an isolated empty profile.
+
 - **November 28, 2026 — [Generated-source change after permission](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#generated-source-change-after-permission).** A valid temporary generated-source grant was revoked before Encode when the file at its path changed. Both sources were preserved.
 
 - **November 28, 2026 — [Renderer loss and same-profile restart](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#renderer-loss-during-preservation).** Actual native renderer loss during MP3 verification, durable failed-session cancellation and idle restart without replay.

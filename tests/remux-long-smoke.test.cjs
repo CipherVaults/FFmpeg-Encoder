@@ -96,6 +96,11 @@ test('fixture prospectus pins CPU argv, duration/byte shape, forecast and both v
   assert.throws(() => fixtures.requireSpace({ ...d, bavail: d.bavail - 1n }, f, fixtures.LIMITS));
   assert.throws(() => fixtures.requireSpace(d, { ...f, bavail: f.bavail - 1n }, fixtures.LIMITS));
   assert.throws(() => fixtures.requireSpace({ bavail: 1e15, bsize: 1n }, f, fixtures.LIMITS));
+  const floor = fixtures.LIMITS.minimumDFreeBytes, alternate = { ...f, bavail: f.bavail + BigInt(floor) };
+  fixtures.requireSpace(d, alternate, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor);
+  assert.throws(() => fixtures.requireSpace(d, { ...alternate, bavail: alternate.bavail - 1n }, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor));
+  assert.throws(() => fixtures.createOwnedSession({ kind: 'fixtures', limits: fixtures.LIMITS, useFScratch: true }));
+  assert.throws(() => fixtures.createOwnedSession({ kind: 'smoke', limits: fixtures.LIMITS, regularProof: 'remux-performance', useFScratch: true }));
 });
 test('pinned reports refuse changed SHA, paths, shapes, closure and failed generation', () => {
   const report = fixtureReport(), bytes = Buffer.from(JSON.stringify(report)), pins = { id: ID, sha256: sha(bytes) };

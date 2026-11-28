@@ -92,6 +92,14 @@ A separate fresh Windows app profile applied Archive Quality at `p7`/CQ 29 and s
 
 The Windows Archive run observed one Start and one successful disposition, with two snapshot seals and 16 contiguous event digests. Electron exited 0 and the lease released. It used a separate one-file 256 MiB allowance above the fixed 25 GiB floor and passed the second scratch check immediately before Start. Receipt `artifacts/v0.7/r-windows-native/814f7df4-8744-4144-9db7-c1e777e60a6b/report.json` is SHA-256 `a5e5b3d8b5738e37c33dabe7bef30b37a2e0d97c4ffccd4f8179262bd8c93123`. Archive capability at both depths and this one exact local file complement one another. Packaged Archive, other devices, long jobs, audible screen-reader evidence and native cancellation races remain separate.
 
+## Generated-source change after permission
+
+A separate November 28, 2026 native test used source `423f8d33e035d6f4e0b3556657a29d10558c975e`. The app identified two sealed previous outputs and explicitly authorized only the CPU file. The granted file reached Ready and was the only selected row. The test then moved the original copy to a fresh owned retention folder and placed an exact copy of the other generated file at the granted name. The app’s native Start was submitted once against the same prepared plan.
+
+Main refused the changed file with `[INPUT_CHANGED]`, revoked its temporary permission and recorded one failed file before any Encode invocation. The second generated file remained excluded. The output directory stayed empty. The original CPU copy was restored to its original name and the replacement was retained separately. The original and replacement SHA-256 values remained exact.
+
+Electron exited 0 and released the lease. The report `artifacts/v0.7/r-windows-native/0375fbfc-66e9-411c-9f8b-3414dc4fd165/report.json` has SHA-256 `7f53e2a5c033100ed15b16cec1f737ccf9afa04838b755a36fba3ca6e5211e48`. This complements the earlier all-or-nothing refusal before permission and the explicit restart revocation.
+
 ## Remaining work
 
 - Keep the original mono PCM Full Encode failure and the narrow current before-Start support boundary. Broader PCM, layouts and containers still require their own evidence.

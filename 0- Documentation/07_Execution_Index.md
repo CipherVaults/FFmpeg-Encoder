@@ -1,3 +1,5 @@
+- **November 28, 2026 — [Generated-source change after permission](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#generated-source-change-after-permission).** A valid temporary generated-source grant was revoked before Encode when the file at its path changed. Both sources were preserved.
+
 - **November 28, 2026 — [Renderer loss and same-profile restart](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#renderer-loss-during-preservation).** Actual native renderer loss during MP3 verification, durable failed-session cancellation and idle restart without replay.
 
 - **November 28, 2026 — [Native publication race](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#publication-race-after-start).** Native MP3 workflow protected the late competing destination and retained the verified stage.

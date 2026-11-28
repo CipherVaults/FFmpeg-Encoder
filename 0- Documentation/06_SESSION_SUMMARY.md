@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — native generated-source change after permission
+
+Native Start rejected the only selected generated output when its prepared path changed, revoked the grant and preserved both test source byte sets. [Generated-source change after permission](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#generated-source-change-after-permission)
+
 # 📘 Session checkpoint — November 28, 2026 — active renderer loss and restart
 
 The verified isolated renderer fault stopped an active MP3 preservation check, left an unverified stage and saved the session as failed. The same profile restarted idle and exposed the old session in History. [Renderer loss and same-profile restart](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#renderer-loss-during-preservation)

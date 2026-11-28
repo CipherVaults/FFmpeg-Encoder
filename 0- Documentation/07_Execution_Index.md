@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Read-only output validation scheduling](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-only-output-validation-scheduling).** Two unchanged commands tested serial and paired on a sealed F: output. Identical packet transcript, bounded child closure and zero Starts.
+
 - **November 29, 2026 — [Keyboard re-entry during active Encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-during-active-encode).** Verified live focus in both directions, continued processing, reachable Cancel and clean closure. The first focus miss is retained.
 
 - **November 29, 2026 — [Native PES and packet-metadata overlap](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-native-pes-with-independent-packet-metadata).** Verified exact six-target normal-service seek, two protected matched outputs, and the remaining full-service and fitted-rate misses.

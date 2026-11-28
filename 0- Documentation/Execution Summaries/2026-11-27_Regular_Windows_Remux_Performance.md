@@ -425,3 +425,13 @@ The current exact normal-service seek proof matched all 240 independent linear f
 | Linux source and inert-plan checks on Windows | 3 passed | cec5f9249857abb0496bd7e5c6b5a3aed2679f0a43212c15ac8cef9f3abcc792 |
 
 The shared transport source hash and current Linux loader entry were rebound. Independent file checks matched all 169 active source rows and 199 inert source rows. The earlier Windows filter included one native Linux builder test by mistake. Its platform refusal is retained separately with SHA-256 `32cd7aadf86dc8f4ee7d9ae32d18f266b3888a9634a6fe885e0c8aa8f788210a`. Native Linux custody and qualification remain open.
+
+## Read-only output validation scheduling
+
+One sealed 107,213,605-byte MP4 from the verified matched Windows run was checked on F:. The experiment used the exact FFprobe packet and FFmpeg H.264 coded-header commands from the saved run, with the transient stage argument replaced by the verified retained output path. Input file identity and SHA-256 held before and after. The two checks ran once serially and once paired, with the same pinned Windows 9.1 runtime.
+
+The serial pair took 900.115 ms and the paired sample 536.456 ms. Both FFprobe captures had 4,614 rows and 2,246,745 bytes with the same SHA-256. Both complete coded-header passes reported empty stdout and stderr, exit 0 and complete closure. All four children closed, with peak two live and zero remaining. The lease released. There were zero Starts and zero outputs in this read-only test.
+
+This is one warm sample of the two commands on a retained file. Production work must retain the complete independent packet comparison, same-stage ownership, strict terminal failure handling and child settlement before the endpoint pair. The existing normal-service timing miss and target remain in force.
+
+Receipt `cbs-overlap-d1f2de7f-513e-4a37-9292-4000c80a1ac6` SHA-256 is `173153ed22071b04ee2d52d18a26b333337a881843da7647e985417b38e92b3f`. The first setup used the evidence-collection flag as a publication receipt and stopped before launching any child. Preserve that setup miss `cbs-overlap-e0e6f889-4b95-4f89-8b4b-53315864f9c9`, SHA-256 `06b3405b3a784dc61a772b4e488d8d4cafda3542a6e3226fc0e7026a8e7db31e`.

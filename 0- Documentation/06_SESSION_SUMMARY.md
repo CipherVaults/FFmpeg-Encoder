@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — read-only output validation scheduling
+
+The direct two-command check on one verified F: output retained all 4,614 packet metadata rows and complete coded-header diagnostics. The paired sample saved 0.364 s at zero Starts. It leaves normal-service timing and proof unchanged. [Read-only output validation scheduling](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-only-output-validation-scheduling)
+
 # 📘 Session checkpoint — November 29, 2026 — keyboard re-entry during active Encode
 
 One owned Windows CPU Encode stayed active while native keys left and entered the workspace tabs in both directions. Focus, selected tab and visible panel followed the expected sequence. Cancel remained reachable and the same job saved a verified output. The earlier Remux launch preserved its ordinary output and missed tab-list focus. [Keyboard re-entry during active Encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-during-active-encode)

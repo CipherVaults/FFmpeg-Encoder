@@ -3,7 +3,8 @@ const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
-const { transportNals, dumpBytes, canonicalTransportVideo, canonicalTransportAudio, transportClock, createTransportIntegrity } = require('./remux-transport.cjs');
+const { transportNals, dumpBytes, canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio,
+  transportClock, createTransportIntegrity } = require('./remux-transport.cjs');
 const prepared = new WeakMap();
 const capturedOutputHeaders = new WeakMap();
 const BINARY_METADATA_BYTES = 16 * 1024 * 1024;
@@ -203,7 +204,8 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       need(!signal?.aborted, 'CANCELLED', 'Transport verification cancelled.');
       const entry = entries.get(packet.stream_index);
       need(entry && packet.codec_type === entry.stream.codec_type, 'REMUX_PACKET_STREAM', 'Transport packet names an unexpected stream.');
-      const raw = payload || (readOutputPacket ? await readOutputPacket(packet, entry.received) : dumpBytes(packet.data, packet.size));
+      const held = readOutputPacket ? await readOutputPacket(packet, entry.received) : null;
+      const raw = held?.bytes ?? payload ?? dumpBytes(packet.data, packet.size);
       payloadBytes += raw.length;
       need(Number.isSafeInteger(payloadBytes) && payloadBytes <= budget.maxOutputBytes, 'REMUX_PROPORTIONAL_BUDGET', 'Transport payload exceeds its proportional byte budget.');
       entry.clock?.(packet);
@@ -212,8 +214,16 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       if (video && !admitted) admitted = initialization(transportNals(raw), entry.stream);
       if (video && !headerSink) headerSink = createRemuxHeaderSink(admitted, entry.stream,
         { maxBytes: budget.maxOutputBytes * 4, maxUnits: budget.maxRecords * 1024 + 256 }, 'avcc');
-      const canonical = video ? canonicalTransportVideo(raw, source ? 'annexb' : 'avcc', admitted, first)
-        : canonicalTransportAudio(raw, source ? 'adts' : 'raw', entry.asc, entry.stream);
+      let canonical;
+      if (video && held) {
+        // The held sample reader independently checked the whole digest against
+        // FFprobe. Validate every canonical NAL without rebuilding those bytes.
+        canonical = { data: raw, units: describeCanonicalAvcc(raw, admitted, first), sha256: held.sha256 };
+      } else if (video) {
+        canonical = canonicalTransportVideo(raw, source ? 'annexb' : 'avcc', admitted, first);
+      } else {
+        canonical = canonicalTransportAudio(raw, source ? 'adts' : 'raw', entry.asc, entry.stream);
+      }
       // Bind the exact ordered type/size/SHA256 NAL list in each packet row,
       // as well as the SHA256 of the complete canonical packet bytes.
       const nalUnitsSha256 = video ? sha(JSON.stringify(canonical.units)) : null;

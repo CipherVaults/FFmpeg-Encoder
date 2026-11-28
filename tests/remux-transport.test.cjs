@@ -14,7 +14,8 @@ const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
 const { collectRemuxEvidence, compareRemuxPackets } = require('../src/remux-evidence.cjs');
 const { prepareTransport, getTransportPreparation, initialization } = require('../src/remux-transport-evidence.cjs');
-const { canonicalTransportVideo, canonicalTransportAudio, transportNals, dumpBytes, transportClock, createTransportIntegrity } = require('../src/remux-transport.cjs');
+const { canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio, transportNals, dumpBytes,
+  transportClock, createTransportIntegrity } = require('../src/remux-transport.cjs');
 const admission = require('./helpers/remux-admission-fixture.cjs');
 const { ffmpeg, ffprobe } = require('../src/candidate-runtime.cjs').resolveCandidateRuntime({ root: path.resolve(__dirname, '..') });
 const route = REMUX_POLICIES.find(p => p.inputFamily === 'mpegts'), runtimeIdentity = route.runtimeIdentity;
@@ -540,7 +541,9 @@ test('regular Windows still refuses an independently probed packet mismatch afte
     async run(file, args, opts, run) {
       assert(!args.includes('rawvideo'));
       if (args.includes('-show_packets')) return replayMutant(file, args, opts, payload => {
-        payload.packets[0].data_hash = 'SHA256:' + 'a'.repeat(64);
+        const video = payload.packets.find(packet => packet.codec_type === 'video');
+        assert(video);
+        video.data_hash = 'SHA256:' + 'a'.repeat(64);
       });
       const result = await run();
       if (args.some(arg => arg.includes('h264_metadata'))) checked = true;
@@ -746,6 +749,33 @@ test('canonical AVC keeps AUD, SPS/PPS, filler and all ordered payloads', () => 
   assert.throws(()=>canonicalTransportVideo(annex(changed),'annexb',admitted,true),{code:'REMUX_TS_PARAMETER_CHANGE'});
   assert.throws(()=>canonicalTransportVideo(annex([Buffer.from([65,128])]),'annexb',admitted,true),{code:'REMUX_TS_HEAD_NOT_KEYFRAME'});
 });
+test('held four-byte AVC keeps the canonical NAL transcript and the same refusals', () => {
+  const ns = nals(), admitted = initialization(ns, stream());
+  const all = [Buffer.from([9, 240]), ...ns, Buffer.from([12, 255, 128])];
+  const packet = (units, width = 4) => Buffer.concat(units.flatMap(nal => {
+    const length = Buffer.alloc(width); length.writeUIntBE(nal.length, 0, width);
+    return [length, nal];
+  }));
+  const held = packet(all), expected = canonicalTransportVideo(annex(all), 'annexb', admitted, true);
+  assert.deepEqual(held, expected.data);
+  assert.deepEqual(describeCanonicalAvcc(held, admitted, true), expected.units);
+  for (const width of [1, 2]) {
+    assert.deepEqual(canonicalTransportVideo(packet(all, width), 'avcc', admitted, true, width), expected);
+  }
+  const changed = all.map(nal => Buffer.from(nal)); changed[1][4] ^= 1;
+  for (const [bytes, code] of [
+    [held.subarray(0, held.length - 1), 'REMUX_TS_NAL_FRAMING'],
+    [Buffer.from([0, 0, 0, 0]), 'REMUX_TS_NAL_FRAMING'],
+    [packet([Buffer.from([0xe5, 128])]), 'REMUX_TS_NAL_FRAMING'],
+    [packet(Array(1025).fill(Buffer.from([9, 240]))), 'REMUX_TS_NAL_LIMIT'],
+    [packet(changed), 'REMUX_TS_PARAMETER_CHANGE'],
+    [packet([Buffer.from([65, 128])]), 'REMUX_TS_HEAD_NOT_KEYFRAME'],
+  ]) {
+    assert.throws(() => describeCanonicalAvcc(bytes, admitted, true), { code });
+    assert.throws(() => canonicalTransportVideo(bytes, 'avcc', admitted, true), { code });
+  }
+});
+
 function adts(payload=Buffer.from([1,2,3])) { const n=payload.length+7;return Buffer.concat([Buffer.from([255,241,76,64|(n>>11),(n>>3)&255,((n&7)<<5)|31,252]),payload]); }
 test('ADTS payload identity and configuration mutants',()=>{
   const a=adts(), s={channels:1}, asc=Buffer.from([17,136]); const parsed=canonicalTransportAudio(a,'adts',asc,s);

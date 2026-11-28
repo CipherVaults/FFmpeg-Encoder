@@ -139,18 +139,34 @@ function transportNals(data, framing = 'annexb', lengthBytes = 4) {
   need(units.length > 0 && units.length <= 1024 && units.every(n => n.length > 0 && !(n[0] & 128)),
     'REMUX_TS_NAL_FRAMING', 'Empty, excessive or forbidden AVC NAL.'); return units;
 }
-function canonicalTransportVideo(data, framing, admitted, first = false, lengthBytes = 4) {
-  const nals = transportNals(data, framing, lengthBytes), result = [];
+function checkedTransportVideoNals(data, framing, admitted, first, lengthBytes) {
+  const nals = transportNals(data, framing, lengthBytes);
   for (const nal of nals) {
     const type = nal[0] & 31;
     if ([7, 8].includes(type)) need([...admitted[type === 7 ? 'sps' : 'pps'].values()].some(p => p.equals(nal)),
       'REMUX_TS_PARAMETER_CHANGE', 'An in-band SPS/PPS differs from the MP4 sample description or changes mid-stream.');
-    const length = Buffer.alloc(4); length.writeUInt32BE(nal.length); result.push(length, nal);
   }
   need(!first || nals.some(n => (n[0] & 31) === 5) && !nals.some(n => (n[0] & 31) === 1),
     'REMUX_TS_HEAD_NOT_KEYFRAME', 'The TS begins before a complete IDR keyframe; cut-mid-GOP inputs are unsupported.');
+  return nals;
+}
+
+function transportNalDigests(nals) {
+  return nals.map(n => ({ type: n[0] & 31, bytes: n.length, sha256: sha(n) }));
+}
+
+function describeCanonicalAvcc(data, admitted, first) {
+  // A checked four-byte AVCC packet is already in the canonical framing.
+  return transportNalDigests(checkedTransportVideoNals(data, 'avcc', admitted, first, 4));
+}
+
+function canonicalTransportVideo(data, framing, admitted, first = false, lengthBytes = 4) {
+  const nals = checkedTransportVideoNals(data, framing, admitted, first, lengthBytes), result = [];
+  for (const nal of nals) {
+    const length = Buffer.alloc(4); length.writeUInt32BE(nal.length); result.push(length, nal);
+  }
   const canonical = Buffer.concat(result);
-  return { data: canonical, units: nals.map(n => ({ type: n[0] & 31, bytes: n.length, sha256: sha(n) })), sha256: sha(canonical) };
+  return { data: canonical, units: transportNalDigests(nals), sha256: sha(canonical) };
 }
 function canonicalTransportAudio(data, framing, expectedAsc, stream) {
   need(Buffer.isBuffer(data) && data.length > 0 && data.length <= MAX_PACKET,
@@ -362,4 +378,4 @@ async function inspectTransportHead(file, signal) {
     }
   } finally { await handle.close(); }
 }
-module.exports = { transportSourceReasons, dumpBytes, transportNals, canonicalTransportVideo, canonicalTransportAudio, transportClock, createTransportIntegrity, inspectTransportHead, inspectTransportDescriptors };
+module.exports = { transportSourceReasons, dumpBytes, transportNals, canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio, transportClock, createTransportIntegrity, inspectTransportHead, inspectTransportDescriptors };

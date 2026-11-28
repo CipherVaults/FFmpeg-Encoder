@@ -1514,9 +1514,10 @@ async function collectRemuxEvidence(options) {
           const length = extent.end - extent.start;
           need(length > 0 && length <= 8 * 1024 * 1024, 'Native output packet exceeds the transport payload bound.', 'REMUX_TS_PACKET_BYTES');
           const bytes = await readSample(extent);
-          need(sha(bytes) === PACKET_HASH.exec(packet.data_hash)[1].toLowerCase(), 'The demuxed packet hash disagrees with its held native output bytes.', 'REMUX_PACKET_PAYLOAD');
+          const heldSha256 = sha(bytes);
+          need(heldSha256 === PACKET_HASH.exec(packet.data_hash)[1].toLowerCase(), 'The demuxed packet hash disagrees with its held native output bytes.', 'REMUX_PACKET_PAYLOAD');
           payloadBytes += length;
-          return bytes;
+          return { bytes, sha256: heldSha256 };
         });
         need([...extents].every(([index, packets]) => scanned.entries.get(index)?.count === packets.length),
           'Output packet metadata did not cover every native sample.', 'REMUX_NATIVE_SAMPLE_EXTENT');

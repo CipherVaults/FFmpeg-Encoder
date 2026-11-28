@@ -468,3 +468,37 @@ The broader service suite first ran with its owned test paths on D:. Its retaine
 | Initial mixed D: run | 9c4005c08174428692dc97a181095ea5c9d82e0a126905189f8af151a26b0823 |
 | Exact parent on F: | 65d3576db02aad2b0eeffdc23e010c3e0d00da18857687f5fcfa14d48fece190 |
 | Current F: run with corrected fixture | 7b0b83f9cccc27cab54b2933e9c59509e54e7acdf0f466c196c66ba632718d7d |
+
+
+## Overlap raw output headers with native inventory
+
+Windows source `e701fe6d918a2e43a07c8688ddd37ef88f1d8525` begins the independent FFprobe stream-header read while the native MP4 inventory scans the same stamped stage. The regular Windows runtime and its existing two-slot permit qualify this scheduling change. The collector checks the private prepared-source token and both held and named stage identity. Both observers settle before native cross-inventory and extent checks, followed by the unchanged raw-header interpretation, packet and coded-header checks, and endpoint decoding. A late native inventory refusal can have one raw-header child already settled. The refusal exits before packet or endpoint work.
+
+The exact rebuilt Windows 9.1 normal service read the same two owned inputs and retained two new protected MP4s on F:. Both verified and were independently rehashed. The 13,564,603-byte low output SHA-256 is `e44e7e2f86fe14fa46152f949eea1968190295a5128aaa11c685398227fdd5d6`. The 107,213,605-byte high output SHA-256 is `306e24a1a9b1ccf58174bdca0eae6ba29a6c5f1532f40799c909eea9f20d753a`. The factory received only runtime and state directory. The comparison uses the preceding paired-output run and one current warm sample per point.
+
+| Exact source | Prepare prior → current | Pre-copy prior → current | Post-copy prior → current | Full excluding copy prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.827 → 0.751 s | 0.380 → 0.401 s | 1.726 → 1.914 s | 2.932 → 3.065 s | 3.086 s |
+| 110,020,420 bytes | 1.284 → 1.320 s | 0.458 → 0.527 s | 2.302 → 2.346 s | 4.045 → 4.193 s | 3.660 s |
+
+The low point was 21.180 ms inside its envelope. The high point was 533.240 ms over. The two full-service points took 132.395 and 148.548 ms longer than the preceding measurements. The current full fit was 2.895753 s fixed and 11.794254 s/GB. The raw post-copy fit was 1.849276 s fixed and 4.514839 s/GB, with both raw post-copy points inside the envelope. Both raw post-copy samples took longer than before, by 188 ms low and 44 ms high. The change in the fitted rate reflects the smaller gap between those two points. The wrapper-excluded post-copy rate was 4.640251 s/GB. The normal run retains exit 2 and its measured-target-miss verdict. At the measured input spread of 95,684,480 bytes, the full-service high-to-low gap has to shrink by 554.420 ms to meet 6 s/GB. The raw header child started earlier, and the interval from initial output validation proof to the first packet or coded-header child changed by −49 ms low and +22 ms high. The native inventory has no separate phase clock in this run, so these samples cannot isolate the impact of header scheduling.
+
+The fresh normal-service seek matched all 240 independent linear source and output frame rows and the exact first presented frame hash and presentation timestamp at each of six fixed targets. Cut-mid-GOP refused at Prepare with `REMUX_TS_HEAD_NOT_KEYFRAME`, zero additional child invocations and zero Starts. Timing and seek closed 22 and 20 children respectively, with all protected outputs retained and both leases released. The 1,340 earlier comparisons keep their historical scope.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched normal timing | 9055a31a-0d7d-4793-859f-901bc7dfdf82 | fb26df91233a70cc119bc3c1697c89c7b70ca9b74f0b672a80bbae0917972c9f |
+| Exact normal seek | 7c8f69b4-f26b-4cb8-90d7-a62949e1315e | 874531540af42e010bef222e2ec1d0749626b7dce3471f71d91cada0331030df |
+| Final transport, inventory and evidence suite | 502 passed | 226eb837acfd60db49e11113175bc533b1a7e1bc65a8cb7c916736d872b87fe4 |
+| Linux source and inert plan on Windows | 3 passed | 439176740e08b07c07fe4da8cffbcfc56ff17665360ebf97fc6c3d9e7b43c1d9 |
+| Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
+
+The retained intermediate fixture log is `d8446b13747cc8e0e576629b9de0e76110429f1977e57c360d54019ad7faacb4` with 84 passes and one failure. Its movie-rate mutation reaches a later edit-list check. The final test uses an unclassified, correctly framed atom to trigger the intended inventory refusal and tests that only the raw-header child could run and settle before that refusal. It also checks wrong held identity before any raw-header child and cancellation closure. The affected Linux pins describe source-only Windows checks. Native Linux custody and packaging are still open.
+
+### Read-only native sample-prefix comparison
+
+On the two sealed paired-output MP4s, an in-memory reader joined adjacent AVC NAL length and header reads. The experiment matched each file's recorded identity and SHA-256 before and after. Four alternating inventory calls per file produced identical full inventory and ordered extent digests, read the same 81,617 bytes each time and retained 1,800 AVC and 2,814 AAC extents. The read count fell from 7,535 to 3,874 on both files. Two serial calls took 209.574–221.364 ms high and 229.188–231.770 ms low. Two joined calls took 126.344–203.165 ms high and 114.479–117.156 ms low. All eight held file handles closed. There were zero media children, Starts or outputs. The lease released.
+
+The isolated implementation has no product effect and covers valid saved files only. The two files have equal packet counts and equal inventory read savings, so it supports testing fixed overhead. A product change needs exact malformed-length and logical-budget handling for its scoped AVC samples. For the large full-service rate gap, the next focus is the held packet digest and redundant canonical AVCC materialization, followed by independent review of the complete TS integrity walk. Preserve all packet, NAL, clock, and ownership checks.
+
+Receipt `native-prefix-a30628db-e442-4a70-a94a-b1a4895cae1b` SHA-256 is `2fe1cf20e61dfec2ef98e464bf0001b930c0ce2aa6bb3325ab4af9f127ef5904`.

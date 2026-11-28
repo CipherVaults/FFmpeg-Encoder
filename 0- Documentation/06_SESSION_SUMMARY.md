@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — raw Windows TS output headers and native inventory
+
+The current Windows service waits for both independent output reads before packet verification. All 502 focused checks and all six exact normal-service seek targets passed. Both retained timing outputs verified, with full excluding copy at 3.065 and 4.193 s. The high case and the combined rate still miss. A separate read-only inventory experiment retained identical proof and reduced file reads on both saved outputs. [Windows TS output header and inventory evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-raw-output-headers-with-native-inventory)
+
 # 📘 Session checkpoint — November 29, 2026 — paired Windows TS output checks
 
 The normal service paired complete output metadata and H.264 coded-header checks on the same staged file. Both readers settled before endpoint decoding. The low full-service point now met its envelope, the high point missed by 0.385 s, and the raw post-copy slope remained above 6 s/GB. Current exact seek passed all six targets. [Paired normal-service output verification](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#pair-the-two-normal-service-output-checks)

@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Windows TS output header and inventory evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-raw-output-headers-with-native-inventory).** Exact current Windows scope and refusal checks, all six seek targets, a retained full-service timing miss and separate identical inventory-read feasibility.
+
 - **November 29, 2026 — [Paired normal-service output verification](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#pair-the-two-normal-service-output-checks).** Real child overlap, exact packet and endpoint evidence, six exact seek targets, and retained full-service and rate misses.
 
 - **November 29, 2026 — [Read-only output validation scheduling](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-only-output-validation-scheduling).** Two unchanged commands tested serial and paired on a sealed F: output. Identical packet transcript, bounded child closure and zero Starts.

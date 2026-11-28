@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — native Narrator and preservation cancellation
+
+Windows Narrator exposed repeated Remux support speech during Prepare. The source fix preserved the meaningful Ready and progress phrases in a fresh exact check. A native CPU range Encode produced one protected publication on the first attempt and a verified active preservation cancellation on the retry. Narrator spoke the terminal cancellation after the wait. In a separate ordinary Windows MP3 Remux it spoke progress and final success. [Native Narrator and cancellation](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md)
+
 # 📘 Session checkpoint — November 27, 2026 — History recovery and Archive file
 
 Actual Windows History surfaced a path failure and recovered on Refresh with its known gap still disclosed. On a separate native launch, the single NVIDIA Archive p7/CQ 29 file published after validation. All 115 displayed arguments matched the actual invocation after resolving the stage path. [History recovery and ordinary Archive encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#history-recovery-and-ordinary-archive-encode)

@@ -1,0 +1,31 @@
+# November 28, 2026 Cairo — Windows Narrator and active preservation cancellation
+
+Windows 26H2 build 26300.9974 ran the ordinary Electron app with the verified Windows FFmpeg 9.1 pair. Each test used a fresh local profile and a sealed project-owned input. Microsoft Narrator’s Speech Recap showed the strings it spoke. The app’s separately saved live-region text, diagnostic events, output seals and exit records establish the processing sequence. The Narrator observations below describe the observed sessions and scopes.
+
+## Remux preparation announcements
+
+At `77b3ef4c9e48b5e996acdcdc7e85cf9e9c9885d2`, keyboard Prepare on the exact timed-subtitle Matroska input spoke its file name and the Ready instructions. Narrator also spoke the identical Remux support notice at least six times during that one preparation. The baseline report `1556662e-aae9-488d-afc4-39795a6c91bb` has SHA-256 `ebd21ce8b3b9db11f417e99033682672e2270c1a8d5c64f40ebd326635b6b471`.
+
+Source `2893db1c0de7bc4f2ef7c4a10afdb950d783a1b2` updates both Remux `status` regions only when their text changes. A fresh exact-match Prepare spoke the inspection, named file and Ready instruction without repeating the unchanged support text in the observed transcript. The live roles, target linkage and Start gating are preserved. Both runs had zero Starts and empty output directories. Both Electron processes exited 0 and released their leases. The revised report `e70e7314-0079-467b-a0d5-82dcdba81cf5` is SHA-256 `c6267f8ecf31d59c5a6fc4c688884a4ede943030cc62a2c3dd077283758b604f`.
+
+160 workbench and main lifecycle tests passed, receipt SHA-256 `c6c9d5ec7d83b5145da9a943f38c0371bf61c7066ca18c34b448764f4ae40cc6`. Three platform-neutral Linux source and inert-plan checks passed, receipt SHA-256 `a48ae522e07321dea7a0b97c103c15d08091b774276d95bbde7b9ec202ac9458`. Independent review verified the current 169 active and 199 inert source pins.
+
+## Ordinary CPU precision resize and native Cancel
+
+The existing 193,402,172-byte sealed 1440p source was read in place. The native file inspector prepared H.265 CPU slow/CRF 25, 720p, Precision FLAC, Matroska, and an exact range from 106 seconds through source end. The fixed floor plus the one-file 384 MiB allowance was checked before launch and again before Start.
+
+The first attempt reached Checking preservation. The desktop input helper ran into its call limit and failed to return an actionable Cancel in time. Seven collector roles closed. Output validation passed, source assessment reported unchanged, and one 8,587,591-byte output was saved, SHA-256 `2ebb522e5e60668c1d6848e1960a549c1be721d8afbd968f5cc348a446dc1554`. The wrapper recovered and closed the app with exit 0. The first run has ordinary product progress and publication evidence. Its Speech Recap was unavailable. Report `7501c5e0-18ae-4fea-84d4-f8dce06d4c8c` is SHA-256 `fdf8baa43ed4e2fb436afdba037ca4cab4cad134606dc49243a8fb39fa0763b3`.
+
+The separately admitted retry used the native Current Jobs Cancel batch button at `20:15:07.603Z`. Main recorded the request at `20:15:07.615Z` while the owned `source-video-frames` FFprobe child was active. The child settled by `20:15:07.643Z` with SIGTERM. The terminal status was `[CANCELLED]` after cleanup. The exact 8,587,591-byte unverified stage remains retained, SHA-256 `5f837290c6bee0406211b718bdddf777d1e673aec62cc039c865dbd23569cdbb`. No output was published. The source seal held, the app exited 0 by normal close, and both leases released. Independent review matched all 18 diagnostic digests, both snapshots, the collector and the retained stage identity. Report `6252d770-bde0-4db8-ad08-355274a5ad20` is SHA-256 `95e87cedf250234f2316e14c7fb2b27af41ddb80e44806c266eb356b6e8f238a`.
+
+Narrator spoke Encoding, Validating output, Checking encoder input, Checking preservation, the wait for cancellation and the final cancelled count. The generic Encode batch is running phrase occurred twice around the initial workspace focus. No percent-only announcements were observed in that recap. The retry verifies cancellation of active preservation evidence. Separate native cancellation at the short metadata validation, source check and publication boundaries remains open.
+
+## Narrated native MP3 Remux
+
+One existing sealed 15,360-byte stereo MP3 was prepared for MP4 with the normal complete-native verification. The app validated all 40 compressed frames and 46,080 decoded 48 kHz stereo sample frames. Source assessment was unchanged and one protected 16,244-byte MP4 was saved, SHA-256 `b8c2aaab07b44493a862f9492dc9b1644e0247603c99934ca96a91c6b74ff2a4`. The Apple-player warning remained visible. Narrator spoke Remuxing with the file name, both actual validation stages separated by Checking preservation, Publishing output and the final success count. The app exited 0, both leases closed and the census had no remaining media process. Independent review matched all 17 diagnostic digests, three snapshot seals and the output. Report `0c1ae72f-15c2-436a-a137-1bb409752028` is SHA-256 `7d400c9a837edb483c5e840f5e6c915059355093beae9dbf7dc3f9a46acfa4df`.
+
+The first MP3 harness attempt `e7b22e0b-b4a3-4b11-ab81-52f00eb67ddd` remains failed before launch because its receipt hash was mistyped. It released its lease and submitted zero Starts. The separate fresh attempt used the correct pin.
+
+## Return point
+
+The matched Windows TS service timing and exact current-source seek proof still need their recorded scratch allowances. The last measured full-service timing missed 3 s fixed plus 6 s per decimal GB. Windows packaging follows the applicable native and final regression gates. Linux engine and package inputs still require verified custody and a named native host. Candidate readiness, Ahmed’s acceptance and public publication remain separate.

@@ -1,3 +1,5 @@
+- **November 28, 2026 — [Native Narrator and cancellation](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md).** Matched native speech comparison, active preservation child cancellation with retained stage, and the spoken standalone MP3 Remux publication.
+
 - **November 27, 2026 — [History recovery and ordinary Archive encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#history-recovery-and-ordinary-archive-encode).** Actual same-session diagnostic recovery with retained gaps, plus one exact NVIDIA Archive p7/CQ 29 validation and publication.
 
 - **November 27, 2026 — [Held sample read-ahead](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#held-mp4-sample-read-ahead).** Final helper matched every saved MP4 packet with fewer reads. Full timing and seek remain open.

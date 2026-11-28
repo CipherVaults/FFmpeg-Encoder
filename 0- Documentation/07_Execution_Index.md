@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Pre-link storage timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-the-real-pre-link-storage-walk).** Real F: accounting with a genuine Remux reserve and an inert retained population. The direct test ran with zero app launches and Starts.
+
 - **November 29, 2026 — [TS integrity and timing evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-the-ts-integrity-walk-by-packet-offset).** Complete offset-based packet walk, unchanged bounded refusal tests, six exact normal-service seeks and retained full-service timing miss.
 
 - **November 29, 2026 — [Held AVC digest evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#reuse-the-independently-verified-held-avc-digest).** Unchanged complete verification, six exact normal-service seeks, and two retained Windows outputs with the remaining full-service timing miss.

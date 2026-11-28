@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Windows pre-link storage feasibility
+
+The production evidence store measured twenty stable observations in isolated F: scratch. Its 3,000-file profile yielded 187–222 ms of real storage work immediately before publication in the service path. No app or media job ran. Both native Cancel rows stay open. [Pre-link storage timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-the-real-pre-link-storage-walk)
+
 # 📘 Session checkpoint — November 29, 2026 — complete Windows TS integrity by packet offset
 
 The ordinary TS packet path drops temporary buffer views and keeps every integrity and capture boundary. Generated chunk and seeking fences passed, as did all six fresh exact seek targets. Both retained normal Remux outputs verified. Full service measured 2.982 and 3.956 s. The larger point and the full fitted rate still miss. [TS integrity and timing evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-the-ts-integrity-walk-by-packet-offset)

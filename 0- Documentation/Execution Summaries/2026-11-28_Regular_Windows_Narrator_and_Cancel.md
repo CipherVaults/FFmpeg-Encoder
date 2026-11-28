@@ -126,3 +126,26 @@ link in proportion to file size. An earlier measured FLAC publication
 window was at most about 104 ms and an AAC upper bound varied from
 85 ms to 135 ms across comparable cases. Keep both native rows open.
 An existing passed controlled cancellation case is a separate result.
+
+
+## Measure the real pre-link storage walk
+
+The exact Windows evidence-storage module ran on an isolated F: profile with one genuine Remux storage reservation derived from the owned short TS fixture. The reservation was 575,905,792 bytes. The population contained new, ordinary single-link files with inert contents. Every one of the twenty observations completed on its first attempt, met the real disk and entry bounds and preserved the sole active reservation. The test made no changes to the product. It launched no app, media tool, or job.
+
+| Inert files | Entries observed | Production storage walk, five samples |
+| --- | ---: | ---: |
+| 0 | 5 | 4.222–5.514 ms |
+| 1,000 | 1,005 | 72.898–84.432 ms |
+| 2,000 | 2,005 | 128.690–168.090 ms |
+| 3,000 | 3,005 | 186.681–221.581 ms |
+
+The largest population remained below the production 4,096-entry cap and retained 82,254 logical bytes during sampling. The final complete accounting closed the reservation without violations. Both leases released. The source seal matched before and after.
+
+This supports testing a populated profile for the existing pre-link storage phase. The earlier real click took about 105 ms, with main receipt within 122 ms of the first validation update. A timed pre-link attempt still needs a current native input target and an actual same-job cancellation before the link. The isolated storage times establish neither a native Cancel nor a source-assessment Cancel. Keep both R rows open and preserve the earlier output-validation Cancel.
+
+| Feasibility receipt | Outcome | SHA-256 |
+| --- | --- | --- |
+| 52d3c863-ceec-4d32-b7e6-2445bc6739c8 | Real populated storage walk measured, both leases released | c129ea5c8ee0a859526ae2111a59715a841c369f341ed01e02955df1a10e4f5a |
+| 3200638f-d121-4b98-ba5c-9fd619cd5f6d | Setup refused extra workflow request fields before scratch creation, lease released | b79f01278930506774c133afbb740cb692c871783f3b0299e9e35c516b4edb2c |
+
+The successful setup passes the Remux assessment's exact seven selection fields. It preserves the failed initial setup and did not weaken request validation.

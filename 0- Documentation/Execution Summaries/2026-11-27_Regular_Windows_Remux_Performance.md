@@ -400,3 +400,28 @@ verified outputs were independently rehashed. Both leases released.
 The historical Full and HDR producer seals are retained. Both already
 had raw source drift. The cache producer adds one mismatch, at 20/32
 and 41/69 respectively. No historical qualification was renewed.
+
+## Overlap native PES with independent packet metadata
+
+Windows source `87a06d4343e1e36c15c5df8bc669f3ddf61a1875` retains the complete TS integrity walk before admitting the independent metadata child. The native held-file read and the child then overlap. The native reader waits for the exact stream and ordinal under the existing memory and packet bounds. FFprobe finishes independently. The verifier joins both operations and the held source closure before checking complete packet counts, codec headers, or selecting a fallback. A late FFprobe failure takes precedence over a typed projection mismatch. A recoverable metadata cap cannot hide a terminal native failure.
+
+Fresh normal Windows 9.1 Prepare and Start used the same sealed D: TS pair and new F: destinations. Each source and output kept the same complete packet, clock, endpoint and stream evidence as the prior matched run. The independent packet-probe admission to source-header admission interval fell from 466 to 356 ms low and from 1,113 to 698 ms high. These intervals include the surrounding custody checks. Both cases used native PES and kept the same child limit.
+
+| Exact source | Prepare prior → current | Post-copy prior → current | Full excluding copy prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.917 → 0.758 s | 1.960 → 2.016 s | 3.251 → 3.152 s | 3.086 s |
+| 110,020,420 bytes | 1.748 → 1.343 s | 3.003 → 2.728 s | 5.223 → 4.544 s | 3.660 s |
+
+The combined fit was 2.943 s fixed and 14.551 s/GB. The post-copy fit was 1.909 s fixed and 7.441 s/GB, with both sampled post-copy points under their envelopes. Both fitted rates remain above the 6 s/GB target. The full-service points missed by 0.066 and 0.884 s. These are single warmed measurements. The run retains its timing-miss verdict and exit 2. The output packet child and complete H.264 coded-header check account for 633 ms of the 712 ms high-to-low post-copy difference. The final interval after endpoint proof was 618–629 ms.
+
+The current exact normal-service seek proof matched all 240 independent linear frame records and the first frame hash and exact timestamp at all six fixed targets. The separate cut-mid-GOP preparation was refused before Start. Two timing publications and the one seek publication passed their normal verification with 22 and 20 closed children respectively. Both leases released. The historical 1,340 TS rows are preserved and remain historical for this runtime.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched normal timing | bb00bf35-ad31-4904-8077-c342b199a3f4 | 4ce3b0d13d89cb4bf80216756842022b19f3e7042766e35b031b60d09a238f12 |
+| Exact normal seek | f656e784-b1ac-45ed-b041-7417b9a198a4 | 78f88f391a2b3f3daa2eabc9aa25b38d6ab36f20134dbf5908c75fc177a0d9fe |
+| TS transport | 73 passed | c6f412f08261dbe85820180213c3f027d85b2a5df2a66e4e31505dfdde640deb |
+| Remux harness and budget | 52 passed | 6e2cd53b7a53a2fc45a6f3751185efdfbd7b93e751703d978812761d5d432732 |
+| Linux source and inert-plan checks on Windows | 3 passed | cec5f9249857abb0496bd7e5c6b5a3aed2679f0a43212c15ac8cef9f3abcc792 |
+
+The shared transport source hash and current Linux loader entry were rebound. Independent file checks matched all 169 active source rows and 199 inert source rows. The earlier Windows filter included one native Linux builder test by mistake. Its platform refusal is retained separately with SHA-256 `32cd7aadf86dc8f4ee7d9ae32d18f266b3888a9634a6fe885e0c8aa8f788210a`. Native Linux custody and qualification remain open.

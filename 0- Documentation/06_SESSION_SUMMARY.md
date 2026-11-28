@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Windows TS packet and PES overlap
+
+The reviewed bounded overlap joins FFprobe and the native handle before headers or fallback. Two matched F: outputs preserved complete evidence. Full service measured 3.152 and 4.544 s, still above both limits. Current normal-service seek matched all 240 independent linear rows and all six targets. [Native PES and packet-metadata overlap](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-native-pes-with-independent-packet-metadata)
+
 # 📘 Session checkpoint — November 29, 2026 — native Windows History privacy
 
 One owned cut TS was refused before Start in the loose Windows app. Native History previewed exactly the three selected records, preserved the typed refusal, hid private fields, and disclosed incomplete capture. The live launcher receipt is retained and an independent saved-evidence audit verifies this R07 subset. [Native History redaction](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#native-history-redaction-after-a-refused-prepare)

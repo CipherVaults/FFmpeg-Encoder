@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
-const { transportNals, dumpBytes, canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio,
+const { transportNals, dumpBytes, canonicalTransportVideo, describeCanonicalAvcc, hashCanonicalAnnexB, canonicalTransportAudio,
   transportClock, createTransportIntegrity } = require('./remux-transport.cjs');
 const prepared = new WeakMap();
 const capturedOutputHeaders = new WeakMap();
@@ -230,6 +230,10 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
         // The held sample reader independently checked the whole digest against
         // FFprobe. Validate every canonical NAL without rebuilding those bytes.
         canonical = { data: raw, units: describeCanonicalAvcc(raw, admitted, first), sha256: held.sha256 };
+      } else if (video && readSourcePayloads && admitted.lengthBytes === 4 && packet.flags?.[0] !== 'K') {
+        // The native reader awaits this entire observation. Key packets still
+        // materialize the existing canonical bytes for the bounded clip proof.
+        canonical = hashCanonicalAnnexB(raw, admitted, first);
       } else if (video) {
         canonical = canonicalTransportVideo(raw, source ? 'annexb' : 'avcc', admitted, first);
       } else {
@@ -238,8 +242,12 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       // Bind the exact ordered type/size/SHA256 NAL list in each packet row,
       // as well as the SHA256 of the complete canonical packet bytes.
       const nalUnitsSha256 = video ? sha(JSON.stringify(canonical.units)) : null;
-      if (video) { await headerSink.push(canonical.data); headerSink.endPacket(); }
-      const p = { ...packet, size: String(canonical.data.length), data_hash: 'SHA256:' + canonical.sha256 }; delete p.data;
+      if (video) {
+        if (canonical.nals) await headerSink.pushCompleteAvccPacket(canonical.nals);
+        else await headerSink.push(canonical.data);
+        headerSink.endPacket();
+      }
+      const p = { ...packet, size: String(canonical.size ?? canonical.data.length), data_hash: 'SHA256:' + canonical.sha256 }; delete p.data;
       if (source && Object.hasOwn(p, 'side_data_list')) {
         need(Array.isArray(p.side_data_list) && p.side_data_list.length <= 16
           && p.side_data_list.every(d => d && typeof d === 'object' && !Array.isArray(d)),

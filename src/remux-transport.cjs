@@ -160,6 +160,18 @@ function describeCanonicalAvcc(data, admitted, first) {
   return transportNalDigests(checkedTransportVideoNals(data, 'avcc', admitted, first, 4));
 }
 
+function hashCanonicalAnnexB(data, admitted, first) {
+  const nals = checkedTransportVideoNals(data, 'annexb', admitted, first, 4);
+  const digest = createHash('sha256'), length = Buffer.alloc(4);
+  let size = 0;
+  for (const nal of nals) {
+    length.writeUInt32BE(nal.length);
+    digest.update(length).update(nal);
+    size += length.length + nal.length;
+  }
+  return { nals, size, units: transportNalDigests(nals), sha256: digest.digest('hex') };
+}
+
 function canonicalTransportVideo(data, framing, admitted, first = false, lengthBytes = 4) {
   const nals = checkedTransportVideoNals(data, framing, admitted, first, lengthBytes), result = [];
   for (const nal of nals) {
@@ -390,4 +402,4 @@ async function inspectTransportHead(file, signal) {
     }
   } finally { await handle.close(); }
 }
-module.exports = { transportSourceReasons, dumpBytes, transportNals, canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio, transportClock, createTransportIntegrity, inspectTransportHead, inspectTransportDescriptors };
+module.exports = { transportSourceReasons, dumpBytes, transportNals, canonicalTransportVideo, describeCanonicalAvcc, hashCanonicalAnnexB, canonicalTransportAudio, transportClock, createTransportIntegrity, inspectTransportHead, inspectTransportDescriptors };

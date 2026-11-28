@@ -12,9 +12,9 @@ const { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBu
 const { readSourceIdentity } = require('../src/source-identity.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
-const { collectRemuxEvidence, compareRemuxPackets } = require('../src/remux-evidence.cjs');
+const { collectRemuxEvidence, compareRemuxPackets, createRemuxHeaderSink } = require('../src/remux-evidence.cjs');
 const { prepareTransport, getTransportPreparation, initialization, scanTransportPackets } = require('../src/remux-transport-evidence.cjs');
-const { canonicalTransportVideo, describeCanonicalAvcc, canonicalTransportAudio, transportNals, dumpBytes,
+const { canonicalTransportVideo, describeCanonicalAvcc, hashCanonicalAnnexB, canonicalTransportAudio, transportNals, dumpBytes,
   transportClock, createTransportIntegrity } = require('../src/remux-transport.cjs');
 const admission = require('./helpers/remux-admission-fixture.cjs');
 const { ffmpeg, ffprobe } = require('../src/candidate-runtime.cjs').resolveCandidateRuntime({ root: path.resolve(__dirname, '..') });
@@ -786,6 +786,43 @@ test('canonical AVC keeps AUD, SPS/PPS, filler and all ordered payloads', () => 
   assert.throws(()=>canonicalTransportVideo(annex(changed),'annexb',admitted,true),{code:'REMUX_TS_PARAMETER_CHANGE'});
   assert.throws(()=>canonicalTransportVideo(annex([Buffer.from([65,128])]),'annexb',admitted,true),{code:'REMUX_TS_HEAD_NOT_KEYFRAME'});
 });
+test('native Annex B hashing and header checks match materialized AVCC', async () => {
+  const source = stream(), admitted = initialization(nals(), source);
+  const limits = { maxBytes: 1024, maxUnits: 32 };
+  const direct = createRemuxHeaderSink(admitted, source, limits, 'avcc');
+  const packed = createRemuxHeaderSink(admitted, source, limits, 'avcc');
+  const packets = [
+    annex(nals()),
+    Buffer.concat([Buffer.from([0, 0, 0, 0, 1, 9, 240, 0, 0, 1]), admission.packet(1).subarray(4),
+      Buffer.from([0, 0, 1, 12, 255, 128, 0, 0])]),
+  ];
+  for (let index = 0; index < packets.length; index++) {
+    const bytes = packets[index], first = index === 0;
+    const canonical = canonicalTransportVideo(bytes, 'annexb', admitted, first);
+    const hashed = hashCanonicalAnnexB(bytes, admitted, first);
+    assert.equal(hashed.size, canonical.data.length);
+    assert.equal(hashed.sha256, canonical.sha256);
+    assert.deepEqual(hashed.units, canonical.units);
+    await direct.pushCompleteAvccPacket(hashed.nals);
+    await packed.push(canonical.data);
+    direct.endPacket();
+    packed.endPacket();
+  }
+  assert.deepEqual(await direct.finish(), await packed.finish());
+
+  const unsupported = annex([Buffer.from([13, 128])]);
+  const hashed = hashCanonicalAnnexB(unsupported, admitted, false);
+  const canonical = canonicalTransportVideo(unsupported, 'annexb', admitted);
+  for (const [maxBytes, code] of [[5, 'REMUX_PROPORTIONAL_BUDGET'], [32, 'REMUX_H264_PARAMETER_EXTENSION']]) {
+    const budget = { ...limits, maxBytes };
+    await assert.rejects(createRemuxHeaderSink(admitted, source, budget, 'avcc').pushCompleteAvccPacket(hashed.nals), { code });
+    await assert.rejects(createRemuxHeaderSink(admitted, source, budget, 'avcc').push(canonical.data), { code });
+  }
+  const partial = createRemuxHeaderSink(admitted, source, limits, 'avcc');
+  await partial.push(Buffer.from([0, 0]));
+  await assert.rejects(partial.pushCompleteAvccPacket(hashed.nals), { code: 'REMUX_H264_HEADER_SYNTAX' });
+});
+
 test('held four-byte AVC keeps the canonical NAL transcript and the same refusals', () => {
   const ns = nals(), admitted = initialization(ns, stream());
   const all = [Buffer.from([9, 240]), ...ns, Buffer.from([12, 255, 128])];

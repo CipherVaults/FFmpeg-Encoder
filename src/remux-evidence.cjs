@@ -376,13 +376,29 @@ function createRemuxHeaderSink(admitted, stream, limits, framing = 'annexb') {
     }
     used = 0; type = null;
   }
+  function addBytes(count) {
+    bytes += count;
+    need(Number.isSafeInteger(bytes) && bytes <= limits.maxBytes, 'Header scan exceeds source-derived bytes.', 'REMUX_PROPORTIONAL_BUDGET');
+  }
+  function endPacket() {
+    need(framing === 'avcc' && left === 0 && lengthBytes === 0 && type === null,
+      'An AVC packet ends inside a NAL.', 'REMUX_H264_HEADER_SYNTAX');
+  }
   return {
-    endPacket() {
-      need(framing === 'avcc' && left === 0 && lengthBytes === 0 && type === null,
-        'An AVC packet ends inside a NAL.', 'REMUX_H264_HEADER_SYNTAX');
+    endPacket,
+    async pushCompleteAvccPacket(nals) {
+      endPacket();
+      need(admitted.lengthBytes === 4, 'A complete canonical packet requires four-byte AVC lengths.', 'REMUX_H264_HEADER_SYNTAX');
+      addBytes(nals.reduce((total, nal) => total + 4 + nal.length, 0));
+      for (const nal of nals) {
+        need(nal.length > 0 && nal.length <= limits.maxBytes, 'Invalid original AVC NAL length.', 'REMUX_H264_HEADER_SYNTAX');
+        started = true;
+        await part(nal);
+        end();
+      }
     },
     async push(chunk) {
-      bytes += chunk.length; need(Number.isSafeInteger(bytes) && bytes <= limits.maxBytes, 'Header scan exceeds source-derived bytes.', 'REMUX_PROPORTIONAL_BUDGET');
+      addBytes(chunk.length);
       if (framing === 'avcc') {
         for (let at = 0; at < chunk.length;) {
           if (!left) {

@@ -435,3 +435,36 @@ The serial pair took 900.115 ms and the paired sample 536.456 ms. Both FFprobe c
 This is one warm sample of the two commands on a retained file. Production work must retain the complete independent packet comparison, same-stage ownership, strict terminal failure handling and child settlement before the endpoint pair. The existing normal-service timing miss and target remain in force.
 
 Receipt `cbs-overlap-d1f2de7f-513e-4a37-9292-4000c80a1ac6` SHA-256 is `173153ed22071b04ee2d52d18a26b333337a881843da7647e985417b38e92b3f`. The first setup used the evidence-collection flag as a publication receipt and stopped before launching any child. Preserve that setup miss `cbs-overlap-e0e6f889-4b95-4f89-8b4b-53315864f9c9`, SHA-256 `06b3405b3a784dc61a772b4e488d8d4cafda3542a6e3226fc0e7026a8e7db31e`.
+
+## Pair the two normal-service output checks
+
+Windows source `834eeb9dc46a437e493a7b0f0e6fbf604450da20` starts the independent output packet probe and the complete H.264 coded-header tool on the bound stage after native sample extents and independent raw stream headers are available. The existing two-child group owns both invocations. Both settle before endpoint decoding and the complete receipt. The full held-sample and canonical transcript comparison must pass before the output coded-header result applies to the source. A group stop keeps a genuine independent packet error and retains observed nonzero close diagnostics even when pipe drainage finishes later.
+
+The exact matched Windows 9.1 run reused the same two owned TS sources and wrote new protected outputs on F:. Both retained identical complete stream, clock, endpoint and native-sample evidence. The packet and coded-header children overlapped by 62 ms for the low input and 416 ms for the high input. The retained packet captures match the prior exact command results. All children closed under the existing cap.
+
+| Exact source | Prepare prior → current | Post-copy prior → current | Full excluding copy prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.758 → 0.827 s | 2.016 → 1.726 s | 3.152 → 2.932 s | 3.086 s |
+| 110,020,420 bytes | 1.343 → 1.284 s | 2.728 → 2.302 s | 4.544 → 4.045 s | 3.660 s |
+
+The low point finished 153.575 ms inside its envelope. The high point remained 384.692 ms above its envelope. The combined fit was 2.766 s fixed and 11.625444 s/GB. Both post-copy sample points were inside their envelopes, and the post-copy fit was 1.640 s fixed and 6.019785 s/GB. The raw post-copy difference exceeded its allowed spread by 1.893 ms. The wrapper-excluded 5.716706 s/GB fit is a diagnostic measurement. The single warmed pair retains the measured timing miss and exit 2.
+
+The fresh normal-service seek proof matched all 240 linear source and output frame rows and the first frame hash and exact timestamp at all six targets. Cut-mid-GOP was refused before Start with `REMUX_TS_HEAD_NOT_KEYFRAME` and zero additional invocations. The timing and seek runs closed 22 and 20 children respectively. Three protected outputs independently rehashed and both leases released. The earlier 1,340 comparisons retain their historical scope.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched normal timing | 9a4c76e8-badd-4ed6-8843-44107a412913 | f8e6dfd826cbf6a47570825fbf9ba5ddf7f6411203730957bb92283a97801d38 |
+| Exact normal seek | c5b0227e-51f2-40e7-90e6-46d7e2b32403 | bf2e5fb6d493761a46f04b9a3422863a48d9605e3f5198f6565ba4e54a2d3da7 |
+| Affected runtime, collector, service and harness | 253 passed | b8bc0ca3078dd12732af13ccd865a41e13171d368d5a940e1fe04d1fa249d582 |
+| Linux source and inert plan on Windows | 3 passed | b1adfdba5f367600d40dbed8027d539173e85c6bf8f96ee82cea85cafd76d39f |
+| Raw producer and source-pin readback | 169 active, 199 inert | 65ed153fd3064476fcb617617911c18cfdcda07e0d1f953e3e4b0a5dbb133adc |
+
+Historical Full and HDR raw seal drift remains 20/32 and 41/69. Both historical catalogs are inactive. The current Linux source checks are static on Windows. Native Linux and packaging remain open.
+
+The broader service suite first ran with its owned test paths on D:. Its retained log recorded 213 passes and 23 failures across that mixed run, including live output-space refusals. An exact parent copy on F: gave 36 passes and one failure. The remaining case expected a generic MOV shape refusal for a chapter carrier already refused by the specific auxiliary-track guard. The corrected test asserts that specific refusal and adds a chapter-free video-only MOV to exercise the original shape guard. Both assert Start refusal. The full separate service suite on F: then passed 37/37. Product storage and MOV admission rules kept their existing thresholds and order.
+
+| Service test evidence | SHA-256 |
+| --- | --- |
+| Initial mixed D: run | 9c4005c08174428692dc97a181095ea5c9d82e0a126905189f8af151a26b0823 |
+| Exact parent on F: | 65d3576db02aad2b0eeffdc23e010c3e0d00da18857687f5fcfa14d48fece190 |
+| Current F: run with corrected fixture | 7b0b83f9cccc27cab54b2933e9c59509e54e7acdf0f466c196c66ba632718d7d |

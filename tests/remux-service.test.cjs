@@ -100,11 +100,12 @@ test('real service/storage uses the all-track forecast and an invalid allowance 
   m._compile(text.replace(before, "null"), filename);
   await exercise(m.exports.EncoderService, 1200, 2, true);
 });
-test('MOV source-shape, AAC and required-track-tag guards reach service preparation before any Start', async t => {
+test('MOV chapter, source-shape, AAC, rate and track-tag guards refuse before Start', async t => {
   for (const [change, code] of [
     [p => { p.streams[1].sample_rate = '44100'; }, 'REMUX_MOV_AUDIO_UNQUALIFIED'],
     [p => { p.streams[0].avg_frame_rate = '299/10'; }, 'REMUX_MOV_RATE_UNQUALIFIED'],
-    [p => { p.chapters = [{ id: 0, time_base: '1/1000', start: 0, end: 1000, tags: {} }]; }, 'REMUX_MOV_SOURCE_SHAPE_UNQUALIFIED'],
+    [p => { p.chapters = [{ id: 0, time_base: '1/1000', start: 0, end: 1000, tags: {} }]; }, 'REMUX_AUXILIARY_UNQUALIFIED'],
+    [p => { p.streams.pop(); p.format.nb_streams = 1; }, 'REMUX_MOV_SOURCE_SHAPE_UNQUALIFIED'],
     [p => { p.streams[0].tags.BPS = '1000'; }, 'REMUX_TRACK_TAG_UNREPRESENTABLE'],
   ]) {
     const { service } = await harness(t, { mov: true, target: 'mov', change }); const s = service.snapshot();

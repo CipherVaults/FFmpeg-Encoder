@@ -180,6 +180,70 @@ test('native packet hash disagreement drains before binary and legacy fallback',
     [...expected.entries].map(([index, entry]) => [index, entry.record]));
 });
 
+test('late metadata failure wins after the overlapping native projection has closed', async t => {
+  const f = await fixture(t, { audio: false });
+  const { promise: nativeClosed, resolve: markNativeClosed } = Promise.withResolvers();
+  const originalOpen = fs.open;
+  let sourceOpens = 0, payloadReads = 0;
+  t.mock.method(fs, 'open', async (...args) => {
+    const fd = await originalOpen(...args);
+    if (args[0] !== f.file || ++sourceOpens !== 2) return fd;
+    const read = fd.read.bind(fd), close = fd.close.bind(fd);
+    fd.read = async (...values) => { payloadReads++; return read(...values); };
+    fd.close = async () => { await close(); markNativeClosed(); };
+    return fd;
+  });
+  let metadataCalls = 0;
+  await assert.rejects(prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    async run(file, argv, options) {
+      assert(file === ffprobe && argv.includes('-show_packets') && argv.includes('-show_data_hash'));
+      metadataCalls++;
+      const captured = await replayMutant(file, argv, options, json => {
+        json.packets[0].data_hash = 'SHA256:' + 'a'.repeat(64);
+      });
+      let timer;
+      try {
+        await Promise.race([nativeClosed, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Native projection did not close during metadata capture.')), 2000);
+        })]);
+      } finally { clearTimeout(timer); }
+      return { ...captured, stderr: 'Late independent probe warning.' };
+    },
+  }), { code: 'REMUX_TS_DEMUX' });
+  assert.equal(metadataCalls, 1);
+  assert.equal(sourceOpens, 2);
+  assert(payloadReads > 0);
+});
+
+test('a recoverable metadata cap cannot hide a native handle-close failure', async t => {
+  const f = await fixture(t, { audio: false });
+  const originalOpen = fs.open;
+  let sourceOpens = 0, handleReleased = false, metadataCalls = 0;
+  t.mock.method(fs, 'open', async (...args) => {
+    const fd = await originalOpen(...args);
+    if (args[0] !== f.file || ++sourceOpens !== 2) return fd;
+    const close = fd.close.bind(fd);
+    fd.close = async () => {
+      await close();
+      handleReleased = true;
+      throw Object.assign(new Error('Injected source close failure'), { code: 'EIO' });
+    };
+    return fd;
+  });
+  await assert.rejects(prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    async run(file, argv) {
+      assert(file === ffprobe && argv.includes('-show_packets') && argv.includes('-show_data_hash'));
+      metadataCalls++;
+      throw Object.assign(new Error('Injected recoverable metadata cap'), { code: 'REMUX_TS_BINARY_PROJECTION' });
+    },
+  }), { code: 'EIO' });
+  assert.equal(metadataCalls, 1);
+  assert.equal(sourceOpens, 2);
+  assert.equal(handleReleased, true);
+});
+
 test('cancel during the held native source read closes it without fallback', async t => {
   const f = await fixture(t, { audio: false }), controller = new AbortController();
   const originalOpen = fs.open;

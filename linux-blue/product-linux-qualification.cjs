@@ -445,8 +445,8 @@ const SOURCE_PINS = {
     "sha256": "f98c9c35c119e56fc8b64d65f7364773784fedbbfd9cfbf700e8eb18919749c5"
   },
   "src/remux-transport-evidence.cjs": {
-    "bytes": 26136,
-    "sha256": "f3bf39971726fc62522e245ce4f7d8df9ef41b307a06ce0d3fcd2bd07fe7214f"
+    "bytes": 28394,
+    "sha256": "c2d9dd6db2508691336fcfbf3bc715c836c2a864db64ff7d584a8921226a0454"
   },
   "src/remux-transport.cjs": {
     "bytes": 28227,

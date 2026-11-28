@@ -33,10 +33,9 @@ function codecParameters(stream, admitted, asc) {
   if (!Number(v.trailing_padding || 0)) delete v.trailing_padding;
   return sha(JSON.stringify(remuxCodecParameters(v)));
 }
-function binaryPacketSink(rows, consume, signal) {
+function binaryPacketSink(rows, consume, signal, waitForRow) {
   let ordinal = 0, filled = 0, buffer = null;
-  function start() {
-    const record = rows[ordinal];
+  function start(record) {
     const size = Number(record?.size);
     need(Number.isSafeInteger(size) && size > 0 && size <= MAX_BINARY_PACKET_BYTES
       && /^SHA256:[a-f0-9]{64}$/i.test(record?.data_hash || ''),
@@ -47,7 +46,10 @@ function binaryPacketSink(rows, consume, signal) {
     async push(chunk) {
       for (let offset = 0; offset < chunk.length;) {
         need(!signal?.aborted, 'CANCELLED', 'Transport packet read cancelled.');
-        buffer ||= start();
+        if (!buffer) {
+          const record = rows[ordinal] || await waitForRow?.(rows, ordinal);
+          buffer = start(record);
+        }
         const bytes = Math.min(buffer.length - filled, chunk.length - offset);
         chunk.copy(buffer, filled, offset, offset + bytes);
         filled += bytes;
@@ -66,6 +68,32 @@ function binaryPacketSink(rows, consume, signal) {
       need(!buffer && ordinal === rows.length, BINARY_PROJECTION, 'The binary source stream did not cover the complete packet metadata.');
     },
   };
+}
+
+// A single native reader can wait for the next FFprobe ordinal. The metadata
+// child drains independently, including after a speculative projection failure.
+async function overlapSourceMetadata(capture, project, signal) {
+  let waiting, finished = false;
+  const notify = () => { const previous = waiting; waiting = undefined; previous?.resolve(); };
+  const notifyRow = (rows, ordinal) => { if (waiting?.rows === rows && waiting.ordinal === ordinal) notify(); };
+  const waitForRow = async (rows, ordinal) => {
+    while (!rows[ordinal] && !finished && !signal?.aborted) {
+      await new Promise(resolve => { waiting = { rows, ordinal, resolve }; });
+    }
+    need(!signal?.aborted, 'CANCELLED', 'Transport packet read cancelled.');
+    return rows[ordinal];
+  };
+  signal?.addEventListener('abort', notify);
+  try {
+    const metadata = capture(notifyRow).finally(() => { finished = true; notify(); });
+    const [captured, projected] = await Promise.allSettled([metadata, project(waitForRow)]);
+    // The independent probe decides whether the metadata is usable. A
+    // recoverable cap must also never conceal a terminal native failure.
+    const nativeTerminal = projected.status === 'rejected' && projected.reason.code !== BINARY_PROJECTION;
+    if (captured.status === 'rejected' && !(captured.reason.code === BINARY_PROJECTION && nativeTerminal)) throw captured.reason;
+    if (projected.status === 'rejected') throw projected.reason;
+    return projected.value;
+  } finally { signal?.removeEventListener('abort', notify); }
 }
 
 // This is a byte projection after the complete transport integrity walk.
@@ -124,7 +152,6 @@ async function readNativePayloads(handle, size, streams, sinks, check, progresse
   for (const lane of lanes.values()) {
     check();
     await closePes(lane);
-    sinks.get(lane.index).finish();
   }
   return [...lanes.values()].map(({ index, bytes }) => ({ index, bytes }));
 }
@@ -221,9 +248,12 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
     const getHeaders = () => invoke([...prefix, '-show_streams', '-show_data', '-of', 'json', '-i', file],
       2 * 1024 * 1024, headerRecordSink, side + '-stream-headers');
     if (binarySource) {
-      let packets = sourceMetadata?.packets;
-      if (!packets) {
-        packets = new Map(media.streams.map(stream => [stream.index, []]));
+      const cachedPackets = sourceMetadata?.packets;
+      const packets = cachedPackets || new Map(media.streams.map(stream => [stream.index, []]));
+      const requireAllStreams = () => need(media.streams.every(stream => packets.get(stream.index)?.length > 0),
+        'REMUX_PACKET_COUNT', 'The transport stream has no packets.');
+      if (cachedPackets) requireAllStreams();
+      const captureMetadata = async notify => {
         let metadataBytes = 0;
         const packetSink = createRemuxJsonSink('packets', { maxRecords: budget.maxRecords, maxRecordBytes: 65536, onRecord(packet) {
           const rows = packets.get(packet.stream_index);
@@ -231,18 +261,27 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
           metadataBytes += Buffer.byteLength(JSON.stringify(packet));
           need(metadataBytes <= BINARY_METADATA_BYTES, BINARY_PROJECTION, 'Source packet metadata exceeds the binary lane memory allowance.');
           rows.push(packet);
+          notify?.(rows, rows.length - 1);
         } });
         await invoke(packetMetadataArgs, budget.maxTextBytes, packetSink, 'source-packet-metadata');
+        requireAllStreams();
         if (sourceMetadata) sourceMetadata.packets = packets;
-      }
+      };
       const streams = [...media.streams].sort((a, b) => Number(b.codec_type === 'video') - Number(a.codec_type === 'video'));
-      const sinks = new Map(streams.map(stream => {
-        const rows = packets.get(stream.index);
-        need(rows.length > 0, 'REMUX_PACKET_COUNT', 'The transport stream has no packets.');
-        return [stream.index, binaryPacketSink(rows, onRecord, signal)];
-      }));
-      if (readSourcePayloads) await readSourcePayloads(streams, sinks);
-      else for (const [index, sink] of sinks) await readSourceStream(index, sink);
+      const packetSinks = waitForRow => new Map(streams.map(stream =>
+        [stream.index, binaryPacketSink(packets.get(stream.index), onRecord, signal, waitForRow)]));
+      if (readSourcePayloads) {
+        const project = async waitForRow => {
+          const sinks = packetSinks(waitForRow);
+          await readSourcePayloads(streams, sinks);
+          return sinks;
+        };
+        const sinks = cachedPackets ? await project() : await overlapSourceMetadata(captureMetadata, project, signal);
+        for (const sink of sinks.values()) sink.finish();
+      } else {
+        if (!cachedPackets) await captureMetadata();
+        for (const [index, sink] of packetSinks()) await readSourceStream(index, sink);
+      }
       // Video initialization must be observed before any stream header is checked.
       await getHeaders();
     } else {

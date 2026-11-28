@@ -120,3 +120,18 @@ A read-only helper benchmark reopened the two saved MP4s on their recorded ident
 Receipt `artifacts/v0.7/q2o-regular-performance/saved-extent-io-26eb00ad-f4e7-4b98-95c1-fe54dcd4e994/production-helper-results.json` SHA-256 is `28a26136d95225a009352ff44b13c5b15940c3ce8fec524ab03f0ff0975d74a7`. These are warmed sample-reader timings on retained outputs. The last actual combined service result remains a miss of 3 s fixed plus 6 s per decimal GB. The pinned matched pair needs its normal-service timing and final-source linear first-frame/PTS comparison. The fixed 25 GiB floor and the separately recorded 800 MiB run allowance still apply.
 
 The broader Windows controlled run recorded 703 passes and 23 failures, SHA-256 `e9e3a57f38a97f81c7a9b44664d9fbed0f92b86ab621fbe6b7c87635a1815c6d`. Both new read-ahead regressions passed. The same 23 failed case titles reproduced against the exact parent module bytes on the same Windows D: volume, SHA-256 `98caea081b9673a5ab55c2b29ec4e906fca37716ff3b60a25458ae17566126d1`. The failed cases include storage-admission-dependent scenarios and a MOV refusal-code expectation. Both failed receipts are retained. The three platform-neutral Linux source and inert-plan checks passed, SHA-256 `e511267aaa1620cf56d6edf93d1c34bd3363943d84597ff2c2a04841d0ab00fb`. Historical package source pins remain intact.
+
+## Current Windows Prepare only
+
+At `8cb12d0fd1d9057a49f8085caccddd798eb1556f`, the ordinary Windows service prepared the two exact matched TS inputs from their sealed paths in read-only mode. The fixed 25 GiB scratch floor and a separate 128 MiB Prepare-only allowance applied. Both inputs reached Ready under the active regular 9.1 policy. Each source recorded all 1,800 video and 2,814 audio packets. Complete content, packet transcript, decoder parameters, cadence, clock and admission fields matched the previous observed source results. Source seals matched before and after.
+
+| Input | Previous Prepare | Current Prepare |
+|---|---:|---:|
+| 14.34 MB | 1.252 s | 1.071 s |
+| 110.02 MB | 2.903 s | 2.545 s |
+
+Each time is one warmed observation of normal Prepare. All 11 owned children closed, maximum one at a time. Both output folders were empty, there were zero Starts, and the lease released. Report `artifacts/v0.7/q2o-regular-performance/smoke/b85808d6-02a6-49bd-9c4a-e7f9afa4e460/report.json` is SHA-256 `58b72be1341d23feece3480277105e0a5a53c1a9e78bb6113d7f6e50e9f05961`.
+
+The first Prepare-only launcher raced its own input and output folder registration. The service refused it with `[BUSY]` before any child or Start and the lease released. That retained report `095c30b5-ba49-41c7-bc73-da51b65746b8` has SHA-256 `2cdf54173f77243c8b28b930030516f809852338c7787fa85b2a549b11091a5d`. The fresh launcher registered folders sequentially.
+
+The full-service result remains the earlier measured target miss. Exact current-source seek and full timing still require their respective 768 MiB and 800 MiB allowances above the fixed floor. The Prepare-only run adds current source-side evidence and leaves those verdicts open.

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — publication race and exact TS Prepare
+
+The native Remux race left the competing destination exact, recorded one skipped and kept the validated stage. Normal Prepare on the two sealed timing specimens matched both complete source packet transcripts and improved the measured Prepare times. Full timing and first-frame seek still need the existing scratch allowances. [Native publication race](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#publication-race-after-start) [Current TS Prepare](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-prepare-only)
+
 # 📘 Session checkpoint — November 28, 2026 — native Narrator and preservation cancellation
 
 Windows Narrator exposed repeated Remux support speech during Prepare. The source fix preserved the meaningful Ready and progress phrases in a fresh exact check. A native CPU range Encode produced one protected publication on the first attempt and a verified active preservation cancellation on the retry. Narrator spoke the terminal cancellation after the wait. In a separate ordinary Windows MP3 Remux it spoke progress and final success. [Native Narrator and cancellation](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md)

@@ -26,6 +26,14 @@ One existing sealed 15,360-byte stereo MP3 was prepared for MP4 with the normal 
 
 The first MP3 harness attempt `e7b22e0b-b4a3-4b11-ab81-52f00eb67ddd` remains failed before launch because its receipt hash was mistyped. It released its lease and submitted zero Starts. The separate fresh attempt used the correct pin.
 
+## Publication race after Start
+
+At `8cb12d0fd1d9057a49f8085caccddd798eb1556f`, the ordinary Windows app prepared and started the one sealed standalone MP3 through its qualified MP4 Remux route. A second writer exclusively created the expected destination during the actual preservation scan. The 61-byte competing file’s SHA-256 `a2189c78b41c45b5e326467df43e0bf61b5fbe89c73f89ecf5590372531a131f` and all seven filesystem identity fields held through closure.
+
+All four collector children exited 0. Output validation passed and the source assessment was unchanged. Publication logged `OUTPUT_COLLISION`. Current Jobs showed one skipped and zero succeeded, with Completed stage retained and no output-access action. The exact separate 16,244-byte stage matched the collector seal, SHA-256 `fb39b0e02da88e2db39ee8c6b0000e3d6dbb8fda4bf695b9ec0dc248c00d75c8`. The source seal held. Electron exited 0 and both leases released. Independent review verified all 17 event digests, all three snapshots and the source, destination and retained stage. No media process remained.
+
+Report `artifacts/v0.7/r-windows-native/195f302e-1e76-4dc1-900b-fff7595a0355/report.json` is SHA-256 `cf9e5ca31e362256579c42e9b05b6a99d131c1780c180d432a86e063cf9415f0`. This is an observed no-overwrite publication race. Cancellation during the publication call remains a separate lifecycle check.
+
 ## Return point
 
 The matched Windows TS service timing and exact current-source seek proof still need their recorded scratch allowances. The last measured full-service timing missed 3 s fixed plus 6 s per decimal GB. Windows packaging follows the applicable native and final regression gates. Linux engine and package inputs still require verified custody and a named native host. Candidate readiness, Ahmed’s acceptance and public publication remain separate.

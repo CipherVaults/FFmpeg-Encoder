@@ -1,3 +1,7 @@
+- **November 28, 2026 — [Native publication race](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#publication-race-after-start).** Native MP3 workflow protected the late competing destination and retained the verified stage.
+
+- **November 28, 2026 — [Current TS Prepare](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-prepare-only).** Exact current source semantics and normal Prepare wall times on the sealed matched TS pair, zero Starts.
+
 - **November 28, 2026 — [Native Narrator and cancellation](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md).** Matched native speech comparison, active preservation child cancellation with retained stage, and the spoken standalone MP3 Remux publication.
 
 - **November 27, 2026 — [History recovery and ordinary Archive encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#history-recovery-and-ordinary-archive-encode).** Actual same-session diagnostic recovery with retained gaps, plus one exact NVIDIA Archive p7/CQ 29 validation and publication.

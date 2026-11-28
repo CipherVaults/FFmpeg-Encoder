@@ -79,3 +79,39 @@ remaining owned process.
 | fe7823a7-e2b2-4261-a6fb-d78e3e80b833 | First guard withheld Cancel | 5d91714ee02f6c6687d61b65be9e2d792b6679cb3442304f1de0af120f9b6ff8 |
 | a1ee4cb3-ed77-4977-a5f3-b6442ac60410 | Second guard withheld Cancel | 6a310727c3834bde3114639b87cc6e02b151c3cff45bb28ee1d0df272f13c43f |
 | d596d1d6-128c-4e55-9e7f-971ea7e19640 | Native Cancel during preservation | 105a5b871a143c964219d126b485cd11d7e52a8edea28529e469572f2e97becc |
+
+## Cancel during the first native TS output validation
+
+One isolated Windows workbench at 881cd07537ba26b94e3acf47401163a02354a33c
+prepared the sealed 110,020,420-byte H.264 and AAC TS to MP4 on the
+regular Windows 9.1 pair. The source stayed on D:. The app profile,
+temporary state and output used a fresh directory on the approved F:
+scratch volume. Both storage guards passed before the single Start.
+
+The native automation observed the Cancel control during Remuxing and
+waited for the first actual Validating output update for the same file
+and batch. The copy child closed with exit 0. The first validation
+update was 21:45:06.610 UTC. The native click began at .621 and
+returned at .726. Main recorded the cancellation at .730 and the
+same batch entered Cancelling during output-validation at .732.
+No preservation update, collector receipt, source assessment or
+publication followed. The owned runner returned CANCELLED and SIGTERM
+at .799. The active path was the initial staged metadata FFprobe.
+Its PID was not separately sampled.
+
+The app retained a sealed unverified 107,213,605-byte stage with
+SHA-256
+1d07f8e23533adcb6c7d2415d2f8374b5710d5a0b0b8a3a42ff0fd1b185d9397.
+The destination stayed absent. The terminal result was one cancelled,
+zero successful and zero failed. The original TS seal and identity
+matched. The app and harness exited 0 and the lease released.
+Source-assessment and publication cancellation remain distinct.
+
+| Run | Outcome | Report SHA-256 |
+| --- | --- | --- |
+| 0ae230c7-1f83-4146-a799-6ddfedb97aa2 | Actual first-validation Cancel | 00c4f781a536a9e811224364e7c4714b0fbb80f2d829c0d2d090dd140cda2887 |
+| 30fb1898-b9d1-494a-9dec-6743678dbd85 | Earlier setup miss, zero app launches and Starts | b5f27ef060ceb86a4114e191174c16e75bd1c887c2665229b015dc00d598623c |
+
+The setup miss preserved the wrong saved-report path and a secondary
+cleanup error. The fresh launcher used the verified report identity and
+handled failure before setup completed.

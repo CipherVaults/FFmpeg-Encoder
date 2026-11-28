@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — first native TS validation Cancel
+
+The app cancelled during its first output-validation phase on one sealed high TS job. It retained one unverified stage, kept the destination absent and exited normally. Preserve the earlier zero-launch setup miss separately. [First native TS validation Cancel](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-the-first-native-ts-output-validation)
+
 # 📘 Session checkpoint — November 28, 2026 — Windows TS evidence sync overlap
 
 Already closed streams now sync during verification with a mandatory terminal join. On the measured F: pair, the post-copy fit met the limits at 2.251 s fixed and 4.421 s/GB. The full-service results still missed. Exact normal-service seek remained verified at all six targets. [Overlapped evidence sync](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-closed-evidence-syncs)

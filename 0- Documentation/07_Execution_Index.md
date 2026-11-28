@@ -1,3 +1,5 @@
+- **November 28, 2026 — [First native TS output-validation Cancel](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-the-first-native-ts-output-validation).** One physical Cancel reached the exact first validation phase and retained an unverified stage without publication.
+
 - **November 28, 2026 — [Overlapped Windows TS evidence sync](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-closed-evidence-syncs).** Verified durability and Cancel controls, a passing two-point post-copy fit, retained full-service timing misses and current exact seek.
 
 - **November 28, 2026 — [Current Windows native PES acquisition](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-native-pes-acquisition).** Reviewed finite source acquisition, two matched full-service target misses with protected outputs, and current six-target normal seek evidence.

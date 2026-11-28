@@ -320,3 +320,32 @@ was empty. The three retained output hashes were rechecked.
 R native short-window cancellation remains separate from the
 controlled late-sync test. Native Linux, long-source timing and final
 packages are open. The 1,340 retained historical TS rows are unchanged.
+
+## Read-only metadata and PES overlap feasibility
+
+After each exact input passed a fresh complete native integrity walk,
+a private helper compared serial and overlapping execution of the
+independent FFprobe packet-hash observation and held native PES read.
+The two modes matched all 4,614 packet sizes and SHA-256 values per
+input and reproduced each complete FFprobe row digest. The original
+full source hashes and identities passed before and after. Each mode
+had one warmed observation per input, with the order counterbalanced.
+
+| Coded source | Serial | Overlapped |
+| --- | ---: | ---: |
+| 14,335,940 bytes | 289 ms | 240 ms |
+| 110,020,420 bytes | 789 ms | 615 ms |
+
+These times cover the two acquisition steps and exclude the common
+integrity pass. The private parser does not provide normal service
+codec, clock, fallback, provider or publication authority. Four
+FFprobe children closed with exit 0, one at a time, with zero Starts
+and an empty scratch output. The lease released. Run
+96e8279c-833d-43a3-8ff2-d43226b02609 has report SHA-256
+8e111e4a4f3a76cb3767f980028cef6e80e190bd9a5f747f35b16342347913ed.
+
+A separate no-child check found the actual runtime observer's initial
+CPU observation took 84–89 ms on an already verified OS-warm 9.1
+pair, and subsequent observations or current checks took 5–6 ms.
+These small measured effects leave the larger full-service timing gap
+open. No product change follows from either helper result.

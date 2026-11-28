@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — native Windows History privacy
+
+One owned cut TS was refused before Start in the loose Windows app. Native History previewed exactly the three selected records, preserved the typed refusal, hid private fields, and disclosed incomplete capture. The live launcher receipt is retained and an independent saved-evidence audit verifies this R07 subset. [Native History redaction](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#native-history-redaction-after-a-refused-prepare)
+
 # 📘 Session checkpoint — November 28, 2026 — Remux cache miss and current timing
 
 Fresh Remux inspection on the sealed F: timing campaign avoided the cold storage helper. Both full-service results still missed at 3.251 and 5.223 s. The latest post-copy rate fit exceeded the target despite both points meeting their individual envelopes. All six exact Windows seek targets passed. [Current timing and cache evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#skip-eligibility-work-on-a-remux-cache-miss)

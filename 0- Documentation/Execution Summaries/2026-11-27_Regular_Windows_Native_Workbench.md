@@ -126,3 +126,13 @@ in scope. The window was 1102 × 800 with a 1087 × 763 viewport at DPR
 fa624a57c3b906da94c14b4ecd302ee2357b5d3231c69d06b28c7d9685681807.
 The packaged display matrix and keyboard re-entry during an active job
 remain open.
+
+## Native History redaction after a refused Prepare
+
+On November 29 Cairo, the loose Windows app at source `f88a848ed756d8ba87d53603caf2d4c936b32374` ran on Electron 44.7.0 and the pinned regular FFmpeg 9.1 pair. One exact 1,931,136-byte cut-TS copy used a synthetic sensitive name under an isolated profile. Native Remux Prepare to MP4 refused it with `REMUX_TS_HEAD_NOT_KEYFRAME`. Start stayed disabled.
+
+In native History, physical input selected Preparation started, File inspected and Preparation finished, then opened Preview redacted export. The displayed JSON contained exactly those three records. It kept the exact refusal and unsupported status. The raw source path and file identifier became aliases. All three records retained the same batch and plan aliases. Preparation folders, nested item details, free-form messages and stderr content were omitted. The preview showed three of three selected records, incomplete selected capture and an available journal with no reported write failures. The inspection record accounted for the incomplete capture through a truncated context and unknown upstream stderr coverage.
+
+The output folder was empty, there were zero accepted Starts, and the operator stopped at the local preview. The original and copy retained their verified identity and SHA-256. Electron closed normally with exit 0, the lease released. The post-close process census was empty.
+
+Local run `7d04cf9c-db53-4fd3-a1a2-074ac1ef4de6` retains the launcher report with SHA-256 `4cebe51747bcac7e1476273795d79584bb09a85407e840804cf2b8c77643c86e`. Its status remains `retained-incomplete` because the live verifier expected two same-file inspection records and was skipped. The saved-evidence audit `saved-privacy-audit.json`, SHA-256 `9ea8ce9e54401027ac11fb4976f4a8290ed6aaa52c97a383d28119a0eae4bc48`, and the independent record review verify the observed three-record preview. This covers a refused Prepare in the loose Windows app. Packaged W24 still requires a known owned failure and secret-marker checks.

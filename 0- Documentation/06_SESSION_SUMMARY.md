@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — keyboard re-entry during active Encode
+
+One owned Windows CPU Encode stayed active while native keys left and entered the workspace tabs in both directions. Focus, selected tab and visible panel followed the expected sequence. Cancel remained reachable and the same job saved a verified output. The earlier Remux launch preserved its ordinary output and missed tab-list focus. [Keyboard re-entry during active Encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-during-active-encode)
+
 # 📘 Session checkpoint — November 29, 2026 — Windows TS packet and PES overlap
 
 The reviewed bounded overlap joins FFprobe and the native handle before headers or fallback. Two matched F: outputs preserved complete evidence. Full service measured 3.152 and 4.544 s, still above both limits. Current normal-service seek matched all 240 independent linear rows and all six targets. [Native PES and packet-metadata overlap](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-native-pes-with-independent-packet-metadata)

@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Keyboard re-entry during active Encode](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-during-active-encode).** Verified live focus in both directions, continued processing, reachable Cancel and clean closure. The first focus miss is retained.
+
 - **November 29, 2026 — [Native PES and packet-metadata overlap](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-native-pes-with-independent-packet-metadata).** Verified exact six-target normal-service seek, two protected matched outputs, and the remaining full-service and fitted-rate misses.
 
 - **November 29, 2026 — [Native History redaction after a refused Prepare](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#native-history-redaction-after-a-refused-prepare).** Three native selected records, exact refusal, verified aliases and incomplete-capture disclosure with zero Starts.

@@ -192,6 +192,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     }
     const transportPreparation = assessment.inputFamily === 'mpegts' ? await prepareTransport({ file, probe: source, identity, ffprobe: this.ffprobe,
       ffmpeg: this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? this.ffmpeg : null,
+      nativePayload: this.runtimeIdentity === REGULAR_WINDOWS_PAIR,
       run: typeof this.operationRuntime.invoke === 'function'
         ? (binary, args, options) => {
           if (binary !== this.ffprobe && (binary !== this.ffmpeg || this.runtimeIdentity !== REGULAR_WINDOWS_PAIR))

@@ -2028,6 +2028,10 @@ async function collectRemuxEvidence(options) {
     }
     if (receipt.transport?.sourceAcquisition?.method === 'packet-hash-and-binary-demux')
       completeOperations.push({ side: 'source', operation: 'binary-demux-during-preparation', bytesRead: receipt.transport.sourceAcquisition.streams.reduce((total, row) => total + row.bytes, 0) });
+    if (receipt.transport?.sourceAcquisition?.method === 'packet-hash-and-native-pes')
+      completeOperations.push({ side: 'source', operation: 'native-pes-during-preparation', bytesRead: receipt.transport.sourceAcquisition.bytesRead });
+    if (receipt.transport?.sourceAcquisition?.nativeFallback?.bytesRead)
+      partialOperations.push({ side: 'source', operation: 'native-pes-fallback-during-preparation', bytesRead: receipt.transport.sourceAcquisition.nativeFallback.bytesRead });
     if (receipt.nativeTransportPayload) completeOperations.push({ side: 'output', operation: 'held-native-sample-payloads', bytesRead: receipt.nativeTransportPayload.bytesRead });
     completeOperations.push({ side: 'output', operation: 'output-seal', bytesRead: Number(outputBefore.size) });
     if (assessment.target === 'mov') completeOperations.push({ side: 'output', operation: 'mov-representation-reseal', bytesRead: Number(outputBefore.size) });

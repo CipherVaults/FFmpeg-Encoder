@@ -185,7 +185,7 @@ async function run(reuse, useFScratch) {
       requireOutcome('ts-mp4', row.result, row.evidence);
       assert.equal(row.evidence.essenceEvidence.streams[0].source.unitCount, '1800');
       if (prior) {
-        assert.equal(row.evidence.transport.sourceAcquisition.method, 'packet-hash-and-binary-demux');
+        assert(['packet-hash-and-native-pes', 'packet-hash-and-binary-demux'].includes(row.evidence.transport.sourceAcquisition.method));
         assert.equal(row.evidence.nativeTransportPayload.complete, true);
         const identity = result => result.evidence.essenceEvidence.streams.map(({ source, output, timestamps }) =>
           [source.unitCount, source.contentSha256, source.metadataSha256, source.decoderParametersSha256,

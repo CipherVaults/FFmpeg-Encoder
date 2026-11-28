@@ -219,3 +219,54 @@ media bytes were recorded. The lease was released. Run
 c4ea530a-0cf9-4ec2-97c3-193264e9265f report SHA-256 is
 b18fa7a5c3230a26fe01ffa43e3b7a81e9c41a8bcdc2d740eeec338816e23bc5.
 The previous target miss remains the current full-service verdict.
+
+## Current Windows native PES acquisition
+
+Regular Windows 9.1 preparation uses one bounded held-source TS read
+for the existing finite packet budget, after the complete native
+integrity walk and independent FFprobe packet-hash observation. Each
+complete packet still has to match its independent stream ordinal,
+size and SHA-256 before the existing codec, cadence and clock checks.
+A typed byte-projection disagreement can reuse the complete FFprobe
+metadata with fresh collectors after the source handle closes and
+the held file and path are rechecked. Binary disagreement can still
+use the legacy packet dump. A source change, cancellation, deadline
+or other verification error stops the attempt. The receipt counts
+reads from the native attempt even when it falls back.
+
+The matched Windows service read the same sealed D: inputs and wrote
+new state, evidence and outputs to F:. Both cases used the native PES
+path without fallback and reproduced the complete stream records. Each
+protected publication retained the existing visible route warnings.
+One warmed measurement per size is available at each revision.
+
+| Coded source | Prior to current Prepare | Prior to current post-copy | Prior to current full wall excluding copy | Envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 1.370 → 0.837 s | 2.827 → 2.253 s | 4.644 → 3.503 s | 3.086 s |
+| 110,020,420 bytes | 2.867 → 2.223 s | 3.574 → 3.046 s | 7.073 → 5.830 s | 3.660 s |
+
+The measured full-service target still misses. Its two-point fit was
+3.154 s fixed plus 24.323 s per decimal GB. The post-copy fit was
+2.134 s fixed plus 8.288 s/GB. Both post-copy observations were within
+their point envelopes. The fitted post-copy rate still exceeds 6 s/GB.
+The run retained exit 2 and its measured-target-miss status. It had
+two Starts and 23 closed children, down from 27 on the prior F: run.
+No causal drive or repeatability claim follows from these samples.
+
+The current normal Windows TS seek also used native PES. It matched
+all 240 linear frames and the first-frame SHA-256 and exact PTS at
+each of the six frozen targets. The cut-mid-GOP input remained refused
+before Start. One Start and all 21 children closed. Both runs released
+their leases, had no closure failures and left an empty process census.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched full Windows timing | fc4c31a6-1e24-4bc5-92d2-97cd3b9d9b1f | 13f8496fee1756ff376139c3e15ff4cc689608f1c81f7387bf71cbca3beeed0f |
+| Current normal TS seek | 7ccd108a-64b7-4beb-8d7b-7d48fb90cc3e | 0b3bf393ee27fde1a58bcc52eaa1c9252a0dbecc093a278b0e49397b2c51c007 |
+| Transport and Remux harness checks | 108 passed, no failures | 768fad568499769a94f4ed048c38a0f02ac33a079922c22531d8b4a68ca8c89c |
+| Linux source and inert plan checks on Windows | 3 passed, no failures | a65e1dda9c7bba4fdecb97f7f33dd1829a29c79c028cb0321ef8cdd85e69cef5 |
+
+These receipts cover the current Windows finite route and exact inputs.
+The earlier 1,340 TS rows remain retained. The unchanged target,
+long-source timing, actual native Linux and final package qualification
+remain open. Quick Copy remains design-only.

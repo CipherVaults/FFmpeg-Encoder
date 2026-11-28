@@ -80,6 +80,132 @@ test('a complete but disagreeing binary projection falls back after closure and 
     [...baseline.entries].map(([index, entry]) => [index, entry.record]));
 });
 
+test('native PES projection preserves the independently demuxed source records without data children', async t => {
+  const f = await fixture(t, { stereo: true });
+  const stat = await fs.lstat(f.file, { bigint: true });
+  const stamp = Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].map(key => [key, String(stat[key])]));
+  const expected = getTransportPreparation(await prepare(f), f.file, f.raw, stamp);
+  const calls = [];
+  const token = await prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    run(file, argv, options) { calls.push([file, argv]); return runTool(file, argv, options); } });
+  const actual = getTransportPreparation(token, f.file, f.raw, stamp);
+  assert.equal(actual.sourceAcquisition.method, 'packet-hash-and-native-pes');
+  assert.equal(actual.sourceAcquisition.bytesRead, Number(stat.size));
+  assert.equal(calls.length, 2);
+  assert(calls.every(([file]) => file === ffprobe));
+  assert.deepEqual([...actual.entries].map(([index, entry]) => [index, entry.record]),
+    [...expected.entries].map(([index, entry]) => [index, entry.record]));
+});
+test('native payload mismatch closes its held source before one binary retry', async t => {
+  const f = await fixture(t, { audio: false });
+  const stat = await fs.lstat(f.file, { bigint: true });
+  const stamp = Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].map(key => [key, String(stat[key])]));
+  const expected = getTransportPreparation(await prepare(f), f.file, f.raw, stamp);
+  const originalOpen = fs.open;
+  let sourceOpens = 0, mutated = false, projectionClosed = false;
+  const pid = Number(f.raw.streams[0].id);
+  t.mock.method(fs, 'open', async (...args) => {
+    const fd = await originalOpen(...args);
+    if (args[0] !== f.file || ++sourceOpens !== 2) return fd;
+    const read = fd.read.bind(fd), close = fd.close.bind(fd);
+    fd.read = async (buffer, offset, length, position) => {
+      const result = await read(buffer, offset, length, position);
+      if (!mutated) for (let at = offset; at + 188 <= offset + result.bytesRead; at += 188) {
+        if ((((buffer[at + 1] & 31) << 8) | buffer[at + 2]) !== pid || !(buffer[at + 1] & 64)) continue;
+        const pes = at + (buffer[at + 3] & 32 ? 5 + buffer[at + 4] : 4);
+        const payload = pes + 9 + buffer[pes + 8];
+        if (payload >= at + 188) continue;
+        buffer[payload] ^= 1;
+        mutated = true;
+        break;
+      }
+      return result;
+    };
+    fd.close = async () => { await close(); projectionClosed = true; };
+    return fd;
+  });
+  let metadataCalls = 0, binaryCalls = 0;
+  const token = await prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    run(file, argv, options) {
+      if (argv.includes('-show_data_hash')) metadataCalls++;
+      if (file === ffmpeg) { assert(projectionClosed); binaryCalls++; }
+      assert(!(argv.includes('-show_packets') && argv.includes('-show_data')));
+      return runTool(file, argv, options);
+    } });
+  const actual = getTransportPreparation(token, f.file, f.raw, stamp);
+  assert(mutated);
+  assert.equal(metadataCalls, 1);
+  assert.equal(binaryCalls, 1);
+  assert.equal(actual.sourceAcquisition.method, 'packet-hash-and-binary-demux');
+  assert.equal(actual.sourceAcquisition.nativeFallback.code, 'REMUX_TS_BINARY_PROJECTION');
+  assert.equal(actual.sourceAcquisition.nativeFallback.bytesRead, Number(stat.size));
+  assert.deepEqual([...actual.entries].map(([index, entry]) => [index, entry.record]),
+    [...expected.entries].map(([index, entry]) => [index, entry.record]));
+});
+
+test('native packet hash disagreement drains before binary and legacy fallback', async t => {
+  const f = await fixture(t, { audio: false });
+  const stat = await fs.lstat(f.file, { bigint: true });
+  const stamp = Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].map(key => [key, String(stat[key])]));
+  const expected = getTransportPreparation(await prepare(f), f.file, f.raw, stamp);
+  const calls = [];
+  let binaryClosed = false;
+  const token = await prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    run(file, argv, options) {
+      if (argv.includes('-show_data_hash')) {
+        calls.push('independent packet metadata');
+        return replayMutant(file, argv, options, json => { json.packets[0].data_hash = 'SHA256:' + 'a'.repeat(64); });
+      }
+      if (file === ffmpeg) {
+        calls.push('binary');
+        return runTool(file, argv, { ...options, onChild(child) {
+          child.once('close', () => { binaryClosed = true; });
+          options.onChild?.(child);
+        } });
+      }
+      calls.push('complete packet dump');
+      assert.equal(binaryClosed, true);
+      return runTool(file, argv, options);
+    } });
+  const actual = getTransportPreparation(token, f.file, f.raw, stamp);
+  assert.deepEqual(calls, ['independent packet metadata', 'binary', 'complete packet dump']);
+  assert.equal(actual.sourceAcquisition.method, 'demux-packet-dump');
+  assert.equal(actual.sourceAcquisition.nativeFallback.code, 'REMUX_TS_BINARY_PROJECTION');
+  assert.equal(actual.sourceAcquisition.fallback.code, 'REMUX_TS_BINARY_PROJECTION');
+  assert.deepEqual([...actual.entries].map(([index, entry]) => [index, entry.record]),
+    [...expected.entries].map(([index, entry]) => [index, entry.record]));
+});
+
+test('cancel during the held native source read closes it without fallback', async t => {
+  const f = await fixture(t, { audio: false }), controller = new AbortController();
+  const originalOpen = fs.open;
+  let sourceOpens = 0, projectionClosed = false, metadataCalls = 0;
+  t.mock.method(fs, 'open', async (...args) => {
+    const fd = await originalOpen(...args);
+    if (args[0] !== f.file || ++sourceOpens !== 2) return fd;
+    const read = fd.read.bind(fd), close = fd.close.bind(fd);
+    fd.read = async (...values) => {
+      const result = await read(...values);
+      controller.abort();
+      return result;
+    };
+    fd.close = async () => { await close(); projectionClosed = true; };
+    return fd;
+  });
+  await assert.rejects(prepareTransport({ file: f.file, probe: f.raw, identity: f.identity, ffmpeg, ffprobe, nativePayload: true,
+    signal: controller.signal, budget: deriveRemuxAssessmentBudget(f.assessment, f.identity.size, 'packet-identity-v1').budget,
+    run(file, argv, options) {
+      assert(file === ffprobe && argv.includes('-show_packets') && argv.includes('-show_data_hash'));
+      metadataCalls++;
+      return runTool(file, argv, options);
+    } }), { code: 'CANCELLED' });
+  assert.equal(metadataCalls, 1);
+  assert(projectionClosed);
+});
+
 async function complete(t, shape = {}, mutant = null) {
   const f = await fixture(t, shape), api = owner(), output = path.join(f.dir, 'out.mp4'), outputId = randomUUID();
   const plan = api.prepare({ assessment: f.assessment, request, input: f.file, output, outputId, sourceIdentity: f.identity });

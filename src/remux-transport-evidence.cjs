@@ -68,9 +68,71 @@ function binaryPacketSink(rows, consume, signal) {
   };
 }
 
+// This is a byte projection after the complete transport integrity walk.
+// Only independent FFprobe ordinals, sizes, and hashes authorize its packets.
+async function readNativePayloads(handle, size, streams, sinks, check, progressed) {
+  const packetSize = 188, chunk = Buffer.alloc(packetSize * 8192);
+  const lanes = new Map(streams.map(stream => [Number(stream.id), {
+    index: stream.index, buffer: Buffer.alloc(stream.codec_type === 'video' ? MAX_BINARY_PACKET_BYTES : 65536),
+    length: 0, declared: null, started: false, bytes: 0,
+  }]));
+  const project = (ok, message) => need(ok, BINARY_PROJECTION, message);
+  project(Number.isSafeInteger(size) && size > 0 && size % packetSize === 0 && lanes.size === streams.length,
+    'Native payload projection needs a complete aligned transport extent and distinct stream IDs.');
+  async function closePes(lane) {
+    if (!lane.started) return;
+    project(lane.length > 0 && (lane.declared === null || lane.declared === lane.length),
+      'Native PES payload does not match its declared extent.');
+    await sinks.get(lane.index).push(lane.buffer.subarray(0, lane.length));
+    lane.bytes += lane.length;
+    lane.length = 0;
+  }
+  for (let position = 0; position < size;) {
+    const length = Math.min(chunk.length, size - position);
+    for (let filled = 0; filled < length;) {
+      check();
+      const { bytesRead } = await handle.read(chunk, filled, length - filled, position + filled);
+      need(bytesRead > 0, 'REMUX_TS_SOURCE_CHANGED', 'The held TS extent ended during native payload projection.');
+      filled += bytesRead;
+      progressed(bytesRead);
+    }
+    for (let at = 0; at < length; at += packetSize) {
+      const end = at + packetSize, mode = (chunk[at + 3] >> 4) & 3;
+      const lane = lanes.get(((chunk[at + 1] & 31) << 8) | chunk[at + 2]);
+      if (!lane || !(mode & 1)) continue;
+      let payload = at + (mode & 2 ? 5 + chunk[at + 4] : 4);
+      project(chunk[at] === 71 && payload < end, 'Native selected TS payload is not aligned.');
+      if (chunk[at + 1] & 64) {
+        check();
+        await closePes(lane);
+        project(payload + 9 <= end && chunk[payload] === 0 && chunk[payload + 1] === 0 && chunk[payload + 2] === 1,
+          'Native PES header does not fit in its selected TS packet.');
+        const declared = chunk.readUInt16BE(payload + 4), header = chunk[payload + 8];
+        lane.declared = declared === 0 ? null : declared - 3 - header;
+        project(lane.declared === null || lane.declared > 0, 'Native PES declared no elementary payload.');
+        lane.started = true;
+        payload += 9 + header;
+      }
+      const count = end - payload;
+      project(lane.started && count >= 0 && lane.length + count <= lane.buffer.length,
+        'Native PES is incomplete or exceeds its bounded projection buffer.');
+      chunk.copy(lane.buffer, lane.length, payload, end);
+      lane.length += count;
+    }
+    position += length;
+  }
+  for (const lane of lanes.values()) {
+    check();
+    await closePes(lane);
+    sinks.get(lane.index).finish();
+  }
+  return [...lanes.values()].map(({ index, bytes }) => ({ index, bytes }));
+}
+
 async function scanTransportPackets({ file, probe, source = true, sourceAdmission = null, invoke, budget, signal,
-  readOutputPacket = null, readSourceStream = null }) {
-  need((!readOutputPacket || !source) && (!readSourceStream || source), 'REMUX_TS_PACKET_BYTES', 'Payload reader differs from its transport side.');
+  readOutputPacket = null, readSourceStream = null, readSourcePayloads = null, sourceMetadata = null }) {
+  const binarySource = readSourceStream || readSourcePayloads;
+  need((!readOutputPacket || !source) && (!binarySource || source), 'REMUX_TS_PACKET_BYTES', 'Payload reader differs from its transport side.');
   const { createRemuxJsonSink, createRemuxHeaderSink, createRemuxPacketAccumulator, parseRemuxAvcc, parseRemuxAsc } = require('./remux-evidence.cjs');
   const media = normalizeProbe(probe), entries = new Map(); let admitted = sourceAdmission, headers = 0, payloadBytes = 0;
   for (const stream of media.streams) {
@@ -152,29 +214,36 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
   need(Number.isSafeInteger(maximum) && maximum > 0 && Number.isSafeInteger(budget.maxOutputBytes * 4),
     'REMUX_PROPORTIONAL_BUDGET', 'Transport byte accounting exceeds exact integer bounds.');
   const prefix = ['-v', 'warning', '-protocol_whitelist', 'file,pipe', '-format_whitelist', source ? 'mpegts' : 'mov'];
-  if (readOutputPacket || readSourceStream) {
+  if (readOutputPacket || binarySource) {
     const side = source ? 'source' : 'output';
     const headerRecordSink = createRemuxJsonSink('streams', { maxRecords: 32, maxRecordBytes: 512 * 1024, onRecord: onAuxRecord });
     const packetMetadataArgs = [...prefix, '-show_packets', '-show_data_hash', 'sha256', '-of', 'json', '-i', file];
     const getHeaders = () => invoke([...prefix, '-show_streams', '-show_data', '-of', 'json', '-i', file],
       2 * 1024 * 1024, headerRecordSink, side + '-stream-headers');
-    if (readSourceStream) {
-      const packets = new Map(media.streams.map(stream => [stream.index, []]));
-      let metadataBytes = 0;
-      const packetSink = createRemuxJsonSink('packets', { maxRecords: budget.maxRecords, maxRecordBytes: 65536, onRecord(packet) {
-        const rows = packets.get(packet.stream_index);
-        need(rows, 'REMUX_PACKET_STREAM', 'Transport packet metadata names an unexpected stream.');
-        metadataBytes += Buffer.byteLength(JSON.stringify(packet));
-        need(metadataBytes <= BINARY_METADATA_BYTES, BINARY_PROJECTION, 'Source packet metadata exceeds the binary lane memory allowance.');
-        rows.push(packet);
-      } });
-      await invoke(packetMetadataArgs, budget.maxTextBytes, packetSink, 'source-packet-metadata');
-      // Video initialization must be observed before any stream header is checked.
-      for (const stream of [...media.streams].sort((a, b) => Number(b.codec_type === 'video') - Number(a.codec_type === 'video'))) {
+    if (binarySource) {
+      let packets = sourceMetadata?.packets;
+      if (!packets) {
+        packets = new Map(media.streams.map(stream => [stream.index, []]));
+        let metadataBytes = 0;
+        const packetSink = createRemuxJsonSink('packets', { maxRecords: budget.maxRecords, maxRecordBytes: 65536, onRecord(packet) {
+          const rows = packets.get(packet.stream_index);
+          need(rows, 'REMUX_PACKET_STREAM', 'Transport packet metadata names an unexpected stream.');
+          metadataBytes += Buffer.byteLength(JSON.stringify(packet));
+          need(metadataBytes <= BINARY_METADATA_BYTES, BINARY_PROJECTION, 'Source packet metadata exceeds the binary lane memory allowance.');
+          rows.push(packet);
+        } });
+        await invoke(packetMetadataArgs, budget.maxTextBytes, packetSink, 'source-packet-metadata');
+        if (sourceMetadata) sourceMetadata.packets = packets;
+      }
+      const streams = [...media.streams].sort((a, b) => Number(b.codec_type === 'video') - Number(a.codec_type === 'video'));
+      const sinks = new Map(streams.map(stream => {
         const rows = packets.get(stream.index);
         need(rows.length > 0, 'REMUX_PACKET_COUNT', 'The transport stream has no packets.');
-        await readSourceStream(stream.index, binaryPacketSink(rows, onRecord, signal));
-      }
+        return [stream.index, binaryPacketSink(rows, onRecord, signal)];
+      }));
+      if (readSourcePayloads) await readSourcePayloads(streams, sinks);
+      else for (const [index, sink] of sinks) await readSourceStream(index, sink);
+      // Video initialization must be observed before any stream header is checked.
       await getHeaders();
     } else {
       await getHeaders();
@@ -201,7 +270,7 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
   }
   return { entries, admitted };
 }
-async function prepareTransport({ file, probe, identity, ffprobe, ffmpeg = null, run, budget, signal }) {
+async function prepareTransport({ file, probe, identity, ffprobe, ffmpeg = null, nativePayload = false, run, budget, signal }) {
   const before = await fs.lstat(file, { bigint: true });
   const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'birthtimeNs'];
   need(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n && fields.every(key => String(before[key]) === identity[key]),
@@ -252,26 +321,60 @@ async function prepareTransport({ file, probe, identity, ffprobe, ffmpeg = null,
     };
     const observation = { file, probe, budget, signal: controller.signal,
       invoke: (args, maximum, sink) => runOwned(ffprobe, args, maximum, sink) };
-    let result, sourceAcquisition = { method: 'demux-packet-dump' };
+    let result;
+    const sourceAcquisition = { method: 'demux-packet-dump' }, sourceMetadata = {};
+    if (binarySource && nativePayload) {
+      let projected, nativeBytesRead = 0;
+      try {
+        result = await scanTransportPackets({ ...observation, sourceMetadata, async readSourcePayloads(streams, sinks) {
+          await requireUnchanged();
+          const check = () => {
+            need(!controller.signal.aborted, 'CANCELLED', 'TS preparation cancelled.');
+            need(performance.now() < deadline, 'TIMEOUT', 'TS preparation exhausted its complete source-observation deadline.');
+          };
+          const source = await fs.open(file, 'r');
+          try {
+            need(expectedStamp === JSON.stringify(stamp(await source.stat({ bigint: true }))), 'REMUX_TS_SOURCE_CHANGED', 'TS source handle changed.');
+            projected = await readNativePayloads(source, Number(before.size), streams, sinks, check, bytes => {
+              nativeBytesRead += bytes;
+              touched = Date.now();
+            });
+          } finally {
+            try {
+              need(expectedStamp === JSON.stringify(stamp(await source.stat({ bigint: true }))), 'REMUX_TS_SOURCE_CHANGED', 'TS source changed during payload projection.');
+            } finally { await source.close(); }
+            await requireUnchanged();
+            check();
+          }
+        } });
+        Object.assign(sourceAcquisition, { method: 'packet-hash-and-native-pes', streams: projected, bytesRead: nativeBytesRead });
+      } catch (error) {
+        if (error.code !== BINARY_PROJECTION || controller.signal.aborted) throw error;
+        sourceAcquisition.nativeFallback = { code: error.code, reason: error.message, bytesRead: nativeBytesRead };
+      }
+    }
     // Continue streaming the existing packet dump for longer sources. The
     // binary variant's retained metadata has a stricter independent RAM bound.
-    if (binarySource) {
+    if (!result && binarySource && (!sourceAcquisition.nativeFallback || sourceMetadata.packets)) {
       const streams = [];
       try {
-        result = await scanTransportPackets({ ...observation, async readSourceStream(index, sink) {
+        result = await scanTransportPackets({ ...observation, sourceMetadata, async readSourceStream(index, sink) {
           const bytes = await runOwned(ffmpeg, ['-hide_banner', '-nostdin', '-xerror', '-v', 'warning',
             '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mpegts', '-i', file,
             '-map', '0:' + index, '-c', 'copy', '-f', 'data', 'pipe:1'], budget.maxOutputBytes, sink);
           streams.push({ index, bytes });
         } });
-        sourceAcquisition = { method: 'packet-hash-and-binary-demux', streams };
+        Object.assign(sourceAcquisition, { method: 'packet-hash-and-binary-demux', streams });
       } catch (error) {
         if (error.code !== BINARY_PROJECTION || controller.signal.aborted) throw error;
         sourceAcquisition.fallback = { code: error.code, reason: error.message };
       }
     }
+    delete sourceMetadata.packets;
     result ||= await scanTransportPackets(observation);
     need(JSON.stringify(stamp(before)) === JSON.stringify(stamp(await fs.lstat(file, { bigint: true }))), 'REMUX_TS_SOURCE_CHANGED', 'TS changed during preparation.');
+    need(!controller.signal.aborted, 'CANCELLED', 'TS preparation cancelled.');
+    if (nativePayload) need(performance.now() < deadline, 'TIMEOUT', 'TS preparation exhausted its complete source-observation deadline.');
     const token = Object.freeze({ kind: 'main-owned-ts-packet-preparation-v1' });
     prepared.set(token, { ...result, sourceAcquisition, file, probeHash: sha(JSON.stringify(normalizeProbe(probe))), stamp: stamp(before) }); return token;
   } catch (error) {

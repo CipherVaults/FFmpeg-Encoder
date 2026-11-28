@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — bounded native TS payload in the Windows service
+
+Two confirmed native PES normal-service Remux jobs preserved full stream evidence and reduced full time to 3.503 and 5.830 s. Both timings still miss. The exact current-source normal seek rerun passed all six targets with one protected publication and a before-Start cut-head refusal. [Current native PES acquisition](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-native-pes-acquisition)
+
 # 📘 Session checkpoint — November 28, 2026 — native MP3 Cancel and read-only TS projection
 
 Two observers withheld Cancel during the short validation window. One later native click cancelled during preservation and retained the unverified stage. A separate read-only native TS payload prototype matched 9,228 independently probed packet sizes and SHA-256 hashes. [Native Cancel](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-a-native-mp3-preservation-check) · [TS payload feasibility](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#native-pes-payload-feasibility)

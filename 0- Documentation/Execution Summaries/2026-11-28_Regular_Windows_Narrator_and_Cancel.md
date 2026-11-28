@@ -47,3 +47,35 @@ The separate first fault attempt used the sealed CPU range case. Its launcher co
 ## Return point
 
 The matched Windows TS service timing and exact current-source seek proof still need their recorded scratch allowances. The last measured full-service timing missed 3 s fixed plus 6 s per decimal GB. Windows packaging follows the applicable native and final regression gates. Linux engine and package inputs still require verified custody and a named native host. Candidate readiness, Ahmed’s acceptance and public publication remain separate.
+
+## Cancel during a native MP3 preservation check
+
+Three isolated Windows 9.1 MP3-to-MP4 native runs reused the same sealed
+15,360-byte project source. The first observer read the wrong
+accessibility field. The second suppressed a late click under its 165
+ms timing guard. Both runs had one successful Start and one verified
+output, and neither reached a cancellation request. Preserve them as
+missed first-validation trials.
+
+The third native click was requested 209 ms after the first
+output-validation update. The app had entered evidence collection by
+then. Main recorded the cancellation and the same file and batch
+entered Cancelling while Checking preservation. The source-packet
+FFprobe closed with exit 0. The collector returned CANCELLED before
+starting the next child. It retained a sealed unverified 16,244-byte
+stage with SHA-256
+adee92ee9913b5d1bace108b8609292e9d0aadde1b0844bacb5ed53f481e2782
+and left the destination absent. First output-validation, source
+assessment and the short publication cancellation remain open.
+
+An independent audit verified all 50 diagnostic digests and three
+terminal snapshots, the unchanged source, the two earlier verified
+outputs and the cancelled stage. The three isolated app processes
+exited 0, the leases released and the external census found no
+remaining owned process.
+
+| Run | Outcome | Report SHA-256 |
+| --- | --- | --- |
+| fe7823a7-e2b2-4261-a6fb-d78e3e80b833 | First guard withheld Cancel | 5d91714ee02f6c6687d61b65be9e2d792b6679cb3442304f1de0af120f9b6ff8 |
+| a1ee4cb3-ed77-4977-a5f3-b6442ac60410 | Second guard withheld Cancel | 6a310727c3834bde3114639b87cc6e02b151c3cff45bb28ee1d0df272f13c43f |
+| d596d1d6-128c-4e55-9e7f-971ea7e19640 | Native Cancel during preservation | 105a5b871a143c964219d126b485cd11d7e52a8edea28529e469572f2e97becc |

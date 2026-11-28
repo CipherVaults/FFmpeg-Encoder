@@ -1,3 +1,7 @@
+- **November 28, 2026 — [Native MP3 preservation cancellation](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-a-native-mp3-preservation-check).** Two retained missed trials and one actual native Cancel, with no published output on the cancelled run.
+
+- **November 28, 2026 — [Native TS payload feasibility](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#native-pes-payload-feasibility).** Read-only per-packet match on the two exact timing fixtures. The full-service result remains a miss.
+
 - **November 28, 2026 — [F scratch normal seek and timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#f-scratch-normal-seek-and-timing).** Current normal-service six-target frame and PTS proof, two matched protected outputs and a retained full-service timing miss.
 
 - **November 28, 2026 — [Keyboard re-entry to the selected workspace](Execution%20Summaries/2026-11-27_Regular_Windows_Native_Workbench.md#keyboard-re-entry-to-the-selected-workspace).** Forward and backward native tab re-entry in an isolated empty profile.

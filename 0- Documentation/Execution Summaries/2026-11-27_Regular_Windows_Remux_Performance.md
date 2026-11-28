@@ -187,3 +187,35 @@ f9c86f3cf4ae94ed85981e6b858114ffb4aef5a14864e5d73fa7b936d3785e9c.
 Full timing remains open at the recorded target. Quick Copy remains a
 design. Native Linux and final package qualification retain their own
 inputs, host and acceptance gates.
+
+## Native PES payload feasibility
+
+The two sealed timing inputs were scanned read-only. The first private
+pilot reconstructed complete video PES and extracted AAC frames,
+matching both streams' byte totals recorded by the existing FFmpeg
+data-stream children. The follow-up independently ran the pinned
+Windows 9.1 FFprobe packet-hash observation once per input. Three
+native passes per input then matched every stream ordinal, packet size
+and raw SHA-256 for all 1,800 H.264 and 2,814 AAC packets per input.
+Both original source identities and hashes matched before and after.
+
+| Input size | Native read and packet hash check |
+| --- | ---: |
+| 14,335,940 bytes | 32.7 to 37.1 ms |
+| 110,020,420 bytes | 183.2 to 195.9 ms |
+
+These are warmed checks on two admitted 188-byte TS files. The private
+prototype does not perform the normal collector's full codec, timing,
+admission or output checks. The measured opportunity is to replace
+the two serialized source payload acquisitions while retaining the
+independent FFprobe hashes, native integrity and all current
+verification. The prior full F: run spent about 0.94 s on the two
+high-input acquisitions. The candidate route still needs an
+integrated implementation with typed fallback, negative controls,
+exact transcript parity and full timing and seek receipts.
+
+Two read-only FFprobe children exited 0. Zero Starts and zero owned
+media bytes were recorded. The lease was released. Run
+c4ea530a-0cf9-4ec2-97c3-193264e9265f report SHA-256 is
+b18fa7a5c3230a26fe01ffa43e3b7a81e9c41a8bcdc2d740eeec338816e23bc5.
+The previous target miss remains the current full-service verdict.

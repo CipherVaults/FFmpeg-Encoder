@@ -558,3 +558,38 @@ Both new timing outputs used isolated F: scratch and verified with all stream, p
 | Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
 
 The additional tests protect reused unaligned chunks, nonzero packet offsets, adaptation bounds, and the declared PES extent. A random-access PES may use neither an IDR past its declared length nor an IDR in the neighboring TS packet. The separate independent PES proof `c4ea530a-0cf9-4ec2-97c3-193264e9265f` (SHA-256 `b18fa7a5c3230a26fe01ffa43e3b7a81e9c41a8bcdc2d740eeec338816e23bc5`) matches 1,800 whole AVC PES payloads to the independently probed packet size and hash on each exact input. The next Prepare check may reuse an await-owned contiguous view inside that native caller, with complete independent packet verification and the existing spill and fallback behavior. Native Linux custody and final packaging remain open.
+
+
+## Verify contiguous native PES without copying
+
+Windows source `a01ca46dfa7c85d2159469661815413e290edaa2` consumes a full packet directly from an already held native PES buffer when the independently probed packet size fits. The sink compares the complete raw digest with FFprobe before using those bytes and awaits the entire verified consumer before the native reader can reuse its buffer. Split packets still assemble an owned copy. The binary demux fallback, exact row count, ordered access units, header proofs, deadlines and refusals remain.
+
+The two-input isolated comparison ran the exact native reader and sink from the two source versions. Two owned FFprobe children emitted complete packet metadata whose SHA-256 matched the earlier independent capture. The experiment processed the same 4,614 independently hashed packets in each input and matched every per-stream byte count and ordered digest. Both children closed, both inputs rehashed, no Start or media output occurred, and the lease released.
+
+| Exact input | Owned packet copies, two rounds | Native held views, two rounds |
+| --- | ---: | ---: |
+| 14,335,940 bytes | 43.886–45.565 ms | 33.991–36.314 ms |
+| 110,020,420 bytes | 172.757–178.137 ms | 130.321–132.707 ms |
+
+This is a small alternating comparison with preloaded independent rows and an exact packet transcript callback. It supports the local copy reduction. Live FFprobe waiting and full canonical evidence validation have separate costs.
+
+| Exact source | Prior full service | Current first full service | Current repeated full service | Unchanged envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 2.982 s | 3.216 s | 3.216 s | 3.086 s |
+| 110,020,420 bytes | 3.956 s | 4.409 s | 4.049 s | 3.660 s |
+
+Full service excludes the FFmpeg copy child and includes Prepare and all validation and storage work. Both current normal reports retain the measured-target-miss verdict and exit 2. The large points miss by 748.547 and 388.468 ms, and the smaller points miss by 130.108 and 130.304 ms. The full fits are 3.037451 s fixed plus 12.463310 s/GB and 3.091625 s fixed plus 8.698070 s/GB. Both raw post-copy fits pass their separate points and rate, at 3.333874 and 5.392724 s/GB. The repeated warm full rate still exceeds its allowed spread by 258.163 ms. The first normal run's high-case Prepare lost 97 ms before source packet admission where the native sink has yet to start, and the overlapping child interval also took longer. The two current same-source runs vary by 360.079 ms on the large point. Keep both measurements. The isolated sink result gives no end-to-end speed pass.
+
+Four new timing outputs on F: verified and stayed protected. Their independent output seal pairs were `2293bebc4f95739735f6add30df5e281908e018a2e467126e4be0592fcfefb4e` / `a6d9a28bf2588beaa696e955bbee14e2312576a2b39ecda680dec0fd06bb5963` first, and `05b678990ceddc8dc89d474d44968ad4a9097673c2d3ef5362edfcb8c8173517` / `aaa88bdd281b26572c92dd2aa4c96cb2b02a4065ffe5b986579b5e9c9ecc98ab` repeated, in low / high order. The two normal service timing runs each closed all 22 children and released the lease. The fresh separate normal-service seek matched all 240 independent linear rows and the first frame SHA-256 and exact presentation timestamp at all six fixed targets. The cut refused before any additional child, Start or output with `REMUX_TS_HEAD_NOT_KEYFRAME`. The seek run closed all 20 children and released the lease. The 1,340 historical comparisons keep their original scope.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| First normal timing | 3935eac5-774d-471a-b6fc-ae4cc93320f4 | ac51c681c28c2430cd6fd25589d0d46dcf6492da5957488becdde94d33e8b599 |
+| Repeated same-source normal timing | c209641e-0c2a-4829-819b-693b06b8a07c | 53ae36952e3b6346e73f3490748972839c115c586d1c762780b15daaa9851a7c |
+| Isolated native reader and sink | 419cced6-54f3-42f9-bcb8-9f5e0f89f2a4 | db153d62b486df0306e48aa0b0abaa4a1e772da73751bd5f738819a64c6ee6a |
+| Exact normal-service seek | 46325eb9-688c-402e-b4e7-9c0419649fa7 | 0b66226cdac469843ce06c79daef211b6f5ca5d1c8457bb01b09993aa3182276 |
+| Affected transport suite | 88 passed | 6584a45dd3acb2524bf8fa576cd063a7924d413f2ca965e6bac77211a989235a |
+| Linux source and inert proposal on Windows | 3 passed | af3c27f011e5869b629115098f87808597db2cbb48d1beb10a4dfd4242a41453 |
+| Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
+
+The new generated fixture combines a split packet, a fully contained packet in the same follow-up chunk, and additional fully contained packets. Each synthetic native chunk is overwritten after the verified sink returns. The complete ordered source packet and endpoint evidence matches the independent baseline. Static Linux input or source pin work establishes no native package or release claim.

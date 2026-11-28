@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — contiguous native PES packets
+
+The native Prepare sink checks fully contained packets in their held PES buffer, with the same independent packet hash and an owned copy for fragments. The mixed-fragment test and all six exact seeks passed. Direct matched sink timing improved, but both normal performance runs still missed the full threshold. [Contiguous PES evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#verify-contiguous-native-pes-without-copying)
+
 # 📘 Session checkpoint — November 29, 2026 — Windows pre-link storage feasibility
 
 The production evidence store measured twenty stable observations in isolated F: scratch. Its 3,000-file profile yielded 187–222 ms of real storage work immediately before publication in the service path. No app or media job ran. Both native Cancel rows stay open. [Pre-link storage timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-the-real-pre-link-storage-walk)

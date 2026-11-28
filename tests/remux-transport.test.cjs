@@ -280,7 +280,10 @@ async function complete(t, shape = {}, mutant = null) {
     runtimeIdentity, environment: null, budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS });
   assert.ok(selection); const transportPreparation = await prepare(f);
   await runTool(ffmpeg, api.resolveInvocation(plan, { output }));
-  if (mutant?.native) { const bytes = await fs.readFile(output); mutant.native(bytes); await fs.writeFile(output, bytes); }
+  if (mutant?.native) {
+    const bytes = await fs.readFile(output), edited = mutant.native(bytes);
+    await fs.writeFile(output, Buffer.isBuffer(edited) ? edited : bytes);
+  }
   const outputProbe = await probe(output);
   const controller=new AbortController();let opened=0,closed=0;
   const calls = [], run = async (file, args, opts) => {
@@ -295,7 +298,8 @@ async function complete(t, shape = {}, mutant = null) {
   };
   const evidence = await collectRemuxEvidence({ assessment: f.assessment, runtimeIdentity: mutant?.runtimeIdentity || runtimeIdentity, outputId, sourceProbe: f.raw, outputProbe,
     sourcePath: f.file, outputPath: output, stageDirectory: f.dir, ffmpeg, ffprobe, run, budget: EVIDENCE_BUDGET,
-    verificationMethod: 'packet-identity-v1', transportPreparation, maxConcurrentChildren: 2, signal: controller.signal,
+    verificationMethod: 'packet-identity-v1', transportPreparation: mutant?.missingTransportPreparation ? undefined : transportPreparation,
+    maxConcurrentChildren: 2, signal: controller.signal,
     isGroupPeerFailure: mutant?.isGroupPeerFailure });
   if (mutant?.collectOnly) return { ...f, evidence };
   if(mutant){assert.equal(evidence.status,mutant.cancelAt?'cancelled':'failed');assert.equal(evidence.failure.code,mutant.code,JSON.stringify(evidence.failure));
@@ -374,6 +378,100 @@ for (const outcome of ['success', 'sync failure', 'cancel at endpoint check', 'c
     assert.equal(evidence.essenceEvidence, null);
     assert(!evidence.artifacts.some(item => path.basename(item.path) === 'receipt.json'));
   }
+});
+
+test('regular Windows joins the independent raw headers and held native inventory before packet checks', async t => {
+  const open = fs.open.bind(fs);
+  const reading = Promise.withResolvers(), headerStarted = Promise.withResolvers();
+  const watchdog = setTimeout(() => { reading.resolve(false); headerStarted.resolve(false); }, 5000);
+  let outputHandles = 0, inventoryClosed = false, headersClosed = false;
+  t.mock.method(fs, 'open', async (file, flags, ...rest) => {
+    const handle = await open(file, flags, ...rest);
+    if (flags !== 'r' || path.basename(file) !== 'out.mp4' || ++outputHandles !== 2) return handle;
+    const read = handle.read.bind(handle), close = handle.close.bind(handle);
+    handle.read = async (...args) => {
+      reading.resolve(true);
+      assert(await headerStarted.promise, 'The raw-header child should start while the native reader is live.');
+      return read(...args);
+    };
+    handle.close = async () => { await close(); inventoryClosed = true; };
+    return handle;
+  });
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async run(file, args, opts, run) {
+      if (args.includes('-show_streams')) {
+        assert(await reading.promise, 'The native reader should start before waiting on the header child.');
+        return runTool(file, args, { ...opts, onChild(child) {
+          child.once('close', () => { headersClosed = true; });
+          opts.onChild?.(child);
+          headerStarted.resolve(true);
+        } });
+      }
+      assert(inventoryClosed && headersClosed, 'No packet, CBS or endpoint child before both observations settle.');
+      return run();
+    },
+  }).finally(() => clearTimeout(watchdog));
+  assert.equal(evidence.status, 'completed', JSON.stringify(evidence.failure));
+  assert.equal(evidence.invocations.filter(call => call.label === 'output-stream-headers').length, 1);
+});
+
+for (const boundary of ['prepared source', 'held stage']) test('regular Windows refuses an invalid ' + boundary + ' before the raw-header child', async t => {
+  if (boundary === 'held stage') {
+    const open = fs.open.bind(fs);
+    let changed = false;
+    t.mock.method(fs, 'open', async (file, flags, ...rest) => {
+      const handle = await open(file, flags, ...rest);
+      if (flags !== 'r' || path.basename(file) !== 'out.mp4' || changed) return handle;
+      changed = true;
+      const stat = handle.stat.bind(handle);
+      handle.stat = async (...args) => { const current = await stat(...args); current.ino += 1n; return current; };
+      return handle;
+    });
+  }
+  const { evidence } = await complete(t, {}, { collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    missingTransportPreparation: boundary === 'prepared source' });
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, boundary === 'prepared source' ? 'REMUX_TS_PREPARATION_REQUIRED' : 'REMUX_EVIDENCE_CHANGED');
+  assert.equal(evidence.invocations.length, 0);
+  assert.equal(evidence.essenceEvidence, null);
+});
+
+test('an unclassified native output atom remains the refusal when the raw-header child also fails', async t => {
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    native: bytes => Buffer.concat([bytes, Buffer.from('000000087a7a7a7a', 'hex')]),
+    async run(_file, args) {
+      assert(args.includes('-show_streams') && args.includes('-show_data'));
+      throw new ToolError('TOOL_FAILED', 'Independent raw-header acquisition failed.');
+    },
+  });
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, 'REMUX_NATIVE_UNCLASSIFIED');
+  assert.deepEqual(evidence.invocations.map(call => [call.label, call.status]), [['output-stream-headers', 'failed']]);
+  assert.equal(evidence.essenceEvidence, null);
+});
+
+test('Cancel during raw-header acquisition joins the native inventory and closes the header child', async t => {
+  let controller, attempts = 0, closed = 0;
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    beforeRun(_args, current) { controller = current; },
+    async run(file, args, opts) {
+      assert(args.includes('-show_streams') && args.includes('-show_data'));
+      return runTool(file, args, { ...opts, onChild(child) {
+        attempts++;
+        child.once('close', () => { closed++; });
+        opts.onChild?.(child);
+        controller.abort();
+      } });
+    },
+  });
+  assert.deepEqual([attempts, closed], [1, 1]);
+  assert.equal(evidence.status, 'cancelled');
+  assert.equal(evidence.failure.code, 'CANCELLED');
+  assert.equal(evidence.invocations.length, 1);
+  assert.equal(evidence.essenceEvidence, null);
 });
 
 test('regular Windows starts both output checks and joins them before endpoint decoding', async t => {

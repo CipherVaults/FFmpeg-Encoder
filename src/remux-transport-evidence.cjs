@@ -5,6 +5,7 @@ const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { transportNals, dumpBytes, canonicalTransportVideo, canonicalTransportAudio, transportClock, createTransportIntegrity } = require('./remux-transport.cjs');
 const prepared = new WeakMap();
+const capturedOutputHeaders = new WeakMap();
 const BINARY_METADATA_BYTES = 16 * 1024 * 1024;
 const MAX_BINARY_PACKET_BYTES = 8 * 1024 * 1024;
 const BINARY_PROJECTION = 'REMUX_TS_BINARY_PROJECTION';
@@ -156,8 +157,31 @@ async function readNativePayloads(handle, size, streams, sinks, check, progresse
   return [...lanes.values()].map(({ index, bytes }) => ({ index, bytes }));
 }
 
+function probePrefix(source) {
+  return ['-v', 'warning', '-protocol_whitelist', 'file,pipe', '-format_whitelist', source ? 'mpegts' : 'mov'];
+}
+
+function readTransportHeaders(file, source, invoke, onRecord) {
+  const { createRemuxJsonSink } = require('./remux-evidence.cjs');
+  const sink = createRemuxJsonSink('streams', { maxRecords: 32, maxRecordBytes: 512 * 1024, onRecord });
+  return invoke([...probePrefix(source), '-show_streams', '-show_data', '-of', 'json', '-i', file],
+    2 * 1024 * 1024, sink, (source ? 'source' : 'output') + '-stream-headers');
+}
+
+async function captureTransportOutputHeaders(file, outputStamp, invoke) {
+  const rows = [];
+  await readTransportHeaders(file, false, invoke, record => { rows.push(record); });
+  const token = Object.freeze({});
+  capturedOutputHeaders.set(token, { file, outputStamp, rows });
+  return token;
+}
+
 async function scanTransportPackets({ file, probe, source = true, sourceAdmission = null, invoke, budget, signal,
-  readOutputPacket = null, readSourceStream = null, readSourcePayloads = null, sourceMetadata = null }) {
+  readOutputPacket = null, readSourceStream = null, readSourcePayloads = null, sourceMetadata = null, outputHeaderToken = null, outputStamp = null }) {
+  const outputHeaders = capturedOutputHeaders.get(outputHeaderToken);
+  need(outputHeaderToken === null || !source && readOutputPacket && outputHeaders?.file === file && outputHeaders.outputStamp === outputStamp,
+    'REMUX_CODEC_PARAMETERS', 'The captured raw headers must belong to the same staged output.');
+  if (outputHeaders) capturedOutputHeaders.delete(outputHeaderToken);
   const binarySource = readSourceStream || readSourcePayloads;
   need((!readOutputPacket || !source) && (!binarySource || source), 'REMUX_TS_PACKET_BYTES', 'Payload reader differs from its transport side.');
   const { createRemuxJsonSink, createRemuxHeaderSink, createRemuxPacketAccumulator, parseRemuxAvcc, parseRemuxAsc } = require('./remux-evidence.cjs');
@@ -240,13 +264,10 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
   const maximum = budget.maxOutputBytes * 6 + budget.maxTextBytes;
   need(Number.isSafeInteger(maximum) && maximum > 0 && Number.isSafeInteger(budget.maxOutputBytes * 4),
     'REMUX_PROPORTIONAL_BUDGET', 'Transport byte accounting exceeds exact integer bounds.');
-  const prefix = ['-v', 'warning', '-protocol_whitelist', 'file,pipe', '-format_whitelist', source ? 'mpegts' : 'mov'];
+  const prefix = probePrefix(source);
   if (readOutputPacket || binarySource) {
-    const side = source ? 'source' : 'output';
-    const headerRecordSink = createRemuxJsonSink('streams', { maxRecords: 32, maxRecordBytes: 512 * 1024, onRecord: onAuxRecord });
     const packetMetadataArgs = [...prefix, '-show_packets', '-show_data_hash', 'sha256', '-of', 'json', '-i', file];
-    const getHeaders = () => invoke([...prefix, '-show_streams', '-show_data', '-of', 'json', '-i', file],
-      2 * 1024 * 1024, headerRecordSink, side + '-stream-headers');
+    const getHeaders = () => readTransportHeaders(file, source, invoke, onAuxRecord);
     if (binarySource) {
       const cachedPackets = sourceMetadata?.packets;
       const packets = cachedPackets || new Map(media.streams.map(stream => [stream.index, []]));
@@ -285,7 +306,12 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       // Video initialization must be observed before any stream header is checked.
       await getHeaders();
     } else {
-      await getHeaders();
+      if (outputHeaders) {
+        for (const row of outputHeaders.rows) {
+          need(!signal?.aborted, 'CANCELLED', 'Transport verification cancelled.');
+          onAuxRecord(row);
+        }
+      } else await getHeaders();
       need(headers === entries.size && admitted, 'REMUX_CODEC_PARAMETERS', 'Incomplete transport codec header coverage.');
       const packetSink = createRemuxJsonSink('packets', { maxRecords: budget.maxRecords, maxRecordBytes: 65536, onRecord });
       await invoke(packetMetadataArgs, budget.maxTextBytes, packetSink, 'output-packet-metadata');
@@ -427,4 +453,4 @@ function getTransportPreparation(token, file, probe, observedStamp) {
   need(state && state.file === file && state.probeHash === sha(JSON.stringify(normalizeProbe(probe)))
     && JSON.stringify(state.stamp) === JSON.stringify(observedStamp), 'REMUX_TS_PREPARATION_REQUIRED', 'Current main-owned complete TS packet preparation is required.'); return state;
 }
-module.exports = { prepareTransport, getTransportPreparation, scanTransportPackets, initialization };
+module.exports = { prepareTransport, getTransportPreparation, captureTransportOutputHeaders, scanTransportPackets, initialization };

@@ -1463,9 +1463,13 @@ async function collectRemuxEvidence(options) {
     const primary = failures.find(result => result.reason?.code !== 'CANCELLED') || failures[0];
     if (primary) throw primary.reason;
   }
-  async function collectTransportSides(nativeOutput) {
-    const { getTransportPreparation, scanTransportPackets } = require('./remux-transport-evidence.cjs');
-    const prepared = getTransportPreparation(options.transportPreparation, sourcePath, sourceProbe, stamp(sourceBefore));
+  const transportPreparation = () => require('./remux-transport-evidence.cjs')
+    .getTransportPreparation(options.transportPreparation, sourcePath, sourceProbe, stamp(sourceBefore));
+  const transportOutputProbe = (args, maximum, sink, label) =>
+    invoke(label || 'output-all-packets', ffprobe, args, maximum, false, null, sink);
+  const parallelTransportHeaders = transport && runtimeIdentity === REGULAR_WINDOWS_PAIR && maximumChildren === 2;
+  async function collectTransportSides(extents, prepared, outputHeaderToken) {
+    const { scanTransportPackets } = require('./remux-transport-evidence.cjs');
     const video = mappings.find(m => m.codecType === 'video');
     const checkCodedHeaders = () => invoke('output-' + video.outputIndex + '-complete-parameters', ffmpeg,
       [...ffmpegArgs(outputPath, video.outputIndex), '-an', '-sn', '-dn', '-copyinkf', '-c:v', 'copy',
@@ -1473,8 +1477,9 @@ async function collectRemuxEvidence(options) {
     const pairOutputChecks = runtimeIdentity === REGULAR_WINDOWS_PAIR && maximumChildren === 2;
     let pairedCodedHeaders;
     const scan = readOutputPacket => scanTransportPackets({ file: outputPath, probe: outputProbe, source: false, sourceAdmission: prepared.admitted,
-      budget, signal, readOutputPacket, invoke(args, maximum, sink, label) {
-        const packets = invoke(label || 'output-all-packets', ffprobe, args, maximum, false, null, sink);
+      budget, signal, readOutputPacket, outputHeaderToken, outputStamp: JSON.stringify(stamp(outputBefore)),
+      invoke(args, maximum, sink, label) {
+        const packets = transportOutputProbe(args, maximum, sink, label);
         if (pairOutputChecks && label === 'output-packet-metadata') {
           // CBS can read the bound stage early. Only the complete independent
           // packet comparison can establish that its result covers the source.
@@ -1482,7 +1487,7 @@ async function collectRemuxEvidence(options) {
         }
         return packets;
       } });
-    const [packets] = await Promise.allSettled([compareTransportPackets(prepared, nativeOutput, scan)]);
+    const [packets] = await Promise.allSettled([compareTransportPackets(prepared, extents, scan)]);
     const [codedHeaders] = (await pairedCodedHeaders) || [];
     if (packets.status === 'rejected' && !(codedHeaders?.status === 'rejected' && options.isGroupPeerFailure?.(packets.reason))) {
       throw packets.reason;
@@ -1492,11 +1497,9 @@ async function collectRemuxEvidence(options) {
     receipt.transport = { rule: 'keep-source-clocks-exactly', sourceAcquisition: prepared.sourceAcquisition, nalMovements: [], strippedFraming: ['annex-b-start-codes', 'seven-byte-adts-header'],
       sampleDescription: 'byte-identical-sps-pps-and-adts-asc', headDroppedPackets: 0 };
   }
-  async function compareTransportPackets(prepared, nativeOutput, scan) {
-    const extents = getIsoPayloadExtents(nativeOutput);
+  async function compareTransportPackets(prepared, extents, scan) {
     let scanned;
     if (runtimeIdentity === REGULAR_WINDOWS_PAIR) {
-      need(extents && extents.size === mappings.length, 'The current transport output needs complete native sample extents.', 'REMUX_NATIVE_SAMPLE_EXTENT');
       await unchanged(outputPath, outputBefore);
       const stage = await fs.open(outputPath, 'r');
       let payloadBytes = 0;
@@ -1841,12 +1844,37 @@ async function collectRemuxEvidence(options) {
   try {
     const nativeSource=await observeNativeInventory({file:sourcePath,probe:source,family:assessment.inputFamily,target:assessment.target,
       identity:stamp(sourceBefore),selectedIndexes:mappings.map(m=>m.inputIndex),sourceEnvelope:options.sourceEnvelope,...budget,signal});
-    const nativeOutput=await observeNativeInventory({file:outputPath,probe:output,family:outputFamily,target:assessment.target,
+    const observeOutput = () => observeNativeInventory({file:outputPath,probe:output,family:outputFamily,target:assessment.target,
       identity:stamp(outputBefore),sourceEnvelope:options.sourceEnvelope,retainIsoPayloadExtents:transport && runtimeIdentity === REGULAR_WINDOWS_PAIR,...budget,signal});
-    receipt.nativeInventory=compareNativeInventories(nativeSource,nativeOutput,mappings);
+    let nativeOutput, preparedTransport, rawHeaders;
+    if (parallelTransportHeaders) {
+      preparedTransport = transportPreparation();
+      const { captureTransportOutputHeaders } = require('./remux-transport-evidence.cjs');
+      await unchanged(outputPath, outputBefore);
+      const stage = await fs.open(outputPath, 'r');
+      try {
+        need(same(outputBefore, await stage.stat({ bigint: true })), 'The header probe opened a different stage.', 'REMUX_EVIDENCE_CHANGED');
+        // Only the raw-header command can run before the native verdict.
+        const [inventory, headers] = await Promise.allSettled([
+          observeOutput(), captureTransportOutputHeaders(outputPath, JSON.stringify(stamp(outputBefore)), transportOutputProbe),
+        ]);
+        if (inventory.status === 'rejected') throw inventory.reason;
+        nativeOutput = inventory.value;
+        rawHeaders = headers;
+        need(same(outputBefore, await stage.stat({ bigint: true })), 'The stage changed while awaiting its headers.', 'REMUX_EVIDENCE_CHANGED');
+      } finally { await stage.close(); }
+      await unchanged(outputPath, outputBefore);
+    } else nativeOutput = await observeOutput();
+    receipt.nativeInventory = compareNativeInventories(nativeSource, nativeOutput, mappings);
     if (verificationMethod === 'packet-identity-v1') {
-      if (transport) await collectTransportSides(nativeOutput);
-      else {
+      if (transport) {
+        const prepared = preparedTransport || transportPreparation(), extents = getIsoPayloadExtents(nativeOutput);
+        if (runtimeIdentity === REGULAR_WINDOWS_PAIR) {
+          need(extents && extents.size === mappings.length, 'The current transport output needs complete native sample extents.', 'REMUX_NATIVE_SAMPLE_EXTENT');
+        }
+        if (rawHeaders?.status === 'rejected') throw rawHeaders.reason;
+        await collectTransportSides(extents, prepared, rawHeaders?.value ?? null);
+      } else {
       await collectPacketSides({ source: nativeSource, output: nativeOutput });
       for (const mapping of mappings) if (mapping.codecType !== 'attachment') {
         const before = collections.source.get(mapping.inputIndex), after = collections.output.get(mapping.outputIndex);

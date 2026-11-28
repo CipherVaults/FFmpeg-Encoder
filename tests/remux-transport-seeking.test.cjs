@@ -24,6 +24,28 @@ test('complete packet prefixes and split tails yield the same transport checks a
   }
 });
 
+test('random-access PES cannot borrow an IDR past its declared length or the current packet', () => {
+  const start = length => {
+    const packet = Buffer.alloc(188, 255);
+    packet.set([71, 65, 0, 48, 164, 64]);
+    packet.set([0, 0, 1, 224, 0, length, 128, 128, 5, 33, 0, 1, 0, 1, 0, 0, 1, 9, 240], 169);
+    return packet;
+  };
+  const idr = [0, 0, 1, 0x65, 0x88];
+  const check = (...packets) => inspect(Buffer.concat([table(0, 0), table(4096, 2), pcr(90000), ...packets]), 188, 8192);
+  const continuation = Buffer.alloc(188, 255);
+  continuation.set([71, 1, 0, 17, 0, 0, 1, 9, 240, ...idr]);
+  assert.throws(() => check(start(18), continuation), { code: 'REMUX_TS_RANDOM_ACCESS' });
+  const inside = Buffer.from(continuation);
+  inside.set(idr, 4);
+  assert.equal(check(start(18), inside).randomAccessCount, 1);
+
+  const empty = Buffer.alloc(188, 255), neighbor = Buffer.alloc(188, 255);
+  empty.set([71, 1, 0, 49, 183, 0]);
+  neighbor.set([71, 31, 255, 16, ...idr]);
+  assert.throws(() => check(start(22), empty, neighbor), { code: 'REMUX_TS_RANDOM_ACCESS' });
+});
+
 test('the whole declared random-access PES has an explicit budget, including its final byte',()=>{
   const limit=8*1024**2;
   function huge(length){const c=createTransportIntegrity(streams,programs,{packetSize:188});c.push(Buffer.concat([table(0,0),table(4096,2),pcr(90000)]));let used=0,counter=0;

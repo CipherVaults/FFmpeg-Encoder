@@ -233,7 +233,17 @@ function createTransportIntegrity188(streams, programs = null) {
     else need(audioPids.has(pid)&&data.length>=7&&data[0]===255&&(data[1]&246)===240,'REMUX_TS_RANDOM_ACCESS','Random-access audio does not begin on an aligned ADTS frame.');
     randomAccessCount++;
   }
-  function accessBytes(pid,data){const entry=access.get(pid);if(!entry)return;const take=entry.expected===null?data.length:Math.min(data.length,entry.expected-entry.bytes);need(entry.bytes+take<=MAX_PACKET,'REMUX_TS_RANDOM_ACCESS','Random-access PES exceeds its explicit complete-packet budget.');if(take){entry.parts.push(Buffer.from(data.subarray(0,take)));entry.bytes+=take;}if(entry.expected!==null&&entry.bytes===entry.expected)finishAccess(pid);}
+  function accessBytes(pid, bytes, start, end) {
+    const entry = access.get(pid);
+    if (!entry) return;
+    const size = end - start, take = entry.expected === null ? size : Math.min(size, entry.expected - entry.bytes);
+    need(entry.bytes + take <= MAX_PACKET, 'REMUX_TS_RANDOM_ACCESS', 'Random-access PES exceeds its explicit complete-packet budget.');
+    if (take) {
+      entry.parts.push(Buffer.from(bytes.subarray(start, start + take)));
+      entry.bytes += take;
+    }
+    if (entry.expected !== null && entry.bytes === entry.expected) finishAccess(pid);
+  }
   function section(table, data) {
     for (let at = 0; at < data.length;) {
       if (!table.used && data[at] === 255) { need(data.subarray(at).every(b => b === 255), 'REMUX_TS_PSI', 'Invalid TS program-table stuffing.'); return; }
@@ -261,20 +271,22 @@ function createTransportIntegrity188(streams, programs = null) {
     push(chunk) {
       const bytes = tail.length ? Buffer.concat([tail, chunk]) : chunk; let at = 0;
       for (; at + 188 <= bytes.length; at += 188) {
-        const b = bytes.subarray(at, at + 188); count++;
-        need(b[0] === 71 && !(b[1] & 128) && !(b[3] & 192) && (b[3] & 48),
+        const end = at + 188; count++;
+        // Continuation packets need their fixed header and continuity check.
+        // Only PSI, PES starts and active capture need a bounded payload view.
+        need(bytes[at] === 71 && !(bytes[at + 1] & 128) && !(bytes[at + 3] & 192) && (bytes[at + 3] & 48),
           'REMUX_TS_FRAMING', 'TS contains an invalid, encrypted or damaged 188-byte transport packet.');
-        const pid = ((b[1] & 31) << 8) | b[2], mode = (b[3] >> 4) & 3, cc = b[3] & 15; let payload = 4,random=false;
+        const pid = ((bytes[at + 1] & 31) << 8) | bytes[at + 2], mode = (bytes[at + 3] >> 4) & 3, cc = bytes[at + 3] & 15; let payload = 4,random=false;
         if (mode & 2) {
-          const length = b[4]; payload = 5 + length;
+          const length = bytes[at + 4]; payload = 5 + length;
           need(payload <= 188 && (mode !== 2 || payload === 188), 'REMUX_TS_FRAMING', 'Invalid TS adaptation field length.');
-          need(!length || !(b[5] & 128), 'REMUX_TS_DISCONTINUITY', 'TS declares a transport discontinuity.');
-          random=length>0&&!!(b[5]&64);
-          if(random)need(selected.has(pid)&&(mode&1)&&!!(b[1]&64),'REMUX_TS_RANDOM_ACCESS','Random-access indicator has no aligned selected PES payload.');
-          if (length && (b[5] & 16)) {
-            need(length >= 7 && (b[10] & 126) === 126, 'REMUX_TS_PCR_INVALID', 'TS has a truncated PCR or invalid reserved PCR bits.');
-            const base = BigInt(b[6]) * 33554432n + BigInt(b[7]) * 131072n + BigInt(b[8]) * 512n + BigInt(b[9]) * 2n + BigInt(b[10] >> 7);
-            const extension = ((b[10] & 1) << 8) | b[11];
+          need(!length || !(bytes[at + 5] & 128), 'REMUX_TS_DISCONTINUITY', 'TS declares a transport discontinuity.');
+          random=length>0&&!!(bytes[at + 5]&64);
+          if(random)need(selected.has(pid)&&(mode&1)&&!!(bytes[at + 1]&64),'REMUX_TS_RANDOM_ACCESS','Random-access indicator has no aligned selected PES payload.');
+          if (length && (bytes[at + 5] & 16)) {
+            need(length >= 7 && (bytes[at + 10] & 126) === 126, 'REMUX_TS_PCR_INVALID', 'TS has a truncated PCR or invalid reserved PCR bits.');
+            const base = BigInt(bytes[at + 6]) * 33554432n + BigInt(bytes[at + 7]) * 131072n + BigInt(bytes[at + 8]) * 512n + BigInt(bytes[at + 9]) * 2n + BigInt(bytes[at + 10] >> 7);
+            const extension = ((bytes[at + 10] & 1) << 8) | bytes[at + 11];
             need(extension < 300, 'REMUX_TS_PCR_INVALID', 'TS PCR extension must be less than 300.');
             if (pcrPid !== null) {
               need(pid === pcrPid, 'REMUX_TS_PCR_PID', 'PCR appeared on a PID other than the declared program PCR PID.');
@@ -292,8 +304,8 @@ function createTransportIntegrity188(streams, programs = null) {
         if (counters.has(pid)) need(cc === ((counters.get(pid) + 1) & 15), 'REMUX_TS_CONTINUITY', 'TS packets are missing, duplicated or out of order.');
         counters.set(pid, cc);
         if (tables.has(pid)) {
-          const table = tables.get(pid), data = b.subarray(payload);
-          if (b[1] & 64) {
+          const table = tables.get(pid), data = bytes.subarray(at + payload, end);
+          if (bytes[at + 1] & 64) {
             need(data.length > 0 && data[0] + 1 <= data.length, 'REMUX_TS_PSI', 'Invalid TS program-table pointer.');
             if (table.used) section(table, data.subarray(1, 1 + data[0]));
             else need(data.subarray(1, 1 + data[0]).every(b => b === 255), 'REMUX_TS_PSI', 'TS begins inside a program-table section.');
@@ -302,12 +314,12 @@ function createTransportIntegrity188(streams, programs = null) {
           } else { need(table.used > 0, 'REMUX_TS_PSI', 'TS begins inside a program-table section.'); section(table, data); }
         }
         if (!selected.has(pid)) continue;
-        const start = !!(b[1] & 64);
+        const start = !!(bytes[at + 1] & 64);
         need(started.has(pid) || start, 'REMUX_TS_PARTIAL_HEAD', 'The TS cut begins inside an elementary-stream PES packet.');
         const first = !started.has(pid); started.add(pid);
         if (start) {
           finishAccess(pid);
-          const p = b.subarray(payload);
+          const p = bytes.subarray(at + payload, end);
           need(p.length >= 14 && p[0] === 0 && p[1] === 0 && p[2] === 1 && (p[6] & 192) === 128
             && (p[7] & 192) >= 128 && p[8] >= ((p[7] & 64) ? 10 : 5) && 9 + p[8] <= p.length,
           'REMUX_TS_PES', 'A TS PES header is missing timestamps, split or malformed.');
@@ -328,8 +340,8 @@ function createTransportIntegrity188(streams, programs = null) {
           need(previous === undefined || dts >= previous, previous !== undefined && previous - dts > 4294967296n
             ? 'REMUX_TS_TIMESTAMP_WRAP' : 'REMUX_TS_DTS_BACKWARDS', 'Native TS decode timestamps wrap or run backwards.');
           clocks.set(pid, dts);
-          if(random){const length=p.readUInt16BE(4);need(!length||length>=3+p[8],'REMUX_TS_RANDOM_ACCESS','Random-access PES length is invalid.');access.set(pid,{parts:[],bytes:0,expected:length?length-3-p[8]:null});accessBytes(pid,p.subarray(9+p[8]));}
-        }else accessBytes(pid,b.subarray(payload));
+          if(random){const length=p.readUInt16BE(4);need(!length||length>=3+p[8],'REMUX_TS_RANDOM_ACCESS','Random-access PES length is invalid.');access.set(pid,{parts:[],bytes:0,expected:length?length-3-p[8]:null});accessBytes(pid, p, 9 + p[8], p.length);}
+        } else accessBytes(pid, bytes, at + payload, end);
       }
       tail = Buffer.from(bytes.subarray(at));
     },

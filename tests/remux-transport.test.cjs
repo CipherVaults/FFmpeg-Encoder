@@ -843,6 +843,31 @@ test('hostile 8 MiB Annex B and AVCC packets stop before allocating excess NAL v
     assert.ok(views<=1025&&reads<=1024&&furthest<8192,JSON.stringify({views,reads,furthest}));
   }
 });
+test('native TS packet offsets preserve bounded checks across reused unaligned input chunks', async t => {
+  const f = await fixture(t, { stereo: true });
+  const bytes = await fs.readFile(f.file);
+  const read = (input, chunkBytes) => {
+    const check = createTransportIntegrity(f.raw.streams, f.raw.programs, { packetSize: 188 });
+    const window = Buffer.alloc(chunkBytes);
+    for (let at = 0; at < input.length; at += window.length) {
+      const count = input.copy(window, 0, at, Math.min(input.length, at + window.length));
+      check.push(window.subarray(0, count));
+    }
+    return check.finish();
+  };
+
+  const whole = read(bytes, bytes.length);
+  assert.equal(whole.packets, bytes.length / 188);
+  assert(whole.randomAccessCount > 0);
+  assert.deepEqual(read(bytes, 509), whole);
+
+  const malformed = Buffer.from(bytes), at = 7 * 188;
+  malformed[at + 3] |= 32;
+  malformed[at + 4] = 184;
+  assert.throws(() => read(malformed, malformed.length), { code: 'REMUX_TS_FRAMING' });
+  assert.throws(() => read(malformed, 509), { code: 'REMUX_TS_FRAMING' });
+});
+
 test('PCR base/extension are monotonic, bounded and tied to the declared PID and PES clock',()=>{
   const streams=[{id:'0x100',codec_type:'video'}],programs=[{pmt_pid:4096,pcr_pid:256}];
   const pcr=(base,extension=0,pid=256)=>{const b=Buffer.alloc(188,255);b.set([71,pid>>8,pid&255,32,183,16]);const v=BigInt(base);

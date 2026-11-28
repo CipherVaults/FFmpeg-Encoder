@@ -270,3 +270,53 @@ These receipts cover the current Windows finite route and exact inputs.
 The earlier 1,340 TS rows remain retained. The unchanged target,
 long-source timing, actual native Linux and final package qualification
 remain open. Quick Copy remains design-only.
+
+## Overlap closed evidence syncs
+
+The regular Windows TS collector now starts syncing the already closed
+private evidence streams before the complete H.264 header check.
+Verification continues while that bounded batch drains. The collector
+still syncs every stream and both terminal records on the success path.
+It checks the opened file and named identity before and after syncing,
+and awaits all started handles before recording either terminal result.
+A Cancel while the last sync is held denies collector authority.
+There is no change to media children, thresholds or publication rules.
+
+The same sealed D: inputs, F: state and outputs, regular 9.1 binaries
+and normal factory were used. Both jobs matched the prior complete
+stream evidence and published valid protected outputs. The matched
+measurements each have one warmed point.
+
+| Coded source | Terminal sync wait, prior → current | Post-copy, prior → current | Full wall excluding copy, prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 354 → 83 ms | 2.253 → 2.314 s | 3.503 → 3.616 s | 3.086 s |
+| 110,020,420 bytes | 474 → 47 ms | 3.046 → 2.737 s | 5.830 → 5.690 s | 3.660 s |
+
+Six earlier stream syncs ran during verification. Their measured
+wall times were 187 ms and 174 ms. All eight stream syncs and both
+terminal output syncs still occurred in each case. The current
+post-copy fit was 2.251 s fixed and 4.421 s per decimal GB. Both
+sampled post-copy points and the fitted pair met the limits. The full
+service fit of 3.306 s fixed and 21.675 s/GB still missed, and both
+individual full-service points were over their envelopes. The low full
+point was 113 ms slower than the preceding sample. The full run kept
+its target-miss verdict and exit 2.
+
+On the current code, exact normal-service TS seek again matched all
+240 linear frame hashes and timestamps and all six first presented
+frames and timestamps. The cut-mid-GOP source was refused before
+Start. The two timed jobs closed all 23 children. The seek job closed
+all 21. Both leases released and the final application/media census
+was empty. The three retained output hashes were rechecked.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched timing | 0e046748-32a3-43dd-aeac-eb60585d6dc2 | 1f2033c3702c9972038cd92d93e244e3a694bd8e7b653b9702686d2afb396566 |
+| Current normal seek | 3313c9cd-d112-4556-829f-35edc8f0d23c | 18ae270c4086e770afac6b6e2bf6cab4acf6088b716c045465b32d35f769f7bb |
+| Transport and harness | 112 passed | d7f2eab61979acece8971cf4242dfc9d5634e1a40813e66fa8083b5e5f69c038 |
+| Shared durability and guard mutants | 9 passed | 17f6ed91437b08c2dd7977ee5156ef728703d1b5fe005bbebae6cab26f2a201 |
+| Linux source and inert plan on Windows | 3 passed | fd8215a4852ecf586f0e1a47eab8575a429b6f121a38c118ecae4224294215e2 |
+
+R native short-window cancellation remains separate from the
+controlled late-sync test. Native Linux, long-source timing and final
+packages are open. The 1,340 retained historical TS rows are unchanged.

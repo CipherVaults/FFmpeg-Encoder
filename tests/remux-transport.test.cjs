@@ -10,6 +10,7 @@ const { assessRemux } = require('../src/remux-contract.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID } = require('../src/remux-catalog.cjs');
 const { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget } = require('../src/remux-operation.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
 const { collectRemuxEvidence, compareRemuxPackets } = require('../src/remux-evidence.cjs');
 const { prepareTransport, getTransportPreparation, initialization } = require('../src/remux-transport-evidence.cjs');
@@ -220,15 +221,17 @@ async function complete(t, shape = {}, mutant = null) {
   const controller=new AbortController();let opened=0,closed=0;
   const calls = [], run = async (file, args, opts) => {
     calls.push(args);
+    await mutant?.beforeRun?.(args, controller);
     const cancel=mutant?.cancelAt&&(mutant.cancelAt==='packets'?args.includes('-show_packets'):
       mutant.cancelAt==='headers'?args.some(a=>a.includes('h264_metadata')):args.includes('rawvideo'));
     if(cancel)return runTool(file,args,{...opts,onChild(child){opened++;child.once('close',()=>{closed++;});opts.onChild?.(child);controller.abort();}});
     if(mutant?.change && args.includes('-show_packets')) return replayMutant(file,args,opts,mutant.change);
     return runTool(file, args, opts);
   };
-  const evidence = await collectRemuxEvidence({ assessment: f.assessment, runtimeIdentity, outputId, sourceProbe: f.raw, outputProbe,
+  const evidence = await collectRemuxEvidence({ assessment: f.assessment, runtimeIdentity: mutant?.runtimeIdentity || runtimeIdentity, outputId, sourceProbe: f.raw, outputProbe,
     sourcePath: f.file, outputPath: output, stageDirectory: f.dir, ffmpeg, ffprobe, run, budget: EVIDENCE_BUDGET,
     verificationMethod: 'packet-identity-v1', transportPreparation, maxConcurrentChildren: 2,signal:controller.signal });
+  if (mutant?.collectOnly) return { ...f, evidence };
   if(mutant){assert.equal(evidence.status,mutant.cancelAt?'cancelled':'failed');assert.equal(evidence.failure.code,mutant.code,JSON.stringify(evidence.failure));
     if(mutant.cancelAt){assert.ok(opened>0);assert.equal(closed,opened);}
     assert.throws(()=>api.validate(plan,outputProbe,evidence),{code:'REMUX_EVIDENCE_RECEIPT_REQUIRED'});return {...f,evidence};}
@@ -249,6 +252,64 @@ async function complete(t, shape = {}, mutant = null) {
   assert.ok(calls.every(a => !a.includes('-show_frames') && !a.includes('pcm_f32le')));
   return { ...f, api, plan, evidence, output, outputProbe };
 }
+for (const outcome of ['success', 'sync failure', 'cancel at codec check', 'cancel at terminal sync']) test('regular Windows TS joins overlapped evidence sync through ' + outcome, async t => {
+  const open = fs.open.bind(fs), entering = Promise.withResolvers(), release = Promise.withResolvers();
+  let opened = 0, live = 0, closed = 0, syncs = 0, peak = 0, observedBeforeDecode = false;
+  let jobController, terminalSyncReached = false;
+  const watchdog = setTimeout(() => { entering.resolve(false); release.resolve(); }, 12000);
+  t.mock.method(fs, 'open', async (file, flags, ...args) => {
+    const handle = await open(file, flags, ...args);
+    if (flags !== 'r+' || !path.basename(path.dirname(file)).startsWith('remux-evidence-')) return handle;
+    const first = ++opened === 1;
+    live++; peak = Math.max(peak, live);
+    const sync = handle.sync.bind(handle), close = handle.close.bind(handle);
+    handle.sync = async () => {
+      syncs++;
+      if (first) {
+        entering.resolve(true);
+        await release.promise;
+        if (outcome === 'sync failure') throw Object.assign(Error('injected stream durability failure'), { code: 'EIO' });
+      }
+      if (outcome === 'cancel at terminal sync' && /^child-[45]\.stdout$/.test(path.basename(file))) {
+        terminalSyncReached = true;
+        jobController.abort();
+      }
+      await sync();
+    };
+    handle.close = async () => { await close(); live--; closed++; };
+    return handle;
+  });
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async beforeRun(args, controller) {
+      if (!args.some(value => value.includes('h264_metadata'))) return;
+      jobController = controller;
+      try {
+        assert(await entering.promise, 'Deferred sync did not start before the codec check.');
+        assert(live > 0);
+        observedBeforeDecode = true;
+        if (outcome === 'cancel at codec check') controller.abort();
+      } finally { release.resolve(); }
+    },
+  }).finally(() => { clearTimeout(watchdog); release.resolve(); });
+  assert(observedBeforeDecode);
+  assert.equal(live, 0);
+  assert.equal(opened, closed);
+  assert.ok(peak <= 8);
+  if (outcome === 'success') {
+    assert.equal(evidence.status, 'completed', JSON.stringify(evidence.failure));
+    assert.equal(syncs, evidence.profile.deferredSyncs);
+    assert.equal(syncs, 8);
+    assert(evidence.profile.overlappedSyncWallMs > 0);
+  } else {
+    if (outcome === 'cancel at terminal sync') assert(terminalSyncReached);
+    assert.equal(evidence.status, outcome.startsWith('cancel') ? 'cancelled' : 'failed');
+    assert.equal(evidence.failure.code, outcome.startsWith('cancel') ? 'CANCELLED' : 'EIO');
+    assert.equal(evidence.essenceEvidence, null);
+    assert(!evidence.artifacts.some(item => path.basename(item.path) === 'receipt.json'));
+  }
+});
+
 for (const [name, shape] of Object.entries({ 'H264 plus ADTS AAC': {}, 'video only': { audio: false },
   'non-zero start': { offset: true }, 'B frames': { bframes: true }, 'stereo AAC': { stereo: true }, 'ISO639 language': {language:true}, 'variable timestamps': { audio: false, vfr: true } }))
   test('generated TS packet-identity: ' + name, async t => { await complete(t, shape); });

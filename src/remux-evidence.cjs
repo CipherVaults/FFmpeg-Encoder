@@ -1088,11 +1088,8 @@ async function collectRemuxEvidence(options) {
     try { await handle.sync(); } finally { receipt.profile.syncMs += performance.now() - start; }
   }
   const pendingSyncs = [];
-  async function syncCompletedStreams() {
-    // Intermediate private rows grant no validation authority. Keep every
-    // fsync, but batch the completed files before either terminal receipt.
-    // This avoids serial drive-flush latency after each tiny child artifact.
-    const start = performance.now(); receipt.profile.deferredSyncs = pendingSyncs.length;
+  let transportSync = null;
+  async function syncStreamBatch(pendingSyncs) {
     for (let at = 0; at < pendingSyncs.length; at += 8) {
       const results = await Promise.allSettled(pendingSyncs.slice(at, at + 8).map(async held => {
         await unchanged(held.file, held.stat); const handle = await fs.open(held.file, 'r+');
@@ -1105,7 +1102,22 @@ async function collectRemuxEvidence(options) {
       }));
       const failed = results.find(result => result.status === 'rejected'); if (failed) throw failed.reason;
     }
-    receipt.profile.syncWallMs = performance.now() - start; pendingSyncs.length = 0;
+  }
+  function overlapTransportSync() {
+    const ready = pendingSyncs.splice(0), start = performance.now();
+    receipt.profile.deferredSyncs = ready.length;
+    // Only closed private streams are eligible. The terminal path still
+    // owns the join and can never grant authority while a sync is live.
+    transportSync = syncStreamBatch(ready).then(() => null, error => error)
+      .finally(() => { receipt.profile.overlappedSyncWallMs = performance.now() - start; });
+  }
+  async function syncCompletedStreams() {
+    const start = performance.now(), failure = await transportSync;
+    if (failure) throw failure;
+    receipt.profile.deferredSyncs = (receipt.profile.deferredSyncs || 0) + pendingSyncs.length;
+    await syncStreamBatch(pendingSyncs);
+    receipt.profile.syncWallMs = performance.now() - start;
+    pendingSyncs.length = 0;
   }
   async function persist(name, bytes, reserve = 16384) {
     await paths(); bytes = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
@@ -1516,6 +1528,7 @@ async function collectRemuxEvidence(options) {
       collections.source.get(mapping.inputIndex).packetComparison = { complete: true, comparedUnits: String(before.count),
         maxPtsError: encoded(rational(0)), maxDurationError: encoded(rational(0)), maxDtsError: encoded(rational(0)) };
     }
+    if (runtimeIdentity === REGULAR_WINDOWS_PAIR) overlapTransportSync();
     // Canonical byte identity above proves the very same ordered NAL sequence
     // on both sides. Validate all output slice headers in CBS without decoding
     // interior frames; the existing keyframe-window decoder follows below.
@@ -1996,6 +2009,7 @@ async function collectRemuxEvidence(options) {
     }
     receipt.sourceAfter = stamp(await unchanged(sourcePath, sourceBefore)); receipt.outputAfter = stamp(await unchanged(outputPath, outputBefore));
     await syncCompletedStreams();
+    if (transportSync) stop();
     await persist('essence.json', Buffer.from(JSON.stringify(essence, null, 2))); receipt.essenceEvidence = essence;
     for (const item of owned) await unchanged(item.file, item.stat);
     receipt.elapsedMs = Date.now() - started;
@@ -2041,8 +2055,11 @@ async function collectRemuxEvidence(options) {
       physicalIOBytes: null };
     receipt.status = 'completed'; await persist('receipt.json', Buffer.from(JSON.stringify(receipt, null, 2)), 0);
     await paths(); for (const item of owned) await unchanged(item.file, item.stat);
+    if (transportSync) stop();
     const result = freeze(receipt); receipts.set(result, { assessment, runtimeIdentity, outputId: outputId.toLowerCase(), essence, movRepresentation }); return result;
   } catch (error) {
+    const syncFailure = await transportSync;
+    if (syncFailure && syncFailure !== error) receipt.overlappedSyncFailure = errorData(syncFailure);
     const linuxForecastRefusal = linuxVerificationLimits.has(error)
       || (verificationMethod === 'packet-identity-v1' && !transport && error instanceof ToolError
         && error.code === 'REMUX_LINUX_CHILD_STDOUT_LIMIT');

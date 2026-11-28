@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — Windows TS evidence sync overlap
+
+Already closed streams now sync during verification with a mandatory terminal join. On the measured F: pair, the post-copy fit met the limits at 2.251 s fixed and 4.421 s/GB. The full-service results still missed. Exact normal-service seek remained verified at all six targets. [Overlapped evidence sync](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-closed-evidence-syncs)
+
 # 📘 Session checkpoint — November 28, 2026 — bounded native TS payload in the Windows service
 
 Two confirmed native PES normal-service Remux jobs preserved full stream evidence and reduced full time to 3.503 and 5.830 s. Both timings still miss. The exact current-source normal seek rerun passed all six targets with one protected publication and a before-Start cut-head refusal. [Current native PES acquisition](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-native-pes-acquisition)

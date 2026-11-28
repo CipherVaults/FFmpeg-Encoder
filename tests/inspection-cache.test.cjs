@@ -61,6 +61,7 @@ async function alterRecord(cache, mutate, { checksum = true } = {}) {
 test('cold and hot cache reconstruct identical preservation/color evidence and isolate caller mutation', async t => {
   const { root, cache } = await fixture(t);
   const fresh = await inspection();
+  assert.equal(await cache.mayContain(identity()), false);
   assert.equal(await cache.lookup(identity()), null);
   assert.equal(await cache.store(identity(), { ...fresh, color: { supported: false }, summary: { bad: true } }), true);
   const hot = await cache.lookup(identity());
@@ -69,6 +70,9 @@ test('cold and hot cache reconstruct identical preservation/color evidence and i
   hot.evidence.windows.length = 0;
   assert.deepEqual(await cache.lookup(identity()), fresh);
   const cold = new InspectionCache({ directory: root, ffprobeHash: runtimeHash });
+  assert.equal(await cache.mayContain(identity()), true);
+  assert.equal(await cold.mayContain(identity()), true);
+  assert.equal(await cold.mayContain(identity(1)), false);
   assert.deepEqual(await cold.lookup(identity()), fresh);
   const record = JSON.parse(await fs.readFile(filename(cache), 'utf8'));
   assert.deepEqual(Object.keys(record.payload), ['probe', 'evidence']);
@@ -98,6 +102,7 @@ test('malformed JSON, checksum damage and normalized-schema violations are misse
   const cold = () => new InspectionCache({ directory: root, ffprobeHash: runtimeHash });
   await cache.store(identity(), fresh);
   await fs.writeFile(filename(cache), '{bad');
+  assert.equal(await cold().mayContain(identity()), true);
   assert.equal(await cold().lookup(identity()), null);
   for (const mutate of [
     record => { record.payload.color = { supported: true }; },

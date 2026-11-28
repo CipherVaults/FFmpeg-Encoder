@@ -842,13 +842,23 @@ class EncoderService extends EventEmitter {
     finally { this.cacheInitialization = null; }
   }
 
-  async identifyForInspection(file, signal) {
+  async identifyForInspection(file, signal, { cacheLookupOnly = false } = {}) {
     // Serialized identity reads avoid uncontrolled seeks on archive HDDs even
     // when decoded inspection later uses more than one worker. Failed tasks do
     // not poison the chain; callers still receive their own error.
     const pending = this.identityTail.then(async () => {
       notCancelled(signal);
       const stamp = await readFileStamp(file);
+      if (cacheLookupOnly && typeof this.inspectionCache?.mayContain === 'function') {
+        const candidate = await readSourceIdentity(file, { signal });
+        assertIdentityMatches(stamp, candidate, { stage: 'before-cache-lookup', message: 'Source identity changed before checking the inspection cache.' });
+        const mayReuse = await this.inspectionCache.mayContain(candidate);
+        notCancelled(signal);
+        if (!mayReuse) {
+          assertIdentityMatches(candidate, await readFileStamp(file), { stage: 'after-cache-miss', message: 'Source identity changed during the cache check.' });
+          return { identity: candidate, reusable: false, reason: null };
+        }
+      }
       const storage = this.inspectionCache ? await this.storageEligibility.check(file, stamp, { signal })
         : { eligible: false, reason: this.cacheWarning };
       notCancelled(signal);
@@ -979,7 +989,7 @@ class EncoderService extends EventEmitter {
         return;
       }
       if (baseline.error) throw fail('UNSAFE_SOURCE', baseline.error);
-      const { identity, reusable, reason } = await this.identifyForInspection(file, signal);
+      const { identity, reusable, reason } = await this.identifyForInspection(file, signal, { cacheLookupOnly: preparedPlan.operation === 'remux' });
       assertIdentityMatches(baseline.identity, identity, { stage: 'after-directory-snapshot', message: 'Source identity changed after the directory snapshot.' });
       notCancelled(signal);
       if (reason) progress.notice ||= preparedPlan.operation === 'native-encode' ? NATIVE_MESSAGES.NATIVE_FILE_INSPECTION_REUSE_UNAVAILABLE

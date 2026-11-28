@@ -349,3 +349,54 @@ CPU observation took 84–89 ms on an already verified OS-warm 9.1
 pair, and subsequent observations or current checks took 5–6 ms.
 These small measured effects leave the larger full-service timing gap
 open. No product change follows from either helper result.
+
+## Skip eligibility work on a Remux cache miss
+
+Remux checks for a possible exact inspection cache record before
+querying fixed NTFS eligibility. An absent record takes the fresh
+inspection path after the same source identity is rebound. Possible
+records still go through storage eligibility and full cache lookup.
+A corrupt object cannot authorize reuse. Encode cache storage and the
+separate same-folder eligibility path remain in place.
+
+On the measured fresh profile, both inputs still used fresh inspection
+and the exact Windows 9.1 native PES method. The cold storage-helper
+child from the prior matched run was absent. That child previously ran
+for 404 ms, or 419 ms including the executor window. The current
+exercise again read the retained sealed D: pair and wrote both
+protected outputs to F:. All packet, clock, endpoint and complete
+stream records matched the prior results.
+
+| Coded source | Prepare, prior → current | Post-copy, prior → current | Full wall excluding copy, prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.888 → 0.917 s | 2.314 → 1.960 s | 3.616 → 3.251 s | 3.086 s |
+| 110,020,420 bytes | 2.236 → 1.748 s | 2.737 → 3.003 s | 5.690 → 5.223 s | 3.660 s |
+
+The full-service intercept fit 2.956 s, inside the 3 s fixed
+limit. The fitted rate remained above 6 s/GB at 20.603 s/GB.
+Both raw full-service points remained above their envelopes by 0.165 s
+and 1.563 s. The current post-copy fit was 1.804 s and 10.900 s/GB
+despite both raw post-copy points meeting their individual envelopes.
+The earlier 4.421 s/GB post-copy fit remains a valid observation of
+that run. The current sample does not reproduce it. The code change
+is in Prepare and gives no causal explanation for the post-copy change.
+All timing samples are single warmed points. The latest full run kept
+its target-miss verdict and exit 2.
+
+Normal-service TS seek on the current code matched all 240 linear
+frame records and all six first-frame and exact timestamp witnesses.
+The cut-mid-GOP input was again refused before Start. The timing
+run closed all 22 children and the seek run closed all 20. All three
+verified outputs were independently rehashed. Both leases released.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched timing | 8c87c60c-6f1a-4cda-9227-0b09d3788d66 | 0d1f85db06f9dd1204a8c64c002517098e860c7b5da199c6a08b400e22e650f1 |
+| Exact normal seek | 3fc57f6b-713b-441f-858f-86376be65e8a | e6a565e13794d67dae1583b325e6e8e21d14dc69be53f7f50eafa19166b184ed |
+| Cache and EncoderService checks | 108 passed | 7830f5c10ac1c31ddb05475f96959fa17433f0602c150bc634dcb8a799aa9111 |
+| Transport and Remux harness checks | 112 passed | d8d38e16ae09064db9fd10cb63557835d4c14b149753dbe8da5a9af28f629ead |
+| Linux source and inert plan on Windows | 3 passed | 8f396e716973efc8bdae809accd2dd647e03ea788f29b2c4dfad9230e9b89aee |
+
+The historical Full and HDR producer seals are retained. Both already
+had raw source drift. The cache producer adds one mismatch, at 20/32
+and 41/69 respectively. No historical qualification was renewed.

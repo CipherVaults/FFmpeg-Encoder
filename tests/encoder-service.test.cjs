@@ -115,6 +115,36 @@ async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, ver
   };
 }
 
+test('Remux cache miss skips eligibility but a candidate and Encode preserve it', async t => {
+  const h = await harness(t, { names: ['a.mp4'] }), file = path.join(h.input, 'a.mp4');
+  let candidateFound = false, replaceDuringHint = false, hintCalls = 0, eligibilityCalls = 0;
+  h.service.inspectionCache = { async mayContain(identity) {
+    hintCalls++;
+    assert.match(identity.sparseDigest, /^sha256-sparse-v1:/);
+    if (replaceDuringHint) await fs.writeFile(file, 'Different owned fixture bytes');
+    return candidateFound;
+  } };
+  h.service.storageEligibility = { async check() { eligibilityCalls++; return { eligible: true, reason: null }; } };
+  const signal = new AbortController().signal;
+  const fresh = await h.service.identifyForInspection(file, signal, { cacheLookupOnly: true });
+  assert.equal(fresh.reusable, false);
+  assert.equal(hintCalls, 1);
+  assert.equal(eligibilityCalls, 0);
+  candidateFound = true;
+  const held = await h.service.identifyForInspection(file, signal, { cacheLookupOnly: true });
+  assert.equal(held.reusable, true);
+  assert.deepEqual(held.identity, fresh.identity);
+  assert.equal(eligibilityCalls, 1);
+  await h.service.identifyForInspection(file, signal);
+  assert.equal(hintCalls, 2);
+  assert.equal(eligibilityCalls, 2);
+  candidateFound = false;
+  replaceDuringHint = true;
+  await assert.rejects(h.service.identifyForInspection(file, signal, { cacheLookupOnly: true }),
+    { code: 'INPUT_CHANGED' });
+  assert.equal(eligibilityCalls, 2);
+});
+
 async function diagnosticRecord(service, reason, fileId) {
   const page = await service.getDiagnosticHistory({ limit: 200 });
   for (const summary of page.events.filter(entry => entry.reason === reason)) {

@@ -1,3 +1,5 @@
+- **November 28, 2026 — [Remux cache miss and Windows timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#skip-eligibility-work-on-a-remux-cache-miss).** Cache-presence fast path, verified current Windows seek and two protected outputs, with measured full-service and rate misses.
+
 - **November 28, 2026 — [First native TS output-validation Cancel](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-the-first-native-ts-output-validation).** One physical Cancel reached the exact first validation phase and retained an unverified stage without publication.
 
 - **November 28, 2026 — [Overlapped Windows TS evidence sync](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-closed-evidence-syncs).** Verified durability and Cancel controls, a passing two-point post-copy fit, retained full-service timing misses and current exact seek.

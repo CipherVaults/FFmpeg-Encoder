@@ -115,3 +115,14 @@ Source-assessment and publication cancellation remain distinct.
 The setup miss preserved the wrong saved-report path and a secondary
 cleanup error. The fresh launcher used the verified report identity and
 handled failure before setup completed.
+
+The next two native windows need a different measurement approach.
+Saved journal and file identities bound high TS source assessment to
+about 4 ms and the remaining pre-link publication interval to about
+27 ms. The actual native click took about 105 ms to return and main
+received it within 122 ms of the first validation update. Bigger files
+do not lengthen the fixed sparse source read or the exclusive NTFS
+link in proportion to file size. An earlier measured FLAC publication
+window was at most about 104 ms and an AAC upper bound varied from
+85 ms to 135 ms across comparable cases. Keep both native rows open.
+An existing passed controlled cancellation case is a separate result.

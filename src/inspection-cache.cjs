@@ -172,6 +172,22 @@ class InspectionCache {
     finally { await handle?.close().catch(() => {}); }
   }
 
+  mayContain(identityValue) {
+    // Presence is only a hint. Eligibility and lookup still own reuse.
+    return this.#sequence(async () => {
+      const key = this.#key(identityOf(identityValue));
+      if (this.#hot.has(key)) return true;
+      try {
+        await this.#ensureDirectory();
+        await fs.lstat(path.join(this.directory, `${key}.json`));
+        return true;
+      } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }
+    }, true);
+  }
+
   lookup(identityValue) {
     return this.#sequence(async () => {
       const identity = identityOf(identityValue);

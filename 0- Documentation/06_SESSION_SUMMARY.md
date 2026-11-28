@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — Remux cache miss and current timing
+
+Fresh Remux inspection on the sealed F: timing campaign avoided the cold storage helper. Both full-service results still missed at 3.251 and 5.223 s. The latest post-copy rate fit exceeded the target despite both points meeting their individual envelopes. All six exact Windows seek targets passed. [Current timing and cache evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#skip-eligibility-work-on-a-remux-cache-miss)
+
 # 📘 Session checkpoint — November 28, 2026 — first native TS validation Cancel
 
 The app cancelled during its first output-validation phase on one sealed high TS job. It retained one unverified stage, kept the destination absent and exited normally. Preserve the earlier zero-launch setup miss separately. [First native TS validation Cancel](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#cancel-during-the-first-native-ts-output-validation)

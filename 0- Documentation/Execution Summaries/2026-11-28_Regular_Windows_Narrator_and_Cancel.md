@@ -34,6 +34,16 @@ All four collector children exited 0. Output validation passed and the source as
 
 Report `artifacts/v0.7/r-windows-native/195f302e-1e76-4dc1-900b-fff7595a0355/report.json` is SHA-256 `cf9e5ca31e362256579c42e9b05b6a99d131c1780c180d432a86e063cf9415f0`. This is an observed no-overwrite publication race. Cancellation during the publication call remains a separate lifecycle check.
 
+## Renderer loss during preservation
+
+Source `66d68c8fd2124b4ea9b73b28dfc4ea89c76ec0e5` ran one ordinary native MP3 to MP4 job in a fresh isolated profile. During the live preservation scan, the harness used Electron’s renderer termination API once. Before Start and again before the trigger, it verified the exact executable, isolated user and session paths, app URL, and the sole WebContents using that renderer PID. The launcher wrapper and Electron browser process had distinct identities.
+
+The actual `RENDERER_GONE` event reported `crashed` with Electron renderer exit code 2. The owned MP3 output-packet FFprobe scan was active at the trigger and settled with `[CANCELLED]`. The one active job settled cancelled, with an unverified 16,244-byte stage retained under its owned temporary path. Its SHA-256 is `c96dadc4ac755d4aa09a13b38882e9c0740a18cc4150e771de6cfaf16b53bbc1`. The original MP3 seal held and no final destination was published. Main saved the first session as failed, drained the job and closed the application process with exit 0.
+
+The same profile restarted idle with zero items and no active plan. Native History showed the earlier renderer loss, cancellation and failed session. Recovery recorded one absent destination, and the second launch submitted zero workflow Starts. The retained stage survived the restart and the second session ended completed. Both app exits, the source and stage hashes and lease closure were verified. The report `artifacts/v0.7/r-windows-native/1d13328b-5029-49fd-ae98-a6c9c86ad686/report.json` has SHA-256 `6db451bd9320fcb8c43fae141761ddaf2670ae7a8039437bf366781d2fbfcc9c`.
+
+The separate first fault attempt used the sealed CPU range case. Its launcher compared the wrapper PID with the actual browser PID and refused the fault. The Encode completed normally with one 8,587,591-byte saved file. The failed fault-attempt report `97de935e-2ef1-429c-aa8f-7236e085e6dc` has SHA-256 `624448587363fddefac1dfb214773d0c9bb23b89fdf7c1e4a0c808d750fbf15f`. The successful MP3 retry used its separately bounded 128 MiB allowance above the fixed 25 GiB floor.
+
 ## Return point
 
 The matched Windows TS service timing and exact current-source seek proof still need their recorded scratch allowances. The last measured full-service timing missed 3 s fixed plus 6 s per decimal GB. Windows packaging follows the applicable native and final regression gates. Linux engine and package inputs still require verified custody and a named native host. Candidate readiness, Ahmed’s acceptance and public publication remain separate.

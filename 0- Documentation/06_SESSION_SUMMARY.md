@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 28, 2026 — active renderer loss and restart
+
+The verified isolated renderer fault stopped an active MP3 preservation check, left an unverified stage and saved the session as failed. The same profile restarted idle and exposed the old session in History. [Renderer loss and same-profile restart](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#renderer-loss-during-preservation)
+
 # 📘 Session checkpoint — November 28, 2026 — publication race and exact TS Prepare
 
 The native Remux race left the competing destination exact, recorded one skipped and kept the validated stage. Normal Prepare on the two sealed timing specimens matched both complete source packet transcripts and improved the measured Prepare times. Full timing and first-frame seek still need the existing scratch allowances. [Native publication race](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#publication-race-after-start) [Current TS Prepare](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-prepare-only)

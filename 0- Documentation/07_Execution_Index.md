@@ -1,3 +1,5 @@
+- **November 28, 2026 — [Renderer loss and same-profile restart](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#renderer-loss-during-preservation).** Actual native renderer loss during MP3 verification, durable failed-session cancellation and idle restart without replay.
+
 - **November 28, 2026 — [Native publication race](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#publication-race-after-start).** Native MP3 workflow protected the late competing destination and retained the verified stage.
 
 - **November 28, 2026 — [Current TS Prepare](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#current-windows-prepare-only).** Exact current source semantics and normal Prepare wall times on the sealed matched TS pair, zero Starts.

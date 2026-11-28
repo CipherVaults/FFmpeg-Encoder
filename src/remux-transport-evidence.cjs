@@ -286,6 +286,7 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
       await getHeaders();
     } else {
       await getHeaders();
+      need(headers === entries.size && admitted, 'REMUX_CODEC_PARAMETERS', 'Incomplete transport codec header coverage.');
       const packetSink = createRemuxJsonSink('packets', { maxRecords: budget.maxRecords, maxRecordBytes: 65536, onRecord });
       await invoke(packetMetadataArgs, budget.maxTextBytes, packetSink, 'output-packet-metadata');
     }

@@ -2175,6 +2175,7 @@ class EncoderService extends EventEmitter {
               runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
               outputProbe, sourcePath: entry.file, outputPath: stage.file, stageDirectory: evidenceDirectory,
               ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget, verificationMethod: qualified.verificationMethod, maxConcurrentChildren: remuxGroup ? 2 : 1,
+              ...(remuxGroup ? { isGroupPeerFailure: error => this.operationRuntime.isRemuxGroupPeerFailure?.(remuxGroup, error) === true } : {}),
               onProgress: record => {
                 advanceRemux(record.stage, record.completed);
                 if (owner !== this.state.batchId || jobSignal.aborted) return;

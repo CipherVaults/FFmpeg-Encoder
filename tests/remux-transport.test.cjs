@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
-const { runTool } = require('../src/process-runner.cjs');
+const { ToolError, runTool } = require('../src/process-runner.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID } = require('../src/remux-catalog.cjs');
 const { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget } = require('../src/remux-operation.cjs');
@@ -289,12 +289,14 @@ async function complete(t, shape = {}, mutant = null) {
     const cancel=mutant?.cancelAt&&(mutant.cancelAt==='packets'?args.includes('-show_packets'):
       mutant.cancelAt==='headers'?args.some(a=>a.includes('h264_metadata')):args.includes('rawvideo'));
     if(cancel)return runTool(file,args,{...opts,onChild(child){opened++;child.once('close',()=>{closed++;});opts.onChild?.(child);controller.abort();}});
+    if(mutant?.run) return mutant.run(file, args, opts, () => runTool(file, args, opts));
     if(mutant?.change && args.includes('-show_packets')) return replayMutant(file,args,opts,mutant.change);
     return runTool(file, args, opts);
   };
   const evidence = await collectRemuxEvidence({ assessment: f.assessment, runtimeIdentity: mutant?.runtimeIdentity || runtimeIdentity, outputId, sourceProbe: f.raw, outputProbe,
     sourcePath: f.file, outputPath: output, stageDirectory: f.dir, ffmpeg, ffprobe, run, budget: EVIDENCE_BUDGET,
-    verificationMethod: 'packet-identity-v1', transportPreparation, maxConcurrentChildren: 2,signal:controller.signal });
+    verificationMethod: 'packet-identity-v1', transportPreparation, maxConcurrentChildren: 2, signal: controller.signal,
+    isGroupPeerFailure: mutant?.isGroupPeerFailure });
   if (mutant?.collectOnly) return { ...f, evidence };
   if(mutant){assert.equal(evidence.status,mutant.cancelAt?'cancelled':'failed');assert.equal(evidence.failure.code,mutant.code,JSON.stringify(evidence.failure));
     if(mutant.cancelAt){assert.ok(opened>0);assert.equal(closed,opened);}
@@ -316,7 +318,7 @@ async function complete(t, shape = {}, mutant = null) {
   assert.ok(calls.every(a => !a.includes('-show_frames') && !a.includes('pcm_f32le')));
   return { ...f, api, plan, evidence, output, outputProbe };
 }
-for (const outcome of ['success', 'sync failure', 'cancel at codec check', 'cancel at terminal sync']) test('regular Windows TS joins overlapped evidence sync through ' + outcome, async t => {
+for (const outcome of ['success', 'sync failure', 'cancel at endpoint check', 'cancel at terminal sync']) test('regular Windows TS joins overlapped evidence sync through ' + outcome, async t => {
   const open = fs.open.bind(fs), entering = Promise.withResolvers(), release = Promise.withResolvers();
   let opened = 0, live = 0, closed = 0, syncs = 0, peak = 0, observedBeforeDecode = false;
   let jobController, terminalSyncReached = false;
@@ -346,13 +348,13 @@ for (const outcome of ['success', 'sync failure', 'cancel at codec check', 'canc
   const { evidence } = await complete(t, {}, {
     collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
     async beforeRun(args, controller) {
-      if (!args.some(value => value.includes('h264_metadata'))) return;
+      if (!args.includes('rawvideo') || jobController) return;
       jobController = controller;
       try {
-        assert(await entering.promise, 'Deferred sync did not start before the codec check.');
+        assert(await entering.promise, 'Deferred sync did not start before endpoint decoding.');
         assert(live > 0);
         observedBeforeDecode = true;
-        if (outcome === 'cancel at codec check') controller.abort();
+        if (outcome === 'cancel at endpoint check') controller.abort();
       } finally { release.resolve(); }
     },
   }).finally(() => { clearTimeout(watchdog); release.resolve(); });
@@ -372,6 +374,148 @@ for (const outcome of ['success', 'sync failure', 'cancel at codec check', 'canc
     assert.equal(evidence.essenceEvidence, null);
     assert(!evidence.artifacts.some(item => path.basename(item.path) === 'receipt.json'));
   }
+});
+
+test('regular Windows starts both output checks and joins them before endpoint decoding', async t => {
+  const ready = Promise.withResolvers();
+  const running = new Set(), finished = new Set();
+  const watchdog = setTimeout(() => ready.resolve(), 5000);
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async run(_file, args, _opts, run) {
+      const role = args.includes('-show_packets') ? 'packets' : args.some(arg => arg.includes('h264_metadata')) ? 'coded headers' : null;
+      if (!role) {
+        if (args.includes('rawvideo')) assert.equal(finished.size, 2, 'The endpoint child cannot borrow a still-live check slot.');
+        return run();
+      }
+      running.add(role);
+      if (running.size === 2) ready.resolve();
+      await ready.promise;
+      assert.equal(running.size, 2, 'Both independent checks should start before either finishes.');
+      const result = await run();
+      finished.add(role);
+      return result;
+    },
+  }).finally(() => clearTimeout(watchdog));
+  assert.equal(evidence.status, 'completed', JSON.stringify(evidence.failure));
+  assert.equal(finished.size, 2);
+  assert.equal(evidence.profile.peakChildren, 2);
+});
+
+for (const failingRole of ['packets', 'coded headers']) test('regular Windows reports the causal ' + failingRole + ' failure after the peer settles', async t => {
+  const started = Promise.withResolvers(), roles = new Set();
+  const primary = new ToolError(failingRole === 'packets' ? 'REMUX_PACKET_PAYLOAD' : 'TOOL_FAILED', 'First owned invocation failure.');
+  const peer = new ToolError('INVALID_REMUX_RUNTIME_GROUP', 'The peer lost its slot after the group failed.');
+  const watchdog = setTimeout(() => started.resolve(), 5000);
+  let peerSettled = false;
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    isGroupPeerFailure(error) { return error === peer; },
+    async run(_file, args, _opts, run) {
+      const role = args.includes('-show_packets') ? 'packets' : args.some(arg => arg.includes('h264_metadata')) ? 'coded headers' : null;
+      if (!role) {
+        assert(!args.includes('rawvideo'), 'No endpoint child is allowed after a paired check failed.');
+        return run();
+      }
+      roles.add(role);
+      if (roles.size === 2) started.resolve();
+      await started.promise;
+      assert.equal(roles.size, 2);
+      if (role === failingRole) throw primary;
+      await new Promise(resolve => setImmediate(resolve));
+      peerSettled = true;
+      throw peer;
+    },
+  }).finally(() => clearTimeout(watchdog));
+  assert(peerSettled);
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, failingRole === 'packets' ? 'REMUX_PACKET_PAYLOAD' : 'REMUX_H264_HEADER_SYNTAX');
+  assert.equal(evidence.essenceEvidence, null);
+  assert.equal(evidence.invocations.filter(call => call.status === 'failed').length, 2);
+  assert(!evidence.artifacts.some(artifact => path.basename(artifact.path) === 'receipt.json'));
+});
+
+test('regular Windows still refuses an independently probed packet mismatch after the coded-header check', async t => {
+  let checked = false;
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async run(file, args, opts, run) {
+      assert(!args.includes('rawvideo'));
+      if (args.includes('-show_packets')) return replayMutant(file, args, opts, payload => {
+        payload.packets[0].data_hash = 'SHA256:' + 'a'.repeat(64);
+      });
+      const result = await run();
+      if (args.some(arg => arg.includes('h264_metadata'))) checked = true;
+      return result;
+    },
+  });
+  assert(checked);
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, 'REMUX_PACKET_PAYLOAD');
+  assert(!evidence.essenceEvidence);
+});
+
+test('an independent packet clock mismatch remains primary when the paired coded-header check also fails', async t => {
+  const packetCapture = Promise.withResolvers();
+  const watchdog = setTimeout(() => packetCapture.resolve(false), 5000);
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async run(file, args, opts, run) {
+      assert(!args.includes('rawvideo'));
+      if (args.includes('-show_packets')) {
+        const result = await replayMutant(file, args, opts, data => {
+          const video = data.packets.find(packet => packet.codec_type === 'video');
+          video.pts++;
+          delete video.pts_time;
+        });
+        packetCapture.resolve(true);
+        return result;
+      }
+      if (args.some(arg => arg.includes('h264_metadata'))) {
+        assert(await packetCapture.promise, 'The independent metadata read must complete.');
+        throw new ToolError('TOOL_FAILED', 'Independent coded-header failure.');
+      }
+      return run();
+    },
+  }).finally(() => clearTimeout(watchdog));
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, 'REMUX_TS_PACKET_IDENTITY');
+  assert.equal(evidence.invocations.find(call => call.label.endsWith('-complete-parameters')).status, 'failed');
+  assert(!evidence.essenceEvidence);
+});
+
+test('regular Windows Cancel during the paired output checks closes both owned children', async t => {
+  let controller, started = 0, closed = 0;
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    beforeRun(_args, current) { controller = current; },
+    async run(file, args, opts, run) {
+      assert(!args.includes('rawvideo'));
+      if (!args.includes('-show_packets') && !args.some(arg => arg.includes('h264_metadata'))) return run();
+      return runTool(file, args, { ...opts, onChild(child) {
+        child.once('close', () => { closed++; });
+        opts.onChild?.(child);
+        if (++started === 2) controller.abort();
+      } });
+    },
+  });
+  assert.deepEqual([started, closed], [2, 2]);
+  assert.equal(evidence.status, 'cancelled');
+  assert.equal(evidence.failure.code, 'CANCELLED');
+  assert(!evidence.essenceEvidence);
+});
+
+test('regular Windows refuses incomplete independent stream headers before starting either output check', async t => {
+  const { evidence } = await complete(t, {}, {
+    collectOnly: true, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    async run(file, args, opts) {
+      assert(args.includes('-show_streams') && args.includes('-show_data'));
+      return replayMutant(file, args, opts, payload => { payload.streams.pop(); });
+    },
+  });
+  assert.equal(evidence.status, 'failed');
+  assert.equal(evidence.failure.code, 'REMUX_CODEC_PARAMETERS');
+  assert.equal(evidence.invocations.length, 1);
 });
 
 for (const [name, shape] of Object.entries({ 'H264 plus ADTS AAC': {}, 'video only': { audio: false },

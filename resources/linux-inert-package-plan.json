@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43462,
-      "sha256": "5ec9a8c6e1de78aaabe170014424c9bbb67f63f5d6d15d4b5159ec0bc290eb18"
+      "sha256": "96e04a8afea8c7eb312286833ea7265b9a2cebc98c0c41f3ca0d27840626ccab"
     },
     {
       "root": "source",
@@ -1092,8 +1092,8 @@
       "source": "src/encoder-service.cjs",
       "target": "electron/resources/app/src/encoder-service.cjs",
       "group": "application",
-      "bytes": 174919,
-      "sha256": "0586dc273c3a5c900099e3b38fb0d3e37e61c1b385309d824e1a6f611ef669ea"
+      "bytes": 175066,
+      "sha256": "be02c9af478e7931e454b2d2e29c08aaa57a7e1ab76e9e541dc52b969c05327f"
     },
     {
       "root": "source",
@@ -1452,8 +1452,8 @@
       "source": "src/operation-runtime.cjs",
       "target": "electron/resources/app/src/operation-runtime.cjs",
       "group": "application",
-      "bytes": 24869,
-      "sha256": "a831147f2917a938e21083f2a56cc98597c834a464e1bcf1cdaebb937c62d294"
+      "bytes": 26818,
+      "sha256": "c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c"
     },
     {
       "root": "source",
@@ -1564,8 +1564,8 @@
       "source": "src/remux-evidence.cjs",
       "target": "electron/resources/app/src/remux-evidence.cjs",
       "group": "application",
-      "bytes": 165885,
-      "sha256": "2fa6f04f182d98d1256e5127b0526e9743bc30479bb6f9015fdf0f7e52f6c12e"
+      "bytes": 166707,
+      "sha256": "0f1574fd6c355f5efa22f4bd13c23dbfa7372b36df5800c2cbcf4a73e0bf8ff0"
     },
     {
       "root": "source",
@@ -1716,8 +1716,8 @@
       "source": "src/remux-transport-evidence.cjs",
       "target": "electron/resources/app/src/remux-transport-evidence.cjs",
       "group": "application",
-      "bytes": 28394,
-      "sha256": "c2d9dd6db2508691336fcfbf3bc715c836c2a864db64ff7d584a8921226a0454"
+      "bytes": 28517,
+      "sha256": "71106a74663373bff0d56666eab79f4d257703f045c6beeda52ec11c0131d91e"
     },
     {
       "root": "source",

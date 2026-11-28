@@ -1466,9 +1466,34 @@ async function collectRemuxEvidence(options) {
   async function collectTransportSides(nativeOutput) {
     const { getTransportPreparation, scanTransportPackets } = require('./remux-transport-evidence.cjs');
     const prepared = getTransportPreparation(options.transportPreparation, sourcePath, sourceProbe, stamp(sourceBefore));
-    const extents = getIsoPayloadExtents(nativeOutput);
+    const video = mappings.find(m => m.codecType === 'video');
+    const checkCodedHeaders = () => invoke('output-' + video.outputIndex + '-complete-parameters', ffmpeg,
+      [...ffmpegArgs(outputPath, video.outputIndex), '-an', '-sn', '-dn', '-copyinkf', '-c:v', 'copy',
+        '-bsf:v', ['h264_mp4toannexb', 'filter_units=remove_types=12', 'h264_metadata'].join(','), '-f', 'null', '-'], 1024, true);
+    const pairOutputChecks = runtimeIdentity === REGULAR_WINDOWS_PAIR && maximumChildren === 2;
+    let pairedCodedHeaders;
     const scan = readOutputPacket => scanTransportPackets({ file: outputPath, probe: outputProbe, source: false, sourceAdmission: prepared.admitted,
-      budget, signal, readOutputPacket, invoke: (args, maximum, sink, label) => invoke(label || 'output-all-packets', ffprobe, args, maximum, false, null, sink) });
+      budget, signal, readOutputPacket, invoke(args, maximum, sink, label) {
+        const packets = invoke(label || 'output-all-packets', ffprobe, args, maximum, false, null, sink);
+        if (pairOutputChecks && label === 'output-packet-metadata') {
+          // CBS can read the bound stage early. Only the complete independent
+          // packet comparison can establish that its result covers the source.
+          pairedCodedHeaders = Promise.allSettled([checkCodedHeaders()]);
+        }
+        return packets;
+      } });
+    const [packets] = await Promise.allSettled([compareTransportPackets(prepared, nativeOutput, scan)]);
+    const [codedHeaders] = (await pairedCodedHeaders) || [];
+    if (packets.status === 'rejected' && !(codedHeaders?.status === 'rejected' && options.isGroupPeerFailure?.(packets.reason))) {
+      throw packets.reason;
+    }
+    if (codedHeaders?.status === 'rejected') throw codedHeaders.reason;
+    if (!pairedCodedHeaders) await checkCodedHeaders();
+    receipt.transport = { rule: 'keep-source-clocks-exactly', sourceAcquisition: prepared.sourceAcquisition, nalMovements: [], strippedFraming: ['annex-b-start-codes', 'seven-byte-adts-header'],
+      sampleDescription: 'byte-identical-sps-pps-and-adts-asc', headDroppedPackets: 0 };
+  }
+  async function compareTransportPackets(prepared, nativeOutput, scan) {
+    const extents = getIsoPayloadExtents(nativeOutput);
     let scanned;
     if (runtimeIdentity === REGULAR_WINDOWS_PAIR) {
       need(extents && extents.size === mappings.length, 'The current transport output needs complete native sample extents.', 'REMUX_NATIVE_SAMPLE_EXTENT');
@@ -1529,15 +1554,6 @@ async function collectRemuxEvidence(options) {
         maxPtsError: encoded(rational(0)), maxDurationError: encoded(rational(0)), maxDtsError: encoded(rational(0)) };
     }
     if (runtimeIdentity === REGULAR_WINDOWS_PAIR) overlapTransportSync();
-    // Canonical byte identity above proves the very same ordered NAL sequence
-    // on both sides. Validate all output slice headers in CBS without decoding
-    // interior frames; the existing keyframe-window decoder follows below.
-    const video = mappings.find(m => m.codecType === 'video');
-    await invoke('output-' + video.outputIndex + '-complete-parameters', ffmpeg, [...ffmpegArgs(outputPath, video.outputIndex),
-      '-an', '-sn', '-dn', '-copyinkf', '-c:v', 'copy', '-bsf:v', ['h264_mp4toannexb', 'filter_units=remove_types=12', 'h264_metadata'].join(','), '-f', 'null', '-'],
-    1024, true);
-    receipt.transport = { rule: 'keep-source-clocks-exactly', sourceAcquisition: prepared.sourceAcquisition, nalMovements: [], strippedFraming: ['annex-b-start-codes', 'seven-byte-adts-header'],
-      sampleDescription: 'byte-identical-sps-pps-and-adts-asc', headDroppedPackets: 0 };
   }
   async function collectCodecAdmission() {
     const boundCodecBytes = new Map();

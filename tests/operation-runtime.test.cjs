@@ -64,10 +64,69 @@ for (const mode of ['cancel', 'failure']) test(`remux group ${mode} stops its si
   const work = Promise.allSettled([h.observer.invokeRemux(group, 'ffprobe', ['source'], { signal: controller.signal }),
     h.observer.invokeRemux(group, 'ffmpeg', ['output'], { signal: controller.signal })]);
   await until(() => pending.length === 2);
-  if (mode === 'cancel') controller.abort(); else pending[0].settle(Object.assign(Error('bad stream'), { code: 'TOOL_FAILED' }));
-  assert.ok((await work).every(r => r.status === 'rejected'));
+  const failure = Object.assign(Error('bad stream'), { code: 'TOOL_FAILED' });
+  if (mode === 'cancel') controller.abort(); else pending[0].settle(failure);
+  const results = await work;
+  assert.ok(results.every(r => r.status === 'rejected'));
+  if (mode === 'failure') {
+    const peer = results[1].reason;
+    assert.equal(h.observer.isRemuxGroupPeerFailure(group, results[0].reason), false);
+    assert.equal(h.observer.isRemuxGroupPeerFailure(group, peer), true);
+    assert.equal(h.observer.isRemuxGroupPeerFailure(group, new Error('collector wrapper', { cause: peer })), true);
+    assert.equal(h.observer.isRemuxGroupPeerFailure(group, Object.assign(Error('same code'), { code: peer.code })), false);
+    await assert.rejects(h.observer.invokeRemux(group, 'ffprobe', ['delayed']), error => h.observer.isRemuxGroupPeerFailure(group, error));
+    assert.throws(() => h.observer.isRemuxGroupPeerFailure({}, peer), { code: 'INVALID_REMUX_RUNTIME_GROUP' });
+  }
   const receipt = await h.observer.closeRemuxGroup(group); assert.equal(receipt.liveChildren, 0); assert.equal(receipt.childrenClosed, 2); assert.equal(receipt.live, 0);
 });
+for (const timing of ['caught error', 'nonzero close during drain']) test('a packet ' + timing + ' survives the peer stop', async t => {
+  const pending = [], post = Promise.withResolvers(), release = Promise.withResolvers();
+  let packetSignal, packetFailed = false;
+  const packetError = Object.assign(Error('independent invalid packet data'), { code: 'STDOUT_SINK_FAILED' });
+  const codedError = Object.assign(Error('independent coded-header failure'), { code: 'TOOL_FAILED' });
+  class PostCheckBarrier extends OperationRuntimeObserver {
+    async requireCurrent(token, options) {
+      if (packetFailed && options.signal === packetSignal) {
+        post.resolve();
+        await release.promise;
+      }
+      return super.requireCurrent(token, options);
+    }
+  }
+  const h = await fixture(t, { Observer: PostCheckBarrier, run: (_file, args, options) => new Promise((resolve, reject) => {
+    const owned = child();
+    options.onChild(owned);
+    if (args[0] === 'packets') packetSignal = options.signal;
+    const close = () => owned.emit('close', 1, null);
+    pending.push({ role: args[0], close, reject, fail(error) { close(); reject(error); } });
+  }) }), token = await h.observe(), group = h.observer.createRemuxGroup(token, remuxAssessment());
+  const packets = h.observer.invokeRemux(group, 'ffprobe', ['packets']).catch(error => error);
+  const coded = h.observer.invokeRemux(group, 'ffmpeg', ['coded']).catch(error => error);
+  try {
+    await until(() => pending.length === 2);
+    packetFailed = true;
+    const packet = pending.find(item => item.role === 'packets');
+    if (timing === 'caught error') {
+      packet.fail(packetError);
+      await post.promise;
+    } else packet.close();
+    pending.find(item => item.role === 'coded').fail(codedError);
+    assert.equal(await coded, codedError);
+    if (timing === 'nonzero close during drain') packet.reject(Object.assign(Error('group stop during drain'), { code: 'CANCELLED' }));
+  } finally { release.resolve(); }
+  const failure = await packets;
+  if (timing === 'caught error') assert.equal(failure, packetError);
+  else {
+    assert.equal(failure.code, 'OPERATION_RUNTIME_CHILD_FAILED');
+    assert.equal(failure.exitCode, 1);
+    assert.equal(failure.cause.code, 'CANCELLED');
+  }
+  assert.equal(failure.runtimeFreshnessError.code, 'CANCELLED');
+  assert.equal(h.observer.isRemuxGroupPeerFailure(group, failure), false);
+  const receipt = await h.observer.closeRemuxGroup(group);
+  assert.deepEqual([receipt.childrenStarted, receipt.childrenClosed, receipt.liveChildren], [2, 2, 0]);
+});
+
 async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'operation-runtime-test-'));
   const runtime = { ffmpeg: path.join(root, 'ffmpeg.exe'), ffprobe: path.join(root, 'ffprobe.exe') };

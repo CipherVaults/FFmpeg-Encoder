@@ -238,7 +238,7 @@ class OperationRuntimeObserver {
     if (assessment.request.operation !== 'remux' || assessment.request.range !== null) fail('INVALID_REMUX_RUNTIME_GROUP', 'Only Full Remux may own a two-child group.');
     if (this.#active || this.#remuxGroup) fail('OPERATION_RUNTIME_BUSY', 'An operation already owns this runtime.');
     const capability = Object.freeze({}), group = { token, controller: new AbortController(), active: new Set(), closed: false,
-      started: 0, completed: 0, peak: 0, failure: null, children: new Set(), peakChildren: 0, childrenStarted: 0, childrenClosed: 0 };
+      started: 0, completed: 0, peak: 0, failure: null, peerFailures: new WeakSet(), children: new Set(), peakChildren: 0, childrenStarted: 0, childrenClosed: 0 };
     this.#remuxGroups.set(capability, group); this.#remuxGroup = group; return capability;
   }
   remuxGroupSnapshot(capability) {
@@ -247,6 +247,14 @@ class OperationRuntimeObserver {
     return freeze({ version: 1, limit: 2, started: group.started, completed: group.completed, live: group.active.size,
       peak: group.peak, closed: group.closed, failureCode: group.failure?.code || null, childrenStarted: group.childrenStarted,
       childrenClosed: group.childrenClosed, liveChildren: group.children.size, peakChildren: group.peakChildren });
+  }
+  isRemuxGroupPeerFailure(capability, error) {
+    const group = this.#remuxGroups.get(capability);
+    if (!group) fail('INVALID_REMUX_RUNTIME_GROUP', 'A genuine local Remux runtime group is required.');
+    for (let depth = 0; error && depth < 8; depth++, error = error.cause) {
+      if (group.peerFailures.has(error)) return true;
+    }
+    return false;
   }
   async closeRemuxGroup(capability) {
     const group = this.#remuxGroups.get(capability);
@@ -258,7 +266,11 @@ class OperationRuntimeObserver {
   }
   invokeRemux(capability, tool, argv, options = {}) {
     const group = this.#remuxGroups.get(capability);
-    if (!group || this.#remuxGroup !== group || group.closed || group.failure) return Promise.reject(new ToolError('INVALID_REMUX_RUNTIME_GROUP', 'The genuine Remux runtime group is absent, failed or closed.'));
+    if (!group || this.#remuxGroup !== group || group.closed || group.failure) {
+      const error = new ToolError('INVALID_REMUX_RUNTIME_GROUP', 'The genuine Remux runtime group is absent, failed or closed.');
+      if (group?.failure && this.#remuxGroup === group && !group.closed) group.peerFailures.add(error);
+      return Promise.reject(error);
+    }
     return this.#invoke(group.token, tool, argv, options, group);
   }
   async invoke(token, tool, argv, options = {}) {
@@ -287,7 +299,19 @@ class OperationRuntimeObserver {
     if (group) { group.active.add(active); group.started++; group.peak = Math.max(group.peak, group.active.size); }
     else this.#active = active;
     const work = (async () => {
-      let child, childClose, closePromise, primary, result, postError;
+      let child, childClose, closePromise, primary, result, postError, primaryWasPeer = false;
+      const peerStopped = () => Boolean(group?.failure && !group.closed && group.controller.signal.aborted
+        && signal.reason === group.controller.signal.reason);
+      const cancelledByPeer = error => peerStopped()
+        && (error?.code === 'CANCELLED' || error?.code === 'OPERATION_RUNTIME_STALE' && !error.cause);
+      const childFailure = record => new ToolError('OPERATION_RUNTIME_CHILD_FAILED', 'The observed runtime child did not close successfully.', {
+        ...boundedToolStderr(record), exitCode: childClose.code, exitSignal: childClose.signal,
+        ...(record && own(record, 'stdoutCapture') ? { stdoutCapture: record.stdoutCapture } : {}),
+      });
+      const throwObserved = (error, wasPeer) => {
+        if (wasPeer) group.peerFailures.add(error);
+        throw error;
+      };
       const stop = () => { try { child?.kill(); } catch { /* retain actual ownership until close */ } };
       try {
         await this.requireCurrent(token, { signal });
@@ -296,12 +320,20 @@ class OperationRuntimeObserver {
           if (child || !owned || typeof owned.once !== 'function' || typeof owned.kill !== 'function' || group?.children.has(owned)) fail('OPERATION_RUNTIME_CHILD_INVALID', 'Runner supplied an invalid or duplicate child handle.');
           if (group) { group.children.add(owned); group.childrenStarted++; group.peakChildren = Math.max(group.peakChildren, group.children.size); }
           child = owned; closePromise = new Promise(resolve => { owned.once('close', (code, exitSignal) => {
-            childClose = { code, signal: exitSignal }; if (group) { group.children.delete(owned); group.childrenClosed++; } resolve(); }); });
+            childClose = { code, signal: exitSignal, stoppedByPeer: peerStopped() };
+            if (group) { group.children.delete(owned); group.childrenClosed++; } resolve(); }); });
           signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); options.onChild?.(owned);
         } });
         if (!child) fail('OPERATION_RUNTIME_CHILD_UNOBSERVED', 'A successful runner result without an observed child cannot establish invocation closure.');
-      } catch (error) { primary = error; }
-      finally {
+      } catch (error) {
+        primary = error; primaryWasPeer = cancelledByPeer(error);
+        if (primaryWasPeer && error.code === 'CANCELLED' && childClose && childClose.code !== 0 && !childClose.stoppedByPeer) {
+          // A completed nonzero exit can precede a peer stop while stdout drains.
+          primary = childFailure(error);
+          primary.cause = error;
+          primaryWasPeer = false;
+        }
+      } finally {
         if (child) { if (!childClose) stop(); await closePromise; signal.removeEventListener('abort', stop); }
         // The production runner settles after close AND sink drainage. An
         // injected early runner still cannot bypass a real supplied close event.
@@ -316,18 +348,22 @@ class OperationRuntimeObserver {
       // runtime retry opportunity. Preserve it and its original diagnostics.
       if (primary?.code === 'PUBLICATION_UNCERTAIN' || primary?.code === 'CANCELLED') {
         if (postError) primary.runtimeFreshnessError = { code: postError.code, message: postError.message };
-        throw primary;
+        throwObserved(primary, primaryWasPeer);
       }
       if (postError) {
+        const postWasPeer = cancelledByPeer(postError);
+        if (primary && !primaryWasPeer && postWasPeer) {
+          // A later group stop cannot replace the failure already observed
+          // in this child's own invocation.
+          primary.runtimeFreshnessError = { code: postError.code, message: postError.message };
+          throw primary;
+        }
         if (primary) { postError.cause = primary; Object.assign(postError, boundedToolStderr(primary));
           for (const key of ['stdoutCapture', 'exitCode', 'exitSignal']) if (own(primary, key)) postError[key] = primary[key]; }
-        throw postError;
+        throwObserved(postError, postWasPeer);
       }
-      if (primary) throw primary;
-      if (childClose.code !== 0) fail('OPERATION_RUNTIME_CHILD_FAILED', 'The observed runtime child did not close successfully.', {
-        ...boundedToolStderr(result), exitCode: childClose.code, exitSignal: childClose.signal,
-        ...(result && own(result, 'stdoutCapture') ? { stdoutCapture: result.stdoutCapture } : {}),
-      });
+      if (primary) throwObserved(primary, primaryWasPeer);
+      if (childClose.code !== 0) throw childFailure(result);
       return result;
     })();
     active.done = work;

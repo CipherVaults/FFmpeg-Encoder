@@ -2425,6 +2425,28 @@ function watchJobStatusWrites(h, ids = ['activity-message', 'active-job-summary'
   return writes;
 }
 
+test('Remux speaks updated support and target notices without repeating them on job snapshots', async () => {
+  const h = await remuxHarness();
+  await h.byId('tab-remux').click();
+  const writes = watchJobStatusWrites(h, ['remux-support-notice', 'remux-target-notice']);
+
+  h.update(h.snapshot({ phase: 'preparing' }));
+  h.update(h.snapshot({ phase: 'ready' }));
+  assert.deepEqual(writes, [], 'progress does not speak unchanged notices');
+
+  const support = { notice: 'Current policy supports MP4.', targets: ['mp4'] };
+  h.update(h.snapshot({ remuxSupport: support }));
+  assert.deepEqual(writes.map(({ id, role }) => [id, role]),
+    [['remux-support-notice', 'status'], ['remux-target-notice', 'status']]);
+  assert.match(h.byId('remux-target-notice').textContent, /Choose mp4 explicitly/);
+  assert.equal(h.byId('remux-target-notice').hidden, false);
+
+  writes.length = 0;
+  h.update(h.snapshot({ remuxSupport: { ...support }, phase: 'running', progress: { percent: 37 } }));
+  h.update(h.snapshot({ remuxSupport: { ...support }, phase: 'running', progress: { percent: 61 } }));
+  assert.deepEqual(writes, [], 'an unchanged unavailable target stays visible without re-announcement');
+});
+
 test('R06 Jobs contextual selection and attention status writes only when their text changes', async () => {
   const h = await harness(), writes = watchJobStatusWrites(h, ['selected-count', 'hidden-selected-count', 'attention-warning']);
   const film = { id: 'film', name: 'Film.mp4', status: 'ready', summary: {} };

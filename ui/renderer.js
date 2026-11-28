@@ -1132,7 +1132,7 @@
       option.textContent = option.dataset.availableLabel + (option.disabled ? ' — unavailable here' : '');
     }
     put('remux-target-summary', `Selected: ${byId('remux-target').value} · Saved preference: ${appDefaults?.defaults?.remuxTarget || 'not yet read'} · Full stream copy`);
-    put('remux-support-notice', snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.');
+    putStatusChange('remux-support-notice', snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.');
     const changed = remuxTargetChanged();
     const notices = [];
     if (!remuxTargetAvailable()) notices.push(targets.length
@@ -1140,7 +1140,7 @@
       : 'Remux targets are unavailable in this app session. Your selected target and saved preference have not changed.');
     if (changed) notices.push(`Target changed from prepared ${preparedRemuxTarget()}. Prepare a new Remux batch before Start, or restore the prepared target.`);
     visible('remux-target-notice', notices.length > 0);
-    put('remux-target-notice', notices.join(' '));
+    putStatusChange('remux-target-notice', notices.join(' '));
   }
 
   function hasOperationEdits() {

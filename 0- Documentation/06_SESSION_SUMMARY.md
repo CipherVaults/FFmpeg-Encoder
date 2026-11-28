@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — held Windows AVC digest
+
+The regular Windows service keeps the independently verified held AVC bytes and digest for the canonical row and retains complete NAL validation. All 188 focused checks and all six exact normal-service seeks passed. Both new F: outputs verified. Full service improved to 2.946 and 4.074 s versus the preceding matched pair. The large point and full-service rate remain open. [Held AVC digest evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#reuse-the-independently-verified-held-avc-digest)
+
 # 📘 Session checkpoint — November 29, 2026 — raw Windows TS output headers and native inventory
 
 The current Windows service waits for both independent output reads before packet verification. All 502 focused checks and all six exact normal-service seek targets passed. Both retained timing outputs verified, with full excluding copy at 3.065 and 4.193 s. The high case and the combined rate still miss. A separate read-only inventory experiment retained identical proof and reduced file reads on both saved outputs. [Windows TS output header and inventory evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#overlap-raw-output-headers-with-native-inventory)

@@ -502,3 +502,30 @@ On the two sealed paired-output MP4s, an in-memory reader joined adjacent AVC NA
 The isolated implementation has no product effect and covers valid saved files only. The two files have equal packet counts and equal inventory read savings, so it supports testing fixed overhead. A product change needs exact malformed-length and logical-budget handling for its scoped AVC samples. For the large full-service rate gap, the next focus is the held packet digest and redundant canonical AVCC materialization, followed by independent review of the complete TS integrity walk. Preserve all packet, NAL, clock, and ownership checks.
 
 Receipt `native-prefix-a30628db-e442-4a70-a94a-b1a4895cae1b` SHA-256 is `2fe1cf20e61dfec2ef98e464bf0001b930c0ce2aa6bb3325ab4af9f127ef5904`.
+
+
+## Reuse the independently verified held AVC digest
+
+Windows source `194b2a5f1020b01062d5b1866f4921cc919f344b` verifies the exact held MP4 sample SHA-256 against independent FFprobe metadata before interpreting AVC. The bound four-byte AVC packet is already in canonical framing. The regular held-output lane keeps its owned buffer and locally computed whole-packet digest while checking complete NAL framing, in-band SPS/PPS, first IDR, ordered NAL types and lengths, and each NAL digest. It retains the independent coded-header check and later endpoint verification. Annex B and short-length AVCC continue to materialize canonical packets. The held reader's ownership copy remains.
+
+The current normal service retained two new protected outputs from the same matched Windows TS inputs, on F:. The regular Windows 9.1 binary pair, qualification policy, runtime path and factory inputs match the previous run. Both outputs independently rehashed with their held and named identity. The 13,564,603-byte low output SHA-256 is `49f059b54d79c1b0292bc1fde58e9b51306aadd5e04140fcd6552ed17548de65`. The 107,213,605-byte high output SHA-256 is `d754dea673a508b6da40eb85873aa702bc2d81bf80bd19f6216769d503b6c70d`.
+
+| Exact source | Prepare prior → current | Pre-copy prior → current | Post-copy prior → current | Full excluding copy prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.751 → 0.752 s | 0.401 → 0.404 s | 1.914 → 1.790 s | 3.065 → 2.946 s | 3.086 s |
+| 110,020,420 bytes | 1.320 → 1.303 s | 0.527 → 0.505 s | 2.346 → 2.265 s | 4.193 → 4.074 s | 3.660 s |
+
+The low point was 139.531 ms inside its envelope. The high point missed by 413.675 ms. Full-service times improved by 118.351 and 119.565 ms compared with the previous samples. The raw post-copy points passed and the fit was 1.718833 s fixed and 4.964232 s/GB. The full fit was 2.777585 s fixed and 11.781562 s/GB. The full rate improved by 0.012693 s/GB, equivalent to 1.215 ms at the exact size spread. The remaining full-service spread deficit is 553.206 ms. The packet child ran 280 → 261 ms low and 591 → 529 ms high. These intervals include file reads and backpressure from the consumer. The coded-header and final closure times also moved, so this one matching pair does not isolate the cost of canonical AVC. The timing report retains exit 2 and its measured-target-miss verdict.
+
+The exact normal-service TS seek passed all 240 independent linear frame rows and the first frame hash and exact presentation timestamp at each of six fixed targets. Cut-mid-GOP was refused before additional child admission or Start with `REMUX_TS_HEAD_NOT_KEYFRAME`. Timing and seek closed 22 and 20 children respectively, with all outputs retained, zero live children and both leases released. The 1,340 historical comparisons retain their recorded scope.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched normal timing | f3f70581-4197-4633-aef1-7783a5a7d9b7 | 9ea8e7a060b17a2882be760b34a266f676003c1a3f874c0ec7833f4ba7b5c189 |
+| Exact normal seek | c44297fb-9cad-40bc-9eef-93b7049af343 | 41018b67fce2f18aaabfadb0a606aa5521a79cede32b1cad8294ef519adff6bf |
+| Transport, packet and Remux evidence | 188 passed | 1b6a779cc423e646f37deddf043d30972d3ecd99cf1c85f8fa32c3d7ae744a5e |
+| Linux qualification source-only test | 1 passed | 86f94b6924fd01b7229f9abc8064f89b0dd840e32d1daec904b55963a6a17fa1 |
+| Linux inert proposal checks | 2 passed | 514a21b5df2c8b31c6f717bdab5ea5c5b535924b6e61c3f1fbb675f3f209ec76 |
+| Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
+
+The changed-path tests exercise four-byte AVCC equivalence, short-width conversion, malformed lengths, forbidden and excessive NALs, altered SPS and a non-IDR head, and a deliberately incorrect independent digest for a video packet. No current native Linux evidence follows from the Windows static checks. Native Linux custody and final packages remain open.

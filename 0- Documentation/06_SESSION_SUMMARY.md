@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — complete Windows TS integrity by packet offset
+
+The ordinary TS packet path drops temporary buffer views and keeps every integrity and capture boundary. Generated chunk and seeking fences passed, as did all six fresh exact seek targets. Both retained normal Remux outputs verified. Full service measured 2.982 and 3.956 s. The larger point and the full fitted rate still miss. [TS integrity and timing evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#read-the-ts-integrity-walk-by-packet-offset)
+
 # 📘 Session checkpoint — November 29, 2026 — held Windows AVC digest
 
 The regular Windows service keeps the independently verified held AVC bytes and digest for the canonical row and retains complete NAL validation. All 188 focused checks and all six exact normal-service seeks passed. Both new F: outputs verified. Full service improved to 2.946 and 4.074 s versus the preceding matched pair. The large point and full-service rate remain open. [Held AVC digest evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#reuse-the-independently-verified-held-avc-digest)

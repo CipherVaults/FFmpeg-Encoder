@@ -529,3 +529,32 @@ The exact normal-service TS seek passed all 240 independent linear frame rows an
 | Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
 
 The changed-path tests exercise four-byte AVCC equivalence, short-width conversion, malformed lengths, forbidden and excessive NALs, altered SPS and a non-IDR head, and a deliberately incorrect independent digest for a video packet. No current native Linux evidence follows from the Windows static checks. Native Linux custody and final packages remain open.
+
+
+## Read the TS integrity walk by packet offset
+
+Windows source `3a5433eafbcb232ad4592af03d68ac8aea469cc7` walks every native TS packet and reads its fixed fields directly from the bounded input buffer. PSI, PES starts and active random-access capture still use their exact payload extent. Capture retains owned bytes across reused windows. Adaptation, continuity, program map, full random-access PES, timestamp, transport wrapper and refusal order are unchanged. Prepare finishes the complete integrity walk before the independent packet probe.
+
+The earlier isolated comparison reused the two sealed TS inputs. The ordinary high input walk took 145.587–222.334 ms and the offset variant 111.390–116.582 ms. The low input took 27.361–39.600 ms ordinary and 20.621–21.238 ms by offset. Within each file, all four reads produced the same complete packet count, 600 PCR observations, 591 random-access observations and a 188-byte framing result. There were 572 reads for 585,215 high packets and 75 reads for 76,255 low packets. Held identities and whole SHA-256 matched before and after. This is a small warm alternating comparison of the isolated walk and reads. It supports the allocation change and gives no general service saving. There were zero media children, Starts, or outputs.
+
+| Exact source | Prepare prior → current | Pre-copy prior → current | Post-copy prior → current | Full excluding copy prior → current | Envelope |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 0.752 → 0.684 s | 0.404 → 0.443 s | 1.790 → 1.855 s | 2.946 → 2.982 s | 3.086 s |
+| 110,020,420 bytes | 1.303 → 1.333 s | 0.505 → 0.484 s | 2.265 → 2.139 s | 4.074 → 3.956 s | 3.660 s |
+
+The low full-service point stays 104.162 ms inside its limit. The high point improved by 117.903 ms and remains 295.772 ms over. The full fit is 2.835917 s fixed and 10.179721 s/GB, with a 399.934 ms full-service spread deficit. The raw post-copy points passed, with a fit of 1.812450 s fixed and 2.968088 s/GB. In this normal service sample, high Prepare increased by 29.396 ms and low Prepare decreased by 68.425 ms. Other phases also moved, so the overall high-case gain does not measure the offset change in isolation. The full timing receipt retains exit 2 and its measured-target-miss verdict.
+
+Both new timing outputs used isolated F: scratch and verified with all stream, packet, clock, endpoint and held-sample evidence. The 13,564,603-byte low output SHA-256 is `40ace06ccdff808c318349879119d2abeb92175990b8c0ec11f71cb62695a74a`. The 107,213,605-byte high output SHA-256 is `2c35b715da1ba2a0eec18a065e87bad6e6ec8214ca6345927f27badb680620bb`. Fresh normal seek matched all 240 independent linear rows and all six target first-frame hashes and exact timestamps. The cut refused with `REMUX_TS_HEAD_NOT_KEYFRAME` before an additional child, Start, or output. Across timing and seek, all 22 and 20 children closed respectively, and both leases released. Both Windows 9.1 runs preserve the recorded scope of the 1,340 earlier comparisons.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Isolated native integrity comparison | integrity-offsets-336e1e29-9787-4120-9228-9d24bef62398 | f57441130ee7cf205c641ca229276b4321c6e5edf590edc83bbcd8dd8e5d04e8 |
+| Matched normal timing | 9104c57b-5a5c-4005-8231-5bf85db773f5 | 4ad3f6590ef7d54b1868b4c75c88ec54f829390b552c50f2790b356b279f47a2 |
+| Exact normal seek | 3f2cb68b-f165-4375-b9b4-c2522fc73bf9 | 87b24dbac3fcd401828f56ea9973484799c56db5b71894f5d00876cd13ace71c |
+| Generated and direct transport checks | 87 passed | 7e8f8df7bc022105704a575ef6b942571dc32b490ff6f841ab60e372747f1945 |
+| Complete seek-source fences | 6 passed | 04d2a7fb89efd2d74322a44a410c81baec2f1de164877c26d2510602ad145253 |
+| TS descriptor inventory | 1 passed | 1584141a16441f9d5d567c901d34a235a4e35064888f0a621f480a2a8c2e9a9c |
+| Linux source and inert plan on Windows | 3 passed | 6f3467860acf72bb956e0176b641d0bcc8382475d05e64791882dbc717f48a69 |
+| Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
+
+The additional tests protect reused unaligned chunks, nonzero packet offsets, adaptation bounds, and the declared PES extent. A random-access PES may use neither an IDR past its declared length nor an IDR in the neighboring TS packet. The separate independent PES proof `c4ea530a-0cf9-4ec2-97c3-193264e9265f` (SHA-256 `b18fa7a5c3230a26fe01ffa43e3b7a81e9c41a8bcdc2d740eeec338816e23bc5`) matches 1,800 whole AVC PES payloads to the independently probed packet size and hash on each exact input. The next Prepare check may reuse an await-owned contiguous view inside that native caller, with complete independent packet verification and the existing spill and fallback behavior. Native Linux custody and final packaging remain open.

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — parallel hosted regression checks
+
+Ahmed asked to run Windows and Linux checks on GitHub. The initial Ubuntu job found generic chapter messaging ahead of Linux-specific Remux refusals. The corrected integration commit passed 664 Windows and 941 Ubuntu tests with four Ubuntu skips. Ordinary integration pushes now run the expanded pair. [Hosted CI evidence](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md)
+
 # 📘 Session checkpoint — November 29, 2026 — exact Linux Electron input
 
 The previously pinned upstream Linux Electron archive was retrieved and rehashed with its official checksum. Its 71 planned files, including both notice files and the separate Chromium media library, matched the existing byte pins. Tagged and immutable source references are now held. Linux host, build and package qualification remain open. [Electron source and archive custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-exact-upstream-electron-input)

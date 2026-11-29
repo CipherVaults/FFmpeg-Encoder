@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Parallel hosted regression checks](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md).** Retained Ubuntu chapter diagnostic failures, the exact correction, and the passing push-triggered Windows and Ubuntu jobs.
+
 - **November 29, 2026 — [Electron source and archive custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-exact-upstream-electron-input).** Exact official Linux x64 input and checksum, all 71 planned archive member identities, and the pinned source reference files.
 
 - **November 29, 2026 — [Fresh native observation rehearsal](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#rehearse-fresh-native-observation-before-start) and [late seal comparison](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-the-late-seal-and-native-edit-reads).** A zero-Start native timing result and complete read-only evidence on the two protected timing outputs.

@@ -1,0 +1,22 @@
+# Regular v0.7 GitHub-hosted Windows and Linux checks
+
+November 29, 2026 Cairo. Ahmed asked to run Windows and Linux checks in parallel off his PC. The existing Shared Core Contracts workflow ran on the approved integration branch with pinned Node 24.22.1 and read-only repository access.
+
+## Baseline and correction
+
+The November 29 manual run checked commit `377ee6fb0c1edc08e32f63237488f7b79225ef42` and tree `0919cab4994c9e31a7d1163f12a2930b9f9d5d8c`. Both hosted jobs started at 02:22:20 Cairo. Windows passed 532 tests. Ubuntu passed 777, failed 6 and skipped 4. Two chapter cases showed a generic message ahead of the established Linux-specific explanation. Three malformed chapter-data cases added that generic message after an existing stream refusal, which also failed their parent test. All cases still blocked Remux before copying. [Retained baseline](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46206054142)
+
+The shared workspace now uses the chapter-carrier message as a fallback when there is no more specific assessment or service refusal. The fallback no longer suggests a different container. Chapter-carrier restrictions still prevent Start, and the current Linux source pins were updated for the reviewed bytes. The older qualification evidence remains historical.
+
+## Push-triggered confirmation
+
+The workflow now runs on pushes to `codex/v0.7-windows-integration`. The integration checks cover the IPC and protocol, preferences and diagnostics, exact range and packet boundaries, TS seek evidence, in-memory AVC checks, generic chapter refusal before Start, real Linux shell behavior with a stub, injected Linux runtime, and Windows storage admission. Both runners started at 02:27:24 Cairo on `f104ae96b0f5dd75da8d5c5302fc847a73e631f8` and tree `77137bb3d6da2d67773dba9791b9787938e5f266`. Each checked 247 source files for syntax. [Successful push run](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46206459275)
+
+| Runner | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows Server 2022 | 664 | 0 | 0 |
+| Ubuntu 24.04 | 941 | 0 | 4 |
+
+Ubuntu skipped three Windows-only adapter checks and the opt-in historical FFmpeg 9.0.2 probe. The in-memory AVC, shared chapter-refusal and Linux shell steps use explicit test-name filters. The full media-dependent suites and historical launcher roster assertion were outside this run. The local full synthetic Remux service trial hit the output-volume reserve. Its remaining cases need sufficient scratch or a test-only capacity fixture. The production storage floor still applies.
+
+The hosted test results establish regression coverage for these selected contracts. Exact normal-service media, the 6 s/GB target, visible desktop and accessibility QA, and Windows and Linux package qualification have their own receipts and gates.

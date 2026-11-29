@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from urllib.parse import urlsplit
+from urllib.request import build_opener, HTTPRedirectHandler
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("toolchain", HERE / "stage-noble-toolchain.py")
@@ -21,6 +23,9 @@ FFMPEG = (
     ("ffmpeg-devel.asc", 1709, "397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5"),
 )
 SIGNER = "FCF986EA15E6E293A5644F10B4322F04D67658D8"
+NUMA_RELEASE = ("numactl-2.0.19.tar.gz", 450856,
+                "f2672a0381cb59196e9c246bf8bcc43d5568bc457700a697f1a1df762b9af884")
+NUMA_RELEASE_URL = f"https://github.com/numactl/numactl/releases/download/v2.0.19/{NUMA_RELEASE[0]}"
 DEBIAN = {
     "x/x264": (
         ("x264_0.164.3108+git31e19f9.orig.tar.gz", 954789, "41606cb8e788a7f8c4514290646d4ba5c7bc68d9e1ccd1a73f446a90546913eb"),
@@ -62,6 +67,45 @@ PATCHES = {
     ),
 }
 
+
+
+class ReleaseRedirect(HTTPRedirectHandler):
+    max_redirections = 1
+
+    def redirect_request(self, request, fp, code, message, headers, url):
+        target = urlsplit(url)
+        assert request.full_url == NUMA_RELEASE_URL
+        assert target.scheme == "https" and target.netloc in {
+            "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+        }
+        return super().redirect_request(request, fp, code, message, headers, url)
+
+
+def verify_numa_distribution(stage):
+    name, size, digest = NUMA_RELEASE
+    opener = build_opener(ReleaseRedirect())
+    with opener.open(NUMA_RELEASE_URL, timeout=35) as response:
+        data = response.read(size + 1)
+        assert response.status == 200
+    assert len(data) == size and hashlib.sha256(data).hexdigest() == digest
+    distribution = stage / name
+    with distribution.open("xb") as file:
+        file.write(data)
+    verify_original(distribution)
+
+    def source_hashes(path):
+        with tarfile.open(path, "r:gz") as file:
+            return {member.name.partition("/")[2]: hashlib.sha256(file.extractfile(member).read()).digest()
+                    for member in file if member.isreg()}
+
+    debian = source_hashes(stage / DEBIAN["n/numactl"][0][0])
+    release = source_hashes(distribution)
+    overlap = debian.keys() & release.keys()
+    assert len(overlap) == 74
+    # The generated configure differs between the snapshot and release tar.
+    assert {name for name in overlap if debian[name] != release[name]} == {"configure"}
+    assert {"configure", "Makefile.in", "config.h.in", "build-aux/ltmain.sh"} <= release.keys()
+    print("Verified the upstream NUMA release distribution and 73 common source files", flush=True)
 
 def verify_ffmpeg(stage):
     home = stage.parent / "ffmpeg-gpg"
@@ -172,6 +216,7 @@ def main(stage):
     for _, path, _, _ in sources:
         if path.name == FFMPEG[0][0] or (".orig.tar." in path.name and not path.name.endswith(".asc")):
             verify_original(path)
+    verify_numa_distribution(stage)
     shutil.copyfile(HERE.parent / "noble-x265-archive-version.patch",
                     stage / "x265" / "archive-version.patch")
     manifest = stage / "sources.sha256"
@@ -180,7 +225,7 @@ def main(stage):
             if path.is_file() and path != manifest:
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 file.write(f"{digest}  {path.relative_to(stage).as_posix()}\n")
-    print(f"Verified {len(sources)} pinned upstream inputs and ordered patches", flush=True)
+    print(f"Verified {len(sources) + 1} pinned upstream inputs and ordered patches", flush=True)
 
 
 if __name__ == "__main__":

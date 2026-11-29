@@ -52,7 +52,7 @@ unpack() {
 }
 
 unpack ffmpeg ffmpeg-9.0.2.tar.xz
-unpack numactl numactl_2.0.19.orig.tar.gz
+unpack numactl numactl-2.0.19.tar.gz
 unpack x264 x264_0.164.3108+git31e19f9.orig.tar.gz
 unpack x265 x265_4.1.orig.tar.xz
 unpack dav1d dav1d_1.5.1.orig.tar.xz
@@ -163,7 +163,7 @@ run x265-depths ./build/x265-depths
 
 (
   cd source/ffmpeg
-  if ! run ffmpeg-config ./configure --prefix="$prefix" --cc="$CC" --cxx="$CXX" \
+  if ! run ffmpeg-config ./configure --prefix=/usr --cc="$CC" --cxx="$CXX" \
     --ar="$AR" --nm="$NM" --ranlib="$RANLIB" --pkg-config="$PKG_CONFIG" --pkg-config-flags=--static \
     --disable-network --disable-autodetect --disable-shared --enable-static --disable-ffplay \
     --disable-doc --disable-debug --disable-x86asm --enable-pthreads --enable-gpl \
@@ -212,9 +212,10 @@ run x265-depths ./build/x265-depths
     esac
     run "encode-$codec-$pixel" ./ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=320x180:rate=24' \
       -frames:v 2 -an -c:v "$encoder" -threads 1 -pix_fmt "$pixel" "${extra[@]}" "$output"
-    readarray -t observed < <(./ffprobe -v error -count_frames -select_streams v:0 \
+    observed=$(./ffprobe -v error -count_frames -select_streams v:0 \
       -show_entries stream=codec_name,pix_fmt,nb_read_frames -of default=noprint_wrappers=1 "$output")
-    test "${observed[*]}" = "codec_name=$codec pix_fmt=$pixel nb_read_frames=2"
+    expected=$(printf 'codec_name=%s\npix_fmt=%s\nnb_read_frames=2' "$codec" "$pixel")
+    test "$observed" = "$expected"
     decoder=()
     if [[ "$codec" == av1 ]]; then decoder=(-c:v libdav1d); fi
     run "decode-$codec-$pixel" ./ffmpeg -nostdin -v error -xerror "${decoder[@]}" \

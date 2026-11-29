@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43462,
-      "sha256": "ea91a5148900f2f038a3f2642e62efe4e6fe6d65edd861132db7f9d4893aeb63"
+      "sha256": "06626ee728da32ef8a6035f9544419ac2bcae97afca958f2fc552b86c307197d"
     },
     {
       "root": "source",
@@ -1764,8 +1764,8 @@
       "source": "src/remux-workspace.cjs",
       "target": "electron/resources/app/src/remux-workspace.cjs",
       "group": "application",
-      "bytes": 23183,
-      "sha256": "74965f295c7100564c9873a3cc6d5e45d7a165f24c142fdef32744666b1a3826"
+      "bytes": 23292,
+      "sha256": "11f3a6a0be937b974b122bcbf9ecd5a40bf603f76c903b545ba5f37cc519aa13"
     },
     {
       "root": "source",

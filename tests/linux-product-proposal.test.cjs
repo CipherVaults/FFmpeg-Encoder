@@ -248,7 +248,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-operation.cjs': ['62715bdbb137e3f0938d26d7394172b6818e4f950f0bc5b7331f18769f51dcac',48827,'f98c9c35c119e56fc8b64d65f7364773784fedbbfd9cfbf700e8eb18919749c5'],
    'src/remux-transport-evidence.cjs': ['529e67c24200cc216c7f3578f9984d383714de6990c249bf6f3a8453a724b62a',31157,'8ac91db7dbaebe3a4d63eedfe4ffe51e2d298f76a9e771dc62247d69d7dbc1d3'],
    'src/remux-validation.cjs': ['6166b0e226b5755a0dfa1ca8b9333a1401c3186e21f6f31ad30cdf1266a6f810',43525,'e554ab2e020baff103d726d2591feb1f18bbe72dac13fd17a92b135c0bf6fe47'],
-   'src/remux-workspace.cjs': ['7430f312bfcbabce39ae942ceeac7c0231ebaf7c387d21b7bc8d64d9de7f5260',23183,'74965f295c7100564c9873a3cc6d5e45d7a165f24c142fdef32744666b1a3826'],
+   'src/remux-workspace.cjs': ['7430f312bfcbabce39ae942ceeac7c0231ebaf7c387d21b7bc8d64d9de7f5260',23292,'11f3a6a0be937b974b122bcbf9ecd5a40bf603f76c903b545ba5f37cc519aa13'],
    'src/vendor-encode.cjs': ['4ace2e31776981382f86fa742f5caca2a8874314c61bf9d6ea1cde069980dd74',11018,'71a10e6d08c293ed681bb5e1f7bbc176361204bd8d98cce14ddc18577827f71f'],
  };
  let changed=0, historicalOnly=0;

@@ -143,9 +143,11 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       reasons: blocked.length ? blocked.map(value => value.message) : localBlocker
         ? ['This file is blocked as a whole. No stream will be copied.'] : [], representations: mapped?.metadata?.representations || [] };
   });
-  const chapterCarrierBlocker = assessment.expectedOutput.auxiliaryStreams.chapterCarrierQualificationRequired
-    ? { code: 'REMUX_AUXILIARY_UNQUALIFIED', message: 'This target needs a separately verified chapter carrier. Choose Matroska to retain supported chapters.', streamIndex: null } : null;
-  const blockers = [...assessment.blockers, ...[chapterCarrierBlocker, localBlocker, clockRefusal].filter(Boolean)];
+  // Keep more specific assessment and service refusals ahead of the generic chapter-carrier fallback.
+  const chapterCarrierBlocker = !assessment.blockers.length && !localBlocker
+    && assessment.expectedOutput.auxiliaryStreams.chapterCarrierQualificationRequired
+    ? { code: 'REMUX_AUXILIARY_UNQUALIFIED', message: 'This target needs a separately verified chapter carrier.', streamIndex: null } : null;
+  const blockers = [...assessment.blockers, ...[localBlocker, chapterCarrierBlocker, clockRefusal].filter(Boolean)];
   item.remux = { target: request.target, status: 'assessment', streams, blockers,
     omissionCandidates: candidates.map(({ id, streamIndex, label, reasons, target }) => ({ id, streamIndex, label, reasons, target })),
     omissionDecisionIds: request.omissionRequestIds,

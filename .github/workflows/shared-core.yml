@@ -2,7 +2,7 @@ name: Shared core contracts (Linux and Windows)
 
 on:
   push:
-    branches: [blue/linux-development, codex/v0.7-candidate, blue/v07-source-mirror]
+    branches: [blue/linux-development, codex/v0.7-candidate, blue/v07-source-mirror, codex/v0.7-windows-integration]
   pull_request:
     branches: [blue/linux-development, codex/v0.7-candidate]
   workflow_dispatch:
@@ -35,3 +35,34 @@ jobs:
           package-manager-cache: false
       - name: Check source syntax and selected current contracts
         run: node scripts/ci-source-contracts.cjs
+      - name: Check integration workflow, exact range, and TS seek contracts
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test
+          tests/ipc.test.cjs
+          tests/local-protocol.test.cjs
+          tests/preferences.test.cjs
+          tests/operation-draft.test.cjs
+          tests/operation-contract.test.cjs
+          tests/operation-packet-range.test.cjs
+          tests/diagnostics.test.cjs
+          tests/remux-transport-seeking.test.cjs
+      - name: Check shared chapter refusal before Start
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: node --test --test-name-pattern='^MOV chapter,' tests/remux-service.test.cjs
+      - name: Check in-memory AVC packet proofs
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test
+          --test-name-pattern='^(canonical AVC keeps|native Annex B hashing|held four-byte AVC)'
+          tests/remux-transport.test.cjs
+      - name: Check native Linux shell and injected runtime contracts
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Linux'
+        run: |
+          node --test tests/linux-unified-runtime.test.cjs
+          node --test \
+            --test-name-pattern='^(explicit candidate launch|relative script path|arguments are rejected|script symlink refuses|missing package executable|pre-main runtime|symlink executable|nonordinary directory)' \
+            tests/linux-candidate-launcher.test.cjs
+      - name: Check Windows storage admission
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Windows'
+        run: node --test tests/storage-eligibility.test.cjs

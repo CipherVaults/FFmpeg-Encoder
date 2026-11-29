@@ -469,8 +469,8 @@ const SOURCE_PINS = {
     "sha256": "d30b5379e88b501c87751078054468198dd1f141c9f006c0b8840a8b183fcb76"
   },
   "src/remux-workspace.cjs": {
-    "bytes": 23183,
-    "sha256": "74965f295c7100564c9873a3cc6d5e45d7a165f24c142fdef32744666b1a3826"
+    "bytes": 23292,
+    "sha256": "11f3a6a0be937b974b122bcbf9ecd5a40bf603f76c903b545ba5f37cc519aa13"
   },
   "src/source-catalog-seals.cjs": {
     "bytes": 2619,

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — regular Windows ISO-to-MKV
+
+A broader holdout uncovered a QuickTime source verifier diagnostic. A source-only correction preserved strict stderr checks. Four normal-service saves proved both 30/60 fps source types and matching decoded audio. Three early refusals exercised additional AAC, variable cadence, and unsupported native edits. One successful saved file retained its separate failed harness verdict. [Windows ISO-to-MKV evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-the-regular-windows-one-aac-mp4-and-mov-route)
+
 # 📘 Session checkpoint — November 29, 2026 — input compatibility and the Notion roadmap
 
 Four owner files and six public test clips exposed separate color, timecode and route limits. The aligned direct MP4 control preserved 100 frames and 191 AAC packets. The one-AAC app pilot was withheld and its saved audio readback matched. The Project Hub now opens on current status and links, the dated archive preserves the earlier feed, and the Human Roadmap opens with its full original milestone table and refreshed statuses. The Feature Board records active qualification and the approved later-version direction. [Input compatibility evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)

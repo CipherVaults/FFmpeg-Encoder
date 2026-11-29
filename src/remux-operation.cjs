@@ -9,6 +9,7 @@ const { createRemuxValidator, remuxProbeFingerprint, qualifiedSingletonDefault }
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC, assertTwoAacProbe } = require('./remux-windows-two-aac.cjs');
 const { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe } = require('./remux-windows-chapters.cjs');
+const WINDOWS_ISO_MATROSKA = 'windows-iso-matroska-stereo-aac-v1';
 const { validateMp3SourceProbe, COPY_NOTICE, MAX_SOURCE_BYTES, MAX_OUTPUT_BYTES, MAX_PACKETS } = require('./remux-mp3-copy.cjs');
 const { requireMp3Source } = require('./remux-mp3-source.cjs');
 const { VERIFICATION_METHOD: AAC_CLOCK_METHOD, requireMkvAacClock } = require('./remux-mkv-aac-clock.cjs');
@@ -135,7 +136,10 @@ function policy(value) {
   const windowsTimed = value.sourceEnvelope === WINDOWS_TIMED_MATROSKA && value.inputFamily === 'matroska' && value.target === 'matroska'
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
     && value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
-  if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
+  const windowsIsoMatroska = value.sourceEnvelope === WINDOWS_ISO_MATROSKA && value.inputFamily === 'isobmff' && value.target === 'matroska'
+    && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
+    && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
+  if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
     && value.inputFamily === 'isobmff' && value.target === 'mov' && value.allowRotation90 !== true,
   'The source envelope requires its exact measured container, target, runtime and stream policy.');
   const evidenceIds = list(value.evidenceIds, 32, 'Retained route evidence').map(item => id(item, 'Retained route evidence'));
@@ -273,6 +277,19 @@ function sourcePolicy(assessment, source, identity, route) {
     need(mapped.length === source.streams.length && mapped.every((stream, index) => stream.index === index)
       && assessment.expectedOutput.omittedStreams.length === 0,
     'This Matroska route preserves the complete ordered stream and chapter selection.', 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
+  }
+  if (route.sourceEnvelope === WINDOWS_ISO_MATROSKA) {
+    const [video, audio] = source.streams;
+    need(['isom', 'qt  '].includes(source.format.tags?.major_brand) && source.streams.length === 2 && mapped.length === 2
+      && mapped.every((stream, index) => stream.index === index) && assessment.expectedOutput.omittedStreams.length === 0
+      && source.chapters.length === 0 && video?.codec_type === 'video' && video.codec_name === 'h264' && video.codec_tag_string === 'avc1'
+      && video.profile === 'High' && audio?.codec_type === 'audio' && audio.codec_name === 'aac' && audio.codec_tag_string === 'mp4a'
+      && audio.profile === 'LC' && audio.sample_fmt === 'fltp' && audio.sample_rate === '48000' && audio.channels === 2 && audio.channel_layout === 'stereo',
+    'This MP4/MOV to MKV route needs one H.264 High video and one 48 kHz stereo AAC-LC track, without omissions or chapters.',
+    'REMUX_ISO_MATROSKA_SOURCE_UNQUALIFIED');
+    need(['30/1', '60/1'].includes(video.avg_frame_rate) && video.r_frame_rate === video.avg_frame_rate,
+      'This MP4/MOV to MKV route requires 30 or 60 fps. The complete source cadence is checked before saving.',
+      'REMUX_ISO_MATROSKA_CADENCE_UNQUALIFIED');
   }
   // This measured MOV cell cannot borrow the broader AAC/omission envelopes of
   // other routes. Inspect the whole source, so an omission cannot hide a track
@@ -492,6 +509,16 @@ class RemuxOperations {
       need(evidence?.complete === true && evidence.source[property]?.length > 0 && evidence.output[property]?.length > 0,
         'This Matroska copy requires complete native chapter or timed text evidence on both sides.', 'REMUX_NATIVE_TIMED_MATROSKA');
     }
+    if (state.route.sourceEnvelope === WINDOWS_ISO_MATROSKA) {
+      const sourceVideo = essence.streams.find(stream => stream.codecType === 'video')?.source;
+      const cadence = sourceVideo?.cadence;
+      const rate = getRemuxAssessmentSource(state.assessment).streams[0].avg_frame_rate.split('/')[0];
+      // Matroska's millisecond clock can alternate adjacent frame durations.
+      // The validator still checks every staged interval at the existing bound.
+      need(sourceVideo?.complete === true && cadence?.classification === 'constant'
+        && cadence.firstStep?.numerator === '1' && cadence.firstStep.denominator === rate,
+      'This MP4/MOV to MKV route needs complete constant cadence matching the inspected source rate.', 'REMUX_ISO_MATROSKA_CADENCE_UNQUALIFIED');
+    }
     // The collector's own observation is the MOV representation; a caller may
     // pass only that same receipt, never a different one in its place.
     need(!own(optional, 'movRepresentationReceipt') || collectedMov !== null && optional.movRepresentationReceipt === collectedMov,
@@ -551,4 +578,4 @@ class RemuxOperations {
   invalidate() { this.#epoch++; this.#latest.clear(); }
 }
 
-module.exports = { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxBudget, deriveRemuxAssessmentBudget };
+module.exports = { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxBudget, deriveRemuxAssessmentBudget, WINDOWS_ISO_MATROSKA };

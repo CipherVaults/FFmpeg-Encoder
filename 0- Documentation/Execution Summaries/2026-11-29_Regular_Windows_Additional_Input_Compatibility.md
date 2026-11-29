@@ -60,3 +60,37 @@ Four focused Remux and runtime suites passed 124 checks. Packet, audio-trim, ser
 | Synthetic geometry and range readback | `6aa4cdc8114181be814fe011a251487d945c68e9c3f3ba070fd4b126a891e30d` |
 | Wrap-only prospective service publication | `7c4f0fa5b86880b77ee1aaa4f47badf899ba7f8361fc4cc3e682f5653a103fc2` |
 | Tracked collector prospective service publication | `b3c169cfd20263b34c0e05225e3099e282384e5a8f2646dcbc7beb72f3203b10` |
+
+## Qualify the regular Windows one-AAC MP4 and MOV route
+
+The new regular Windows catalog entry accepts square-pixel, limited BT.709 H.264 High with one 48 kHz stereo AAC-LC track, at 30 or 60 fps. The probed ISO major brand is `isom` or `qt  `. Source admission still requires exact current identity, native playback and track controls, and the complete ordered stream map. The final collector must prove constant cadence at the inspected source rate. Matroska's millisecond clock can round adjacent frame intervals. The existing per-packet and native interval checks retain their original bounds.
+
+The former QuickTime B and E campaigns correctly withheld the stage when FFmpeg warned that the source PCM sink discarded `vendor_id`. Both failures stay recorded. A wrapper-only experiment confirmed the narrow correction. The tracked command retains `vendor_id` only in the QuickTime AAC source PCM verifier, and retains `DURATION` only in the MKV AAC stage verifier. The stream copy command and exact diagnostics and PCM checks keep their existing behavior.
+
+The default Windows 9.1 factory then saved the following owned test cases. Readback rehashed each output, matched the complete native and packet evidence seal, and verified the PCM hash and sample count against its held input.
+
+| Source | Pictures | Exact decoded stereo sample frames | Saved result |
+| --- | --- | ---: | --- |
+| B · QuickTime MOV 720p30 | Reordered | 384,000 | Saved with disclosed descriptive encoder tag difference |
+| C · MP4 720p60 | Reordered | 1,536,000 | Saved with disclosed descriptive encoder tag difference |
+| N · MP4 720p30 | No B-pictures | 230,400 | Clean product save. Harness failed afterward on absent optional warnings array |
+| Q · QuickTime MOV 720p60 | No B-pictures | 230,400 | Clean save |
+
+The N harness verdict remains failed. An independent audit rehashed all four source/output pairs, all 121 frozen modules and the 88 evidence artifacts from the four default jobs and three refusals. For N it joined the full saved file hash `d0be31675bcd93c70caa25d588ba71c124ed721092668244fbace0298bca4d78`, the owned journal and disposition, all 144 video and 226 audio packet records, and both PCM windows. Its shorter predecessor was refused before Start on a native edit. A new 4.8-second common video/AAC endpoint yielded the positive case. The separate E 1080p30 QuickTime prospective run also matched 1,488,000 sample frames on the exact source-rate guard.
+
+The normal factory refused a two-AAC source, a variable-rate source and an incomplete native media edit before Start. Each attempted invalid selection returned `INVALID_SELECTION` without additional tool invocation. The 64 children in the four default jobs and three children in the refusal cases closed, and all leases released. The 196 Remux checks and eight Linux source closure, history and inert package checks passed locally. The regular Windows policy advances to `full-remux-windows-9.1-v6:2026-11-29:iso-matroska`. Current Linux byte pins were reconciled against the shared source. Previously qualified Windows paths, the historical policy and frozen evidence remain recorded.
+
+Variable cadence, video-only or multitrack ISO-to-MKV, unlabelled or non-square sources and timed data are separate open coverage. Single-AAC ISO-to-MP4, ISO-to-MOV and the other remaining Q cells still need their own qualification.
+
+| Held receipt | Run | SHA-256 |
+| --- | --- | --- |
+| B | `405ba794` | `db572cda66525435a1445dd1cbd17fdffc40f97ec82a20f361187cbff58c13c3` |
+| C | `46cfbc05` | `630d18ce4505c54b5fb994ae4c959afad75d2dcd60da2aa94c3126c5c6288272` |
+| N | `0645de39` | `8adae6ff3568acd93a90850c8bedd4e0aec9e1dda4e14ff7781d7d265a2f5dea` |
+| Q | `03819529` | `fadb01be3c2a86a8e22efc8d0d7ac1edab767be973c392c95412125979a85e85` |
+| T | `72302071` | `d03b52b8b0dd4eb3f3479b24998cc80376db3dc7f727dcf3d079592d4b27b06a` |
+| W | `ca1bebd7` | `99dd5cb48e7a320f3efd401af6aad59edaf85c0732841f803541be3d9f0346fd` |
+| G | `480624b1` | `ff814d5aac6c5dfbd2825d8e96b8e8a4cfa8aecb19bdb4f2b87c029c8940aeb8` |
+| Original QuickTime B failure | `6ca0b26a` | `c98a7ecdc205acf9eacd410930f9fc56ba05c79fb63df6366f57b876a9be1890` |
+| Original QuickTime E failure | `9f3cccf3` | `c05750f0ce6aee53b90880c7365e278bb8330f3c2ed8e6b767df69c09cc87021` |
+| Original 5-second native-edit failure | `afc95c4d` | `b8706cdd07d514dc58bf26236d58584a651f5bac1cdd1e1701578b0e9a6c2bf7` |

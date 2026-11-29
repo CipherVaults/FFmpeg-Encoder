@@ -1,3 +1,5 @@
+- **November 29, 2026 — Regular Windows ISO-to-MKV.** Four default-service saves, three refusal cases, and separate saved-output readback with reviewed QuickTime audio validation. [Windows ISO-to-MKV evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-the-regular-windows-one-aac-mp4-and-mov-route)
+
 - **November 29, 2026 — Additional input compatibility.** Four owner sources, six downloaded fixtures, the aligned lossless MP4 control and the withheld one-AAC Remux stage with exact independent audio readback. [Input compatibility evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)
 
 - **November 29, 2026 — Both Windows Full UHD reductions and route reconciliation.** Two regular 9.1 normal-service publications, full PCM and frame proof, independent ownership and argument readback, and a 9.0.2-to-9.1 coverage map. [Resize evidence](Execution%20Summaries/2026-11-21_Regular_Windows_CPU_Resize_Default_Service.md#verify-both-full-uhd-reductions-in-the-regular-service) · [Route reconciliation](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md)

@@ -214,6 +214,16 @@ test('regular Windows ISO-to-Matroska retains DURATION only in the output PCM ve
     .every(call => call.args[call.args.indexOf('-reinit_filter') + 1] === '0'));
 });
 
+test('regular Windows QuickTime vendor_id retention stays in the source AAC verification sink', async t => {
+  const s = await setup(t, { mutateSource: probe => { probe.format.tags.major_brand = 'qt  '; } });
+  const receipt = await s.collect({ runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  assert.equal(receipt.status, 'completed', JSON.stringify(receipt.failure));
+  const tagged = s.calls.filter(call => call.args.includes('-keep_metadata'));
+  assert.deepEqual(tagged.map(call => [call.side, call.args[call.args.indexOf('-keep_metadata') + 1]]).sort(),
+    [['output', 'DURATION'], ['source', 'vendor_id']]);
+  assert.ok(tagged.every(call => call.args.includes('pcm_f32le') && call.args.at(-1) === 'pipe:1'));
+});
+
 test('main-owned paired acquisition overlaps at two children, drains both sides and deduplicates hash-bound initialization', async t => {
   const s = await setup(t, { maxConcurrentChildren: 2 }), receipt = await s.collect();
   assert.equal(receipt.status, 'completed', JSON.stringify(receipt.failure)); assert.equal(s.validate(receipt).valid, true);

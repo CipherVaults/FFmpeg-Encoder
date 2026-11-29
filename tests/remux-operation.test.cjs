@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { RemuxOperations, fingerprintRemuxSourceIdentity } = require('../src/remux-operation.cjs');
-const { REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+const { RemuxOperations, fingerprintRemuxSourceIdentity, WINDOWS_ISO_MATROSKA } = require('../src/remux-operation.cjs');
+const { REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
 const { remuxProbeFingerprint } = require('../src/remux-validation.cjs');
 const { collectRemuxEvidence, getCollectedMovRepresentation } = require('../src/remux-evidence.cjs');
@@ -74,6 +75,42 @@ const PRE_MOV_POLICY_IDS = ['full-remux-isobmff-matroska-v1', 'full-remux-isobmf
 // production ids are intentionally incapable of selecting it.
 const PRE_MOV_POLICIES = REMUX_POLICIES.filter(route => PRE_MOV_POLICY_IDS.includes(route.id)).map(route => ({ ...route,
   id: 'test-complete-' + route.id, verificationMethod: 'complete-native-v1' }));
+test('regular Windows ISO to MKV accepts only the complete measured video and stereo AAC input shape', () => {
+  const policy = REGULAR_WINDOWS_REMUX_POLICIES.find(route => route.sourceEnvelope === WINDOWS_ISO_MATROSKA);
+  assert.ok(policy);
+  const makeOwner = (route = policy) => new RemuxOperations({
+    runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'test-regular-iso-mkv', policies: [route],
+  });
+  const supported = (brand = 'isom', rate = '30/1') => {
+    const probe = source();
+    probe.format.tags.major_brand = brand;
+    Object.assign(probe.streams[0], { codec_tag_string: 'avc1', avg_frame_rate: rate, r_frame_rate: rate });
+    Object.assign(probe.streams[1], { index: 1, codec_tag_string: 'mp4a' });
+    return probe;
+  };
+  for (const brand of ['isom', 'qt  ']) {
+    for (const rate of ['30/1', '60/1']) {
+      const h = fixture({ owner: makeOwner(), probe: supported(brand, rate) });
+      assert.equal(h.plan.verificationMethod, 'packet-identity-v1');
+    }
+  }
+  for (const [change, code] of [
+    [p => { p.format.tags.major_brand = '3gp6'; }, 'REMUX_ISO_MATROSKA_SOURCE_UNQUALIFIED'],
+    [p => { p.streams[1].sample_rate = '44100'; }, 'REMUX_ISO_MATROSKA_SOURCE_UNQUALIFIED'],
+    [p => { p.streams.push({ ...p.streams[1], index: 2 }); p.format.nb_streams = 3; }, 'REMUX_ISO_MATROSKA_SOURCE_UNQUALIFIED'],
+    [p => { p.streams[0].avg_frame_rate = '40/1'; p.streams[0].r_frame_rate = '60/1'; }, 'REMUX_ISO_MATROSKA_CADENCE_UNQUALIFIED'],
+    [p => { delete p.streams[0].color_transfer; }, 'REMUX_QUALIFICATION_REQUIRED'],
+    [p => { p.streams[0].sample_aspect_ratio = '4:3'; }, 'REMUX_QUALIFICATION_REQUIRED'],
+  ]) {
+    const h = fixture({ owner: makeOwner(), probe: supported(), change, noPrepare: true });
+    reject(() => h.owner.prepare(h.prepare), code);
+  }
+  const omitted = fixture({ owner: makeOwner(), probe: supported(), omit: [1], noPrepare: true });
+  reject(() => omitted.owner.prepare(omitted.prepare), 'REMUX_ISO_MATROSKA_SOURCE_UNQUALIFIED');
+  invalid(() => makeOwner({ ...policy, runtimeIdentity: RUNTIME }));
+  invalid(() => makeOwner({ ...policy, target: 'mp4' }));
+  invalid(() => makeOwner({ ...policy, verificationMethod: 'complete-native-v1' }));
+});
 test('root singleton policy admits a non-default sole Matroska video for exact output validation', () => {
   // LONG_MKV b29f31e5: one H264 video, disposition.default=0; pinned FFmpeg
   // writes default=1 in MP4 even with explicit -disposition:0 0. Never waive

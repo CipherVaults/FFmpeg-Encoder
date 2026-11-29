@@ -10,6 +10,7 @@ const { atom } = require('./helpers/native-inventory-collector.cjs');
 const { source } = require('./fixtures/encode-preservation-source.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
 const { observeResolveRemuxSource, requireResolveRemuxSource, verifyResolveRemuxNativeOutput } = require('../src/remux-resolve-timecode.cjs');
+const { observeResolveRemuxSamplePair } = require('../src/remux-resolve-samples.cjs');
 
 const videoConfig = Buffer.from([1, 2, 3]);
 const aacConfig = Buffer.from('1190', 'hex');
@@ -34,15 +35,17 @@ const box = (name, ...parts) => atom(name, Buffer.concat(parts));
 
 function nativeFile({ output = false, target = 3, relationOwner = 1, extraRelation = false, relationExtent = 4,
   timedId = 3, handler = 'tmcd', sampleCount = 1, referenceIndex = 1, config = videoConfig,
-  descriptor = aacDescriptor, matrix = 1 } = {}) {
+  descriptor = aacDescriptor, matrix = 1, movieHeads = [], trackHeads = [[], [], []], sampleTables = [[], [], []],
+  media = Buffer.alloc(4), mediaHeadSuffix = Buffer.alloc(4) } = {}) {
   const relation = box('tref', atom('tmcd', word(target).subarray(0, relationExtent)),
     ...(extraRelation ? [box('tmcd', word(target))] : []));
   const track = (id, kind, entry, ...tables) => box('trak',
     box('tkhd', Buffer.alloc(12), word(id), Buffer.alloc(8)),
-    ...(relationOwner === id ? [relation] : []),
+    ...(relationOwner === id ? [relation] : []), ...trackHeads[id - 1],
     box('mdia', box('hdlr', Buffer.alloc(8), Buffer.from(kind)),
+      ...(trackHeads[id - 1].length ? [box('mdhd', Buffer.alloc(12), word(kind === 'soun' ? 48000 : 15360), word(1024), mediaHeadSuffix)] : []),
       box('minf', box('dinf', box('dref', word(0), word(1), box('url ', word(1)))),
-        box('stbl', box('stsd', word(0), word(1), entry), ...tables))));
+        box('stbl', box('stsd', word(0), word(1), entry), ...tables, ...sampleTables[id - 1]))));
 
   const video = Buffer.alloc(78);
   video.writeUInt16BE(referenceIndex, 6);
@@ -54,8 +57,8 @@ function nativeFile({ output = false, target = 3, relationOwner = 1, extraRelati
   audio.writeUInt16BE(2, 16);
   audio.writeUInt16BE(16, 18);
   audio.writeUInt32BE(48000 * 65536, 24);
-  return Buffer.concat([box('ftyp', Buffer.from('isom'), word(0)), box('mdat', Buffer.alloc(4)),
-    box('moov', track(1, 'vide', box('hvc1', video, atom('hvcC', config),
+  return Buffer.concat([box('ftyp', Buffer.from('isom'), word(0)), box('mdat', media),
+    box('moov', ...movieHeads, track(1, 'vide', box('hvc1', video, atom('hvcC', config),
       atom('colr', Buffer.from([110, 99, 108, 120, 0, 1, 0, 1, 0, matrix, 0])))),
     track(2, 'soun', box('mp4a', audio, atom('esds', descriptor))),
     ...(output ? [] : [track(timedId, handler, box('tmcd', word(0), word(1), timecodeConfig),
@@ -150,4 +153,81 @@ test('output removes timecode and keeps source-bound native color and decoder co
   const configs = getOutputProbe();
   configs.streams[1].extradata_hash = hash(Buffer.from('dead', 'hex'));
   await assert.rejects(verify('wrong-probe-asc.mp4', {}, configs), /original ordered HEVC and AAC configurations/);
+});
+
+function table(name, ...words) {
+  return box(name, ...words.map(word));
+}
+
+function sampleMovie({ output = false, offset = 0, overlap = false, wrongEdit = false, wrongKey = false,
+  shortMovie = false, shortMedia = false, misplacedTable = false, alternateIndex = false, shortSummary = false } = {}) {
+  const config = Buffer.alloc(22);
+  config[21] = 3;
+  const inspected = probe();
+  const [video, audio, timed] = inspected.streams;
+  Object.assign(video, { nb_frames: '2', duration_ts: 1024, extradata_size: config.length, extradata_hash: hash(config) });
+  Object.assign(audio, { nb_frames: '1', duration_ts: 1024 });
+  timed.duration_ts = 1024;
+  if (output) {
+    inspected.streams.pop();
+    delete video.tags.timecode;
+    inspected.stream_groups = [];
+    inspected.format.nb_streams = 2;
+    inspected.format.nb_stream_groups = 0;
+  }
+  const first = Buffer.concat([word(2), Buffer.from([38, 1])]);
+  const second = Buffer.concat([word(2), Buffer.from([2, 1])]);
+  const videoOffset = 24 + offset, audioOffset = videoOffset + first.length + second.length, timedOffset = audioOffset + 4;
+  const edit = (duration, mediaStart) => [box('edts', table('elst', 0, 1, duration, mediaStart, 65536))];
+  const offsets = (start, samples) => [table('stco', 0, 1, start), table('stsc', 0, 1, 1, samples, 1)];
+  const bytes = nativeFile({ output, relationOwner: output ? 0 : 1, config,
+    media: Buffer.concat([Buffer.alloc(offset), first, second, Buffer.alloc(output ? 4 : 8)]),
+    movieHeads: [box('mvhd', ...[0, 0, 0, 15360, shortSummary ? 328 : 1024].map(word), Buffer.alloc(shortMovie ? 0 : 80)),
+      ...(misplacedTable ? [box('udta', table('stco', 0, 0))] : []),
+      ...(alternateIndex ? [table('sidx', 0)] : [])],
+    mediaHeadSuffix: Buffer.alloc(shortMedia ? 0 : 4),
+    trackHeads: [edit(1024, 512), edit(wrongEdit ? 327 : 328, 0), edit(1024, 0)],
+    sampleTables: [
+      [...offsets(videoOffset, 2), table('stsz', 0, 6, 2), table('stts', 0, 1, 2, 512),
+        table('ctts', 0, 1, 2, 512), table('stss', 0, 1, wrongKey ? 2 : 1)],
+      [...offsets(overlap ? videoOffset : audioOffset, 1), table('stsz', 0, 4, 1), table('stts', 0, 1, 1, 1024)],
+      [...offsets(timedOffset, 1), table('stts', 0, 1, 1, 1024)],
+    ],
+  });
+  return { bytes, probe: inspected };
+}
+
+test('native sample joins preserve signed edited clocks and key ordinals across different file offsets', async t => {
+  const create = await fixture(t);
+  async function bind(name, options) {
+    const clip = sampleMovie(options);
+    return { ...await create(name, clip.bytes), probe: clip.probe };
+  }
+  const input = await bind('samples-source.mp4', {});
+  const sourceWitness = await observeResolveRemuxSource(input);
+  const output = await bind('samples-av.mp4', { output: true, offset: 8 });
+  const pair = await observeResolveRemuxSamplePair({ source: input, output, sourceWitness });
+  assert.deepEqual(pair.source.map(track => track.rows.length), [2, 1, 1]);
+  assert.deepEqual(pair.output.map(track => track.rows.length), [2, 1]);
+  assert.deepEqual(pair.output[0].indexRows, [1]);
+  assert.deepEqual(pair.output[0].rows.map(row => [row.pts, row.dts, row.duration, row.key]),
+    [[0n, -512n, 512n, true], [512n, 0n, 512n, false]]);
+  assert.equal(pair.output[1].interval.editDuration, 328n);
+  assert.deepEqual(pair.durationSummary, { source: 1024n, output: 1024n, scale: 15360n });
+  assert.equal(pair.output[0].rows[0].offset, pair.source[0].rows[0].offset + 8);
+  assert.ok(Object.isFrozen(pair.output[0].rows[0]));
+
+  for (const [name, changes, pattern] of [
+    ['overlap', { overlap: true }, /native samples overlap/],
+    ['bad-edit', { wrongEdit: true }, /original Resolve edit/],
+    ['bad-key', { wrongKey: true }, /sync sample declaration/],
+    ['short-movie', { shortMovie: true }, /noncanonical extent/],
+    ['short-media', { shortMedia: true }, /noncanonical extent/],
+    ['misplaced-table', { misplacedTable: true }, /outside its own native stbl/],
+    ['alternate-index', { alternateIndex: true }, /separate native seek index/],
+    ['short-summary', { shortSummary: true }, /movie duration disagrees/],
+  ]) {
+    const output = await bind(name + '.mp4', { output: true, ...changes });
+    await assert.rejects(observeResolveRemuxSamplePair({ source: input, output, sourceWitness }), pattern);
+  }
 });

@@ -660,6 +660,31 @@ test('unsafe-object guard mutant is rejected by its own negative', async () => {
   const mutant = await mutatedFixtures('!s.isSymbolicLink() && (s.isFile() || s.isDirectory())', '(s.isFile() || s.isDirectory())');
   await assert.rejects(negative(mutant), { code: 'ERR_ASSERTION' });
 });
+test('owned state ledger replacement requires a stable whole-tree rescan', async () => {
+  for (const mode of ['tracked-ledger', 'foreign-path', 'multiple-links', 'continuous-replacement']) {
+    const h = scanTree();
+    const state = h.child('state'), evidence = path.join(state, 'operation-evidence');
+    h.add(state, 'directory'); h.add(evidence, 'directory');
+    const file = path.join(evidence, mode === 'foreign-path' ? 'unrelated.json' : '.storage-ledger.json');
+    h.add(file, 'file', 3n).nlink = 1n;
+    h.control.onStat = (actual, stat, count) => {
+      if (actual !== file || (mode === 'continuous-replacement' ? count % 2 !== 0 : count !== 2)) return stat;
+      const replacement = h.add(file, 'file', 7n);
+      replacement.nlink = mode === 'multiple-links' ? 2n : 1n;
+      return { ...stat, ino: replacement.ino, size: replacement.size, nlink: replacement.nlink };
+    };
+    if (mode === 'tracked-ledger') {
+      assert.equal(await fixtures.ownedBytes(h.root, h.io), 7);
+      assert.equal(h.calls.read.get(h.root), 4);
+    } else if (mode === 'continuous-replacement') {
+      await assert.rejects(fixtures.ownedBytes(h.root, h.io), { code: 'REMUX_OWNED_SCAN_UNSTABLE' });
+      assert.equal(h.calls.read.get(h.root), 6);
+    } else {
+      await assert.rejects(fixtures.ownedBytes(h.root, h.io), /file changed identity/);
+      assert.equal(h.calls.read.get(h.root), 1);
+    }
+  }
+});
 test('file and directory identity changes are fatal within a pass and across retries', async () => {
   async function negativeFile(api) {
     const h = scanTree(); h.add(h.child('file'));

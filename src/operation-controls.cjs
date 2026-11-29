@@ -7,7 +7,7 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createHash } = require('node:crypto');
 const { OperationRuntimeObserver, parseNvidiaObservation } = require('./operation-runtime.cjs');
-const { OperationFamilySelector } = require('./operation-family.cjs');
+const { OperationFamilySelector, WINDOWS_FLAC_RANGE } = require('./operation-family.cjs');
 const { openEvidenceStorage } = require('./operation-storage.cjs');
 const { RemuxOperations } = require('./remux-operation.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID } = require('./remux-catalog.cjs');
@@ -114,8 +114,21 @@ function windowsFullCopy(settings, environment, evidence, corroboratingEvidence)
   });
 }
 
+function windowsFlacRange(settings, environment, primary, companion) {
+  const endpoint = primary + ':exact-endpoints', interior = primary + ':exact-interior';
+  return Object.freeze({
+    id: WINDOWS_FLAC_RANGE, runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment,
+    budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+    qualification: Object.freeze({ evidenceId: endpoint, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+      containerDuration: 'end-timestamp', tolerances: RESIZE_TOLERANCES }),
+    timingQualification: Object.freeze({ evidenceId: interior, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+      videoDurationUs: 1067, audioTimelineUs: 1042, aac: null }),
+    evidenceIds: Object.freeze([endpoint, interior, companion]),
+  });
+}
+
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v7:2026-11-29:full-copy',
+  policyIdentity: 'encode-windows-9.1-v8:2026-11-29:precision-flac',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
@@ -127,6 +140,10 @@ const REGULAR_WINDOWS_ENCODE = Object.freeze({
       '95dbab19-02d0-4c75-9eb9-6b67b7a16c74', '1e91ae76-84fc-4243-bd82-087d7760f307:verified-a-output'),
     windowsFullCopy(RESIZE_SETTINGS, null,
       'b3952a4c-068f-41d0-a826-f6d9201877fc', 'b3952a4c-068f-41d0-a826-f6d9201877fc:two-native-outputs'),
+    windowsFlacRange(RESIZE_SETTINGS, null,
+      'a3fcc152-0107-4e61-8c00-18014aafedff', 'abdcd9b0-1e47-4521-8c22-ce35cf0458cc:verified-a-b-c-d'),
+    windowsFlacRange(WINDOWS_NVENC_AAC_SETTINGS, WINDOWS_NVIDIA_AAC_RANGE.environment,
+      '8ade06b5-8f0d-437a-ae64-3b52e661c05f', 'aa90c87a-e6b4-461a-a69f-e3823d3a077f:verified-a-b-c'),
   ]),
 });
 

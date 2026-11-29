@@ -530,6 +530,58 @@ function flac(options = {}) {
   h.policy = FLAC_ID; return h;
 }
 
+test('Windows Precision FLAC uses its measured clocks, fixed budget, and exact selected audio mode', () => {
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const { WINDOWS_FLAC_RANGE } = require('../src/operation-family.cjs');
+  const { REGULAR_WINDOWS_PAIR: runtimeIdentity } = require('../src/regular-windows-runtime.cjs');
+  const live = { ...DEVICE, driverVersion: '621.40', runtimeVersion: `FFmpeg9.1:${runtimeIdentity}` };
+  const commitment = 'sha256:' + createHash('sha256').update('ffmpeg-encoder-nvenc-adapter-v1:' + live.adapterIdentity.toLowerCase()).digest('hex');
+  for (const config of [CPU, NVIDIA]) {
+    const retained = flacFamily(config);
+    Object.assign(retained, { id: WINDOWS_FLAC_RANGE, runtimeIdentity,
+      environment: config === CPU ? null : { ...live, adapterIdentity: commitment } });
+    Object.assign(retained.qualification, { runtimeIdentity, tolerances: {
+      videoTimestampUs: 1067, audioTimestampUs: 1042, avSyncUs: 2109, durationUs: 1088, sampleCount: 0,
+    } });
+    Object.assign(retained.timingQualification, { runtimeIdentity, videoDurationUs: 1067, audioTimelineUs: 1042 });
+    const input = ({ width = 1920, rate = 30, duration = 10, resolution = '720', range = { endUs: 500000 }, mutate } = {}) => {
+      const actual = flac({ width, rate, duration, config, runtimeIdentity, environment: config === CPU ? null : live,
+        families: [retained], overrides: { resolution, range },
+        identity: { canonicalPath: path.resolve('synthetic-flac', 'source.mov') },
+        output: path.resolve('synthetic-flac', 'output.mkv'),
+        mutate(source) {
+          Object.assign(source.streams[0], { time_base: '1/15360', duration_ts: duration * 15360 });
+          mutate?.(source);
+        },
+      });
+      return { ...actual, policy: WINDOWS_FLAC_RANGE };
+    };
+    for (const h of [input(), input({ width: 1280, rate: 60, duration: 32, resolution: 'source', range: { startUs: 2000000 } })]) {
+      const token = h.selector.select(h.bindings), current = h.selector.requireCurrent(token, h.bindings);
+      assert.equal(current.sourcePolicy.id, WINDOWS_FLAC_RANGE);
+      assert.deepEqual(current.budget, BUDGET);
+      assert.equal(current.proportional, undefined);
+      assert(h.selector.verifyCollectedSource(token, receipt(h)));
+      const incomplete = receipt(h);
+      incomplete.completeSource.audio[0].sampleCount = String(Number(incomplete.completeSource.audio[0].sampleCount) - 1);
+      incomplete.completeSource.audio[0].endTime = { n: incomplete.completeSource.audio[0].sampleCount, d: '48000' };
+      badSource(() => h.selector.verifyCollectedSource(token, incomplete));
+      if (config === NVIDIA) required(() => h.selector.select({ ...h.bindings, environment: { ...live, driverVersion: '621.41' } }));
+    }
+    for (const h of [
+      input({ range: { endUs: 499999 } }),
+      input({ duration: 32, range: { startUs: 1999999 } }),
+      input({ mutate: p => { p.format.tags.major_brand = 'isom'; } }),
+      input({ mutate: p => { p.streams[0].time_base = '1/90000'; p.streams[0].duration_ts = 900000; } }),
+      input({ mutate: p => { p.streams[1].duration_ts--; p.streams[1].duration = '9.999979'; } }),
+    ]) required(() => h.selector.select(h.bindings));
+    const widened = structuredClone(retained);
+    widened.qualification.tolerances.audioTimestampUs++;
+    invalid(() => new OperationFamilySelector({ families: [widened], policyIdentity: POLICY }));
+  }
+});
+
 test('FLAC ranges select their own family across both rates, geometries and backends with exact source coverage', () => {
   for (const config of [CPU, NVIDIA]) for (const rate of [30, 60]) for (const width of [1280, 1920]) {
     for (const resolution of width === 1920 ? ['source', '720'] : ['source']) {

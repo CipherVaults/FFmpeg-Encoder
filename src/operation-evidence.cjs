@@ -11,7 +11,7 @@ const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeS
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
-const { assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
+const { WINDOWS_FLAC_RANGE, assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
 const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL } = require('./operation-resource-budget.cjs');
 
 // Main-only evidence acquisition, not a capability cell or publication grant.
@@ -248,6 +248,7 @@ async function collectOperationEvidence(options) {
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
     need(measuredNvenc
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
+      || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
       || sourcePolicy.id === WINDOWS_SUBRIP_FAMILY && sourcePolicy.rate===25 && plan.runtimeIdentity===REGULAR_WINDOWS_PAIR && describeEncodeSubRipRange(plan))
       && sourcePolicy.maximumExtentUs === 120000000), 'Only bounded legacy policies or a privately bound proportional FLAC policy or Full-copy policy are implemented.');
@@ -279,7 +280,7 @@ async function collectOperationEvidence(options) {
     }
   }
   const source = normalizeProbe(sourceProbe), output = normalizeProbe(options.outputProbe);
-  if (sourceProperties && ['short-sdr-range-flac-v1', UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL].includes(sourcePolicy.id)) {
+  if (sourceProperties && ['short-sdr-range-flac-v1', WINDOWS_FLAC_RANGE, UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL].includes(sourcePolicy.id)) {
     // The new source policy is specific to one integer-PCM range route. It
     // cannot be attached to an AAC or copied-audio plan to borrow its checks.
     const audio = plan.contract.audio.streams, stream = source.streams.find(item => item.index === audio[0]?.index);

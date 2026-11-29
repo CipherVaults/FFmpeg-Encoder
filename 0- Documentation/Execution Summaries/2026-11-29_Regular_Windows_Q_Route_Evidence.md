@@ -65,6 +65,39 @@ After repair, all 254 affected local checks passed at SHA-256 `394949d246d8d096e
 
 Other full and range shapes, Precision FLAC, Windows TS throughput, controlled native Cancel and Linux qualification stay in their separate work.
 
+## Qualify Windows Precision FLAC in the standard factory
+
+Q2c now has regular Windows 9.1 proof on CPU and the measured RTX 5060 with driver 621.40. Both produce HEVC and FLAC in Matroska. The measured source is a zero-origin QuickTime file with progressive H.264 High, BT.709, stereo 48 kHz signed 16-bit PCM, and aligned reported and decoded extents. This family covers 720p and 1080p at 30 or 60 fps. It admits selections from 0.5 through 30 seconds, within the source, at Keep Source resolution or with 1080p reduced to 720p. CPU uses slow/CRF 25. NVIDIA uses p5/CQ 25. The active catalog is `encode-windows-9.1-v8:2026-11-29:precision-flac`.
+
+The independent comparison read the exact source PCM ranges directly from the QuickTime sample tables. It then matched all selected bytes against the decoded outputs and checked the native FLAC block sizes, native presentation timestamps and Segment Duration. The existing thresholds remain 1,067 µs video timestamp, 1,042 µs audio timestamp, 2,109 µs A/V sync, 1,088 µs duration, and zero sample-count difference. The original six cases on each backend and the six fresh standard-factory outputs had zero sample differences. Native PTS error was at most 333⅓ µs across both groups. All six fresh native Segment Durations matched the latest decoded endpoint exactly.
+
+| Fresh factory case | Selected interval | Output | Video frames | Exact PCM samples per channel |
+| --- | --- | --- | ---: | ---: |
+| CPU A | 2.013–2.590 s | 720p | 17 | 27,696 |
+| CPU B | 3.001–3.501 s | Keep Source | 15 | 24,000 |
+| CPU D | 90.213–120.000 s | Keep Source | 1,787 | 1,429,776 |
+| NVIDIA A | 3.643–4.211 s | Keep Source | 17 | 27,264 |
+| NVIDIA C | 1.421–31.421 s | Keep Source | 1,800 | 1,440,000 |
+| NVIDIA D | 91.017–119.975 s | 720p | 1,737 | 1,389,984 |
+
+The standard factory received only its runtime and state directory. The 499,999 µs CPU selection and the 30,000,001 µs NVIDIA selection refused before Start and left their destinations empty. Both runs matched the same 122 producer and 26 engine pins. All Starts, owned children and separate reads closed. The independent review verified all saved outputs, receipts and diagnostic closures. The native readback found neither FLAC CodecDelay nor DiscardPadding.
+
+| Receipt | Scope | Starts / saves | Tracked children / separate reads | SHA-256 |
+| --- | --- | ---: | ---: | --- |
+| `abdcd9b0-1e47-4521-8c22-ce35cf0458cc` | CPU A/B/C/D passed. E failed before evidence-child admission. | 5 / 4 | 123 / 1 | `304f701d2d38d050c773fd85cafbea05e24dc8c7439cf1f4ca5dcdaee5037165` |
+| `a3fcc152-0107-4e61-8c00-18014aafedff` | CPU E and D-keep recovery | 2 / 2 | 82 / 1 | `2a8dec294ef66e680ed0bd95dfa6cd286fda5edbf7566276e8518a16846d2866` |
+| `aa90c87a-e6b4-461a-a69f-e3823d3a077f` | NVIDIA A/B/C | 3 / 3 | 96 / 8 | `db05dcbef75f483b16f41b658313b9936bbfc575544f0fb35059413064669cb1` |
+| `28406906-2956-4d9a-9c69-b0299c51865b` | NVIDIA D cancelled after the observer flagged the ledger replacement. | 1 / 0 | 60 / 3 | `ff207b0407d854d0baaa954ea9eb7814c3c04cd44547c227d7d5ac06c90b933d` |
+| `8ade06b5-8f0d-437a-ae64-3b52e661c05f` | NVIDIA D, E and D-keep recovery | 3 / 3 | 98 / 8 | `ea235fb09d76b1d99469dee24639841bbe66c922dd193d6953c715c428769c6d` |
+| `9ff11d69-5384-4c7e-990b-7087bae69ab6` | Standard CPU default | 3 / 3 | 96 / 1 | `f18b77d5a37d02bea9c5e05fc42beebaab5511bfaabd2fc78c2529952fe394b4` |
+| `903e8de0-ceb1-40b2-85d0-699a09c06735` | Standard NVIDIA default | 3 / 3 | 98 / 8 | `bc6189445e464cfc821019eb49ca85dbaece883ac95dca4a94d7b75095b7b892` |
+
+Both original failures and their unpublished stages are retained. CPU E reached the bounded growth-scan refusal before its evidence child. The NVIDIA failure caught a legitimate atomic storage-ledger replacement. The test scanner now retries the complete scan for that exact owned ledger entry and retains stable-scan, file-type and link checks. Recovery reran only unfinished cases. The prospective evidence and fresh default evidence retain separate identities. The independent holdout source-reference manifest SHA-256 is `24812cb4a8129bb450d2091f083d1ea9da0663c66519a34b86fe29be2d411100`. All fresh work used the [approved project-owned F: scratch](../47_Milestone_Q_Plan_2026-11-12.md#18-owner-decision-on-f-drive-test-storage).
+
+The first expanded Windows source run attempted Linux-only injected tests and exposed an older ctime fixture that toggled execute permission. The same seven failures recurred on the untouched `1694c5a` export. On Windows the ctime fixture now toggles the read-only attribute and asserts the metadata-only change. The Linux-only positive tests run in the hosted Ubuntu leg. Their Windows paths still refuse as expected. Original mixed run SHA-256 `359e42d5731ba0c77c491521f240bb731e06467a51574c573cd0309427ae6450`. Parent reproduction SHA-256 `51f43eb11f08115a8930fac9ab10cfc2bd86add058b4f6febdd4d10f7bad200c`.
+
+The final affected Windows suite passed all 296 checks, SHA-256 `48b18e4081c869768a7c20bffa0c0782131cb7b10c8528662cbff6cc62567f4c`. Seven separate source, package and diagnostic checks passed, SHA-256 `a9af7751cc5d4461d3125998bd34abda4340d22da3bac49d5047d5e300f5da30`. Linux native qualification remains open.
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

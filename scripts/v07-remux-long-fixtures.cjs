@@ -140,6 +140,7 @@ async function copyPinnedFile(source, target, expected, { io = fs, signal } = {}
 const MAX_OWNED_SCAN_ATTEMPTS = 3;
 async function ownedBytes(directory, io = fs) {
   const directories = new Map();
+  const storageLedger = path.join(directory, 'state', 'operation-evidence', '.storage-ledger.json');
   const sameObject = (a, b) => a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;
   const safeObject = s => assert.ok(!s.isSymbolicLink() && (s.isFile() || s.isDirectory())
     && typeof s.dev === 'bigint' && s.dev !== 0n && typeof s.ino === 'bigint' && s.ino !== 0n
@@ -176,6 +177,11 @@ async function ownedBytes(directory, io = fs) {
       const before = await stat(file, listed); if (!before) return;
       if (before.isFile()) {
         const after = await stat(file, listed); if (!after) return;
+        // The private service state ledger is atomically replaced after each durable account update.
+        if (file === storageLedger && after.isFile() && before.nlink === 1n && after.nlink === 1n && !sameObject(before, after)) {
+          changed = true;
+          return;
+        }
         assert.ok(after.isFile() && sameObject(before, after), 'Owned growth file changed identity: ' + path.relative(directory, file));
         assert.ok(typeof before.size === 'bigint' && before.size >= 0n && typeof after.size === 'bigint' && after.size >= before.size, 'Owned growth file shrank or has unknown size.');
         total += after.size; assert.ok(total <= BigInt(Number.MAX_SAFE_INTEGER), 'Owned growth byte total exceeds exact representation.');

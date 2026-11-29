@@ -64,7 +64,8 @@ const FAMILY = 'short-sdr-range-v1', MAX_EXTENT_US = 120000000, MAX_BYTES = 512 
 // were measured on a 10 s and a 31 s file, so video, audio, container and the
 // decoded source must all last 10 to 31 s, and audio must end within one AAC
 // frame of the video (as measured). No budget raised.
-const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
+const WINDOWS_FLAC_RANGE = 'windows-pcm-flac-range-v1';
+const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_FLAC_RANGE, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
 const AAC_FRAME = Object.freeze({ n: 1024n, d: 48000n });
 const AMBIGUOUS = 'OPERATION_FAMILY_AMBIGUOUS';
 const INVALID = 'INVALID_OPERATION_QUALIFICATION', REQUIRED = 'OPERATION_QUALIFICATION_REQUIRED', STALE = 'OPERATION_QUALIFICATION_STALE';
@@ -172,7 +173,7 @@ function family(value) {
   const proportional = id && own(id, 'value') && proportionalId(id.value);
   const keys = ['id', 'evidenceIds', 'runtimeIdentity', 'environment', 'settings', 'qualification', 'timingQualification', ...(proportional ? ['resourcePolicy'] : ['budget', 'executionBudgetMs'])]; record(value, keys);
   need(proportional || FAMILY_IDS.includes(value.id), 'Only the fixed SDR AAC-range, FLAC-range and whole-file copied-audio family schemas are implemented.');
-  const full = value.id === FULL || value.id === FULL_COPY_PROPORTIONAL, flac = value.id === FLAC || proportionalFlacId(value.id);
+  const full = value.id === FULL || value.id === FULL_COPY_PROPORTIONAL, flac = value.id === FLAC || value.id === WINDOWS_FLAC_RANGE || proportionalFlacId(value.id);
   if (proportional) need(value.resourcePolicy === resourcePolicy(value.id), 'Only the exact family-specific proportional resource policy is supported.');
   const evidenceIds = list(value.evidenceIds, 32, 'Family provenance').map(item => identity(item, 'Retained family evidence'));
   need(evidenceIds.length > 0 && new Set(evidenceIds).size === evidenceIds.length, 'Family provenance needs unique retained evidence identities.');
@@ -217,9 +218,12 @@ function family(value) {
   need(!flac || endpoint.containerDuration === 'end-timestamp' && endpoint.tolerances.sampleCount === 0,
     'The precision-FLAC range family uses end-timestamp and an exact sample count, with no packet or copy clock.');
   if (flac) {
+    const windowsFlac = value.id === WINDOWS_FLAC_RANGE;
+    need(!windowsFlac || runtimeIdentity === REGULAR_WINDOWS_PAIR, 'Regular Windows Precision FLAC requires its exact paired runtime.');
+    const audioTimestampUs = windowsFlac ? 1042 : 22355;
     // Match the calibration's frozen ceilings at catalog admission too. This
     // cannot widen a retained FLAC bound or change either older family's schema.
-    for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs: 22355, avSyncUs: 23422, durationUs: 1088 })) {
+    for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs, avSyncUs: 1067 + audioTimestampUs, durationUs: 1088 })) {
       need(endpoint.tolerances[key] <= maximum, `The precision-FLAC ${key} tolerance exceeds the frozen AAC range ceiling.`);
     }
     need(timing.videoDurationUs <= 1067 && timing.audioTimelineUs <= 1042,
@@ -379,18 +383,24 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null, 
     }
   }
   const windowsFullCopy = familyId === FULL && runtimeIdentity === REGULAR_WINDOWS_PAIR;
-  if (windowsFullCopy) {
-    need(['isom', 'qt  '].includes(probe.format.tags?.major_brand) && audio.codec_name === 'aac'
-      && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n && compare(audioTimeline.timeBase, rat(1n, 48000n)) === 0n
+  const windowsFlac = familyId === WINDOWS_FLAC_RANGE;
+  const exactExtents = windowsFullCopy || windowsFlac;
+  if (exactExtents) {
+    const brand = probe.format.tags?.major_brand;
+    const measuredLayout = windowsFlac ? brand === 'qt  ' && audio.codec_name === 'pcm_s16le' && audio.sample_fmt === 's16'
+      : ['isom', 'qt  '].includes(brand) && audio.codec_name === 'aac';
+    need(measuredLayout && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n
+      && compare(audioTimeline.timeBase, rat(1n, 48000n)) === 0n
       && compare(videoTimeline.exactDuration, audioTimeline.exactDuration) === 0n
       && compare(absolute(minus(containerExtent, videoTimeline.exactDuration)), rat(1n, 1000000n)) <= 0n,
-    'Windows Full copy requires measured MP4 or MOV clocks with matching video and stereo AAC extents.');
+    windowsFlac ? 'Windows Precision FLAC requires measured QuickTime clocks with matching video and 48 kHz stereo s16 PCM extents.'
+      : 'Windows Full copy requires measured MP4 or MOV clocks with matching video and stereo AAC extents.');
   }
   return { rate, width: video.width, videoIndex: video.index, audioIndex: audio.index, sourceAudio: audio,
     majorBrand: probe.format.tags?.major_brand, videoTick: videoTimeline.timeBase,
     audioTick: audioTimeline.timeBase, orientation: orientation(ve.geometry), videoEvidence: ve, audioEvidence: ae,
-    extents: { video: windowsFullCopy ? videoTimeline.exactDuration : videoTimeline.duration,
-      audio: windowsFullCopy ? audioTimeline.exactDuration : audioTimeline.duration, container: containerExtent } };
+    extents: { video: exactExtents ? videoTimeline.exactDuration : videoTimeline.duration,
+      audio: exactExtents ? audioTimeline.exactDuration : audioTimeline.duration, container: containerExtent } };
 }
 function rangeScope(request, facts, contract, flac = false, proportional = false, familyId = null) {
   const policy = flac ? 'precision-flac' : 'precision-aac';
@@ -490,7 +500,7 @@ function requestScope(request, facts, contract, id = FAMILY) {
     requirePositiveAacTail(range, 48000);
     return scoped;
   }
-  const audio = facts.sourceAudio, proportional = proportionalId(id), fullCopy = id === FULL_COPY_PROPORTIONAL, flac = id === FLAC || proportionalFlacId(id);
+  const audio = facts.sourceAudio, proportional = proportionalId(id), fullCopy = id === FULL_COPY_PROPORTIONAL, flac = id === FLAC || id === WINDOWS_FLAC_RANGE || proportionalFlacId(id);
   if (proportional) {
     need(facts.rate === 30 && (id === UHD_FULL ? facts.width === 3840 && ['1440','1080','720'].includes(request.resolution) : id === RESIZE_1440_PROPORTIONAL ? facts.width === 2560 && request.resolution === '720' : id === RESIZE_PROPORTIONAL || fullCopy
       ? facts.width === 1920 && request.resolution === '720'
@@ -546,12 +556,15 @@ function forFamily(base, familyId) {
   return { plan: base.plan, facts: base.facts, sourcePolicy: { ...base.sourcePolicy, id: familyId, maximumExtentUs },
     state: { ...base.state, familyId, request } };
 }
-// The measured NVIDIA source shape identifies which range limit applies. Other families retain their existing refusal order.
+// For measured Windows range sources, prefer the refusal for their requested audio mode.
 // The refusal that names the family the request was aimed at (whole file or range).
-function preferredReason(reasons, request) {
+function preferredReason(reasons, request, matchedScopes) {
   if (request?.audioPolicy === 'precision-aac') {
-    for (const id of [WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY]) if (reasons.has(id)) return reasons.get(id);
+    const cells = [WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY];
+    for (const id of cells) if (matchedScopes.has(id)) return matchedScopes.get(id);
+    for (const id of cells) if (reasons.has(id)) return reasons.get(id);
   }
+  if (request?.audioPolicy === 'precision-flac' && matchedScopes.has(WINDOWS_FLAC_RANGE)) return matchedScopes.get(WINDOWS_FLAC_RANGE);
   return reasons.get(request?.audioPolicy === 'precision-flac' ? FLAC : request?.range === null ? FULL : FAMILY) || reasons.values().next().value || null;
 }
 function checked(code, action) {
@@ -602,12 +615,11 @@ class OperationFamilySelector {
           admitted.push(item);
         } catch (error) {
           if (error.code === 'INVALID_ENCODE_OPERATION') throw error;
-          (source && nvencAacClockForFamily(item.id) ? scopeReasons : reasons).set(item.id, error.message);
+          (source && (nvencAacClockForFamily(item.id) || item.id === WINDOWS_FLAC_RANGE) ? scopeReasons : reasons).set(item.id, error.message);
         }
       }
       if (admitted.length > 1) throw new ToolError(AMBIGUOUS, 'More than one measured family admits this exact job; nothing was selected.');
-      need(admitted.length === 1, preferredReason(scopeReasons, plan.contract.request)
-        || preferredReason(reasons, plan.contract.request) || 'No trusted measured family and exact complete execution budget apply to this current job.');
+      need(admitted.length === 1, preferredReason(reasons, plan.contract.request, scopeReasons) || 'No trusted measured family and exact complete execution budget apply to this current job.');
       const selected = admitted[0], current = forFamily(boundSource(options, selected.id), selected.id), proportional = proportionalId(selected.id);
       need(proportional || same(selected.budget, current.state.budget) && selected.executionBudgetMs === current.state.executionBudgetMs, 'No trusted measured family and exact complete execution budget apply to this current job.');
       const token = Object.freeze({}), result = freeze({ qualification: selected.qualification, timingQualification: selected.timingQualification,
@@ -694,11 +706,11 @@ class OperationFamilySelector {
           return null;
         } catch (error) {
           if (typeof error?.message === 'string' && error.message) {
-            (facts && nvencAacClockForFamily(item.id) ? scopeReasons : reasons).set(item.id, error.message);
+            (facts && (nvencAacClockForFamily(item.id) || item.id === WINDOWS_FLAC_RANGE) ? scopeReasons : reasons).set(item.id, error.message);
           }
         }
       }
-      reason = preferredReason(scopeReasons, options.request) || preferredReason(reasons, options.request);
+      reason = preferredReason(reasons, options.request, scopeReasons);
     } catch (error) { reason = typeof error?.message === 'string' && error.message ? error.message : null; }
     return refusal(reason || 'The file or request is outside the measured family.');
   }
@@ -762,7 +774,7 @@ class OperationFamilySelector {
       if (explicitDiscard) need(video.frames === 90 && samples === 3n * audioRate && compare(end, limit) === 0n
         && compare(audioEnd, limit) === 0n, 'The complete Windows AAC source must match the measured three-second clocks.');
       const windowsFullCopy = full && selected.state.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-      if (windowsNvencAac || windowsFullCopy) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), BigInt(facts.rate))) === 0n
+      if (windowsNvencAac || windowsFullCopy || selected.state.familyId === WINDOWS_FLAC_RANGE) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), BigInt(facts.rate))) === 0n
         && compare(audioEnd, facts.extents.audio) === 0n && compare(audioEnd, rat(samples, audioRate)) === 0n,
       'Complete source frame and sample counts must cover the exact reported source extents.');
       // Metadata admitted the whole-file job; the decoded source must keep the same measured shape.
@@ -788,5 +800,5 @@ function assertLongNvencAacSource(plan, source, sourcePolicy) {
   });
 }
 
-module.exports = { OperationFamilySelector, isProportionalFamilySelection, assertProportionalCollectionSelection,
+module.exports = { OperationFamilySelector, WINDOWS_FLAC_RANGE, isProportionalFamilySelection, assertProportionalCollectionSelection,
   verifyProportionalCollectedSource, assertLongNvencAacSource };

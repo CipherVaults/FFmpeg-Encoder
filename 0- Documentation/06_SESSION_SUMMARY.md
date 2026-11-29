@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Resolve compatibility
+
+Three authorized exports reproduced the timed-track refusals, and a second normal Encode attempt isolated a color error on an A/V-only copy. One exact sample produced a verified A/V-only MP4. The corrected color-labeled scratch copy passed normal CPU Encode. The remade timecode track changed native metadata and remains an incomplete preservation result. [Resolve evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md)
+
 # 📘 Session checkpoint — November 29, 2026 — exact subtitle range carrier
 
 The maintained binary carrier passed 18 focused checks and preserved all eight substantial cue packets under the fixed Windows 9.1 probe. Independent readback verified the separate CLI composition and retained both earlier failures. The ordinary service has not been enabled. Same-source range planning, full-length reading, staged-output proof, visible disclosure, native Cancel, Windows timing and private Linux engine and packages remain open. [Subtitle evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#verify-exact-plain-subrip-range-carrier-bytes)

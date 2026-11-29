@@ -304,3 +304,28 @@ The held Chromium `build_overrides/` subtree reconstructs Git tree `3ddd32e5890a
 | Vulkan-Headers source receipt | `10f4fcc227220c153a9dcea0ae1d67f8a1a012bb6a7d42951e6dca6d564a1c2f` |
 | Chromium overrides source receipt | `1e13c2e92fc9390aedb993899c4fae89d3d260a709325f407e6a41926e55fa07` |
 | ANGLE GN source receipt | `537bb22bcf6b6b3c0d708fd1c5df1074b1168d7d15eac1f5200e96e955e28dfb` |
+
+### Reconstruct the Electron FFmpeg overlay and Linux-generated settings
+
+The exact Electron 44.7.0 FFmpeg patch series holds one patch. A private Git index applied it to the pinned Chromium FFmpeg tree. A separate byte-level replay matched the named hunk and reproduced the final `BUILD.gn` and root tree. Across 11,015 files, the only delta is the macOS install-name flag in `BUILD.gn`. The patched root is `6d382fda94e0eb014f6e68d7689696cd842e5e4d`, and the patched build file is Git blob `6e19f9e2776c6ab3946b2b94be13dbc60287eb54`. The held base repository and patch remain in custody. [Pinned Electron patch](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/ffmpeg/link_with_loader_path.patch)
+
+The pinned common and release GN inputs select Chrome FFmpeg branding, proprietary codecs and a separate shared FFmpeg component. A fresh archive readback matched the released Linux x64 `libffmpeg.so` and both packaged license members against their held hashes. The library is an x86-64 ELF shared object, 2,801,752 bytes, SHA-256 `c4c805e46f957356f6b80be31999459e5f07e8b0c351221544ad43a16c980638`. The fork's license and README objects were checked against the exact source. The separate FFmpeg 9.0.2 app engine and the historical Electron build still have their own custody gates. [Pinned common GN settings](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/build/args/all.gn) · [Pinned release GN settings](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/build/args/release.gn)
+
+A controlled reconstruction parsed the exact Chromium and Electron DEPS as data and reproduced the pinned depot_tools renderer for Linux x64. It resolved all 16 assignments in source order. Electron changes the overlapping `generate_location_tags` value to false. The sealed file has 516 bytes, no final newline, Git blob `2606245456ed0dffc00e482235bd46fa799f3827`, and SHA-256 `ef685a3a694ea1633fa3a4a8ed1e6885771612653981ff4f3683f986c05b4389`. An independent scalar parser read back every value, the encoding and the seal. The first envelope's incorrect version label is preserved with a superseding v44.7.0 receipt. The release cache file and its host depot_tools revision still need historical evidence. [Pinned Chromium DEPS](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/DEPS) · [Pinned renderer](https://chromium.googlesource.com/chromium/tools/depot_tools/+/38c391feba5fb96812f9028da12413ffc39df394/gclient.py)
+
+| Custody record | SHA-256 |
+| --- | --- |
+| FFmpeg overlay receipt | `b31777b2f5223dc70335e88c8b42724bf0a588d336f1d55f8014ca03c2a8fee6` |
+| Patched FFmpeg source manifest | `9f6a814150cd7b6bae873579e80db9b634d7c4186b4437575c02aaab7e502c6b` |
+| Corrected controlled GN receipt | `a2a7abbeedc2caa99414c98e90fa594e3ec652f267f55df7aa103a6e7f5288aa` |
+
+### Verify the pinned SwiftShader source and released Vulkan members
+
+Chromium's DEPS pins SwiftShader commit `5b0479bd2d15058aaa9eb490e364f920ff824a8c`, root tree `854a99e477870834ca5fecc0a2c1ca7ed37b4cba`. The isolated bare fetch passed strict Git verification. The saved manifest reconstructed all 1,029 trees and matched 14,390 blob paths and nine Git submodule pointers. The pack and index were rehashed. Electron has no direct SwiftShader patch series. Independent source review followed Electron's Linux ZIP through its stripped library target to `swiftshader_libvulkan`. The reviewed Chromium GN path uses vendored dependencies. None of the nine recorded submodule pointers enter that static Linux x64 library graph. The realized release GN and link records remain open. [Pinned SwiftShader source](https://swiftshader.googlesource.com/SwiftShader/+/5b0479bd2d15058aaa9eb490e364f920ff824a8c) · [Electron release target](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/BUILD.gn)
+
+The held Linux archive's `vk_swiftshader_icd.json` names the sibling `./libvk_swiftshader.so`. Both members match their sealed bytes. The shared object has 4,657,864 bytes and SHA-256 `f473264f0013f07345b5bb258dd12f10b461a291c578f32b7466c9000b662707`. The 107-byte ICD has SHA-256 `c9eef28b6b984fec220ef0abfecc40b502d46946706e47bfe97707027cb818bd`. This readback establishes the pinned source and exact release member identities. Binary reproduction and final Linux package qualification remain open.
+
+| Custody record | SHA-256 |
+| --- | --- |
+| SwiftShader verification receipt | `2787738d3dd29c2360abb0f6de6dcb410663ff660dccb455d3f6481d6bf5c631` |
+| SwiftShader complete tree manifest | `5e613230b2385716aadf4d6cb6fa2c586e114559658eaecbd454d1768fe5178b` |

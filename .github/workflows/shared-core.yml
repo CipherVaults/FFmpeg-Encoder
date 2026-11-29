@@ -71,6 +71,12 @@ jobs:
           node --test \
             --test-name-pattern='^(explicit candidate launch|relative script path|arguments are rejected|script symlink refuses|missing package executable|pre-main runtime|symlink executable|nonordinary directory)' \
             tests/linux-candidate-launcher.test.cjs
+      - name: Check Linux package input refusal and relocated source identity
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Linux'
+        run: >-
+          node --test
+          --test-name-pattern='^(fixed plan includes|plan rejects path escape|physical relocated app|Linux candidate basename|actual current package plan|actual builder accepts)'
+          tests/linux-inert-package.test.cjs
       - name: Check Windows storage admission
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Windows'
         run: node --test tests/storage-eligibility.test.cjs

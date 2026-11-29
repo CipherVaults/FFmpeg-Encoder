@@ -432,6 +432,16 @@ Both hosted Noble job logs independently identified the same five files. An offl
 
 The checker fixture receipt is `0cef907c8944b076fc83427f689bc784724fac60277bfbb96d5f696365f1e067`. The combined hosted configuration record is `b2ecd562f085075afa9a724bdcf6e2bda9044435e9a1dd7b86f7a6be6d9b0aba`. Private intake still needs the named build and handoff route, the actual five files, and their build, source, and notice records. The successor builds link dav1d and SVT-AV1 statically. Both reported the same dynamic system library set including `libmvec.so.1`. The reviewed rebind must carry that loader and source/notice delta through current route policy, the regular Linux shell and service, and the package inventory.
 
+### Check a Noble clean-target loader receipt
+
+The standalone [Noble receipt checker](../../scripts/check-noble-engine-loader.cjs) checks a JSON receipt from a separately verified Ubuntu 24.04 x86-64 target. It matches the five recorded handoff file hashes and binds each executable's labeled capture to that role's hash. Capture each role from the same held file with `readelf -hW`, `-lW`, `-dW` and `-VW`, and with the verified system loader's `--list` in the clean environment. Retain the exit status, stdout and stderr for every call. The receipt points to the independently verified target provisioning record and includes the observed alias, canonical path, bytes and SHA-256 for every resolved file. The test fixture documents the exact structured fields. [GNU readelf options](https://sourceware.org/binutils/docs/binutils/readelf.html) · [Receipt fixture](../../tests/noble-engine-loader.test.cjs)
+
+The checker distinguishes direct ELF requirements from the loader closure. It checks the x86-64 interpreter, non-executable stack, dynamic directives, complete ABI version records and the following fixed system-library closure: the loader, libc, libm, libmvec, libgcc_s and libstdc++. The observed maximum required GLIBC version must match 2.38. The held `libmvec.so.1` must match all 1,018,144 bytes and the signed package digest. Unknown, unresolved, duplicate or foreign paths and dirty tool results refuse. The returned status records consistency of the supplied receipt. The approved target setup and held-file capture supply its provenance.
+
+The authorized checkout and hosted summary still contain the digests of the two executables and three generated configuration files. A trusted hands-on target check awaits those five private files, their custody records and capture on the verified target. The existing Linux engine and package bindings retain their own evidence.
+
+The standalone checker passed its normal command entry and all 26 controlled receipt cases. The combined loader, TS seek and owned-run tests passed 73 checks.
+
 The existing audit-only ASAR fixture passed on Windows at `8758aa67e07d6bcb025f43d0fea9736ec81267e8` with Node 24.14.0 and the installed ASAR 4.3.0. It verified the exact member set and whole archive identity, refused missing or mismatched member claims, and closed its isolated fixture directory. Receipt `b9768b9c9065d1118abbc58f2c1d5fd51b8a2fe7808f44bc71c937ed7387c56d` covers the inert audit fixture. Exact native package qualification remains due.
 
 ### Verify the Chromium Linux x64 Rust toolchain archive

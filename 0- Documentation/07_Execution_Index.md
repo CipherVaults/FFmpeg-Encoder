@@ -1,3 +1,5 @@
+- **November 29, 2026 — Observed Linux Crubit input custody.** Rehashed all 41 registry archives used in the recorded build and sealed 79 notice digests. [Crubit source and notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-observed-linux-x64-crubit-build-inputs)
+
 - **November 29, 2026 — Longer Full AAC-copy source.** Verified all 1,595 coded AAC packets, the native 256-sample tail discard and the complete decoded PCM source. Zero app Starts. [Longer Full-copy reference](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#prepare-a-longer-full-aac-copy-source)
 
 - **November 29, 2026 — Longer Windows Precision FLAC.** A 31-second prospective result and a 180-second standard factory save matched exact selected PCM and native timing. Read-only recovery completed all 10,800 video checks. [Longer Windows Precision FLAC](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-cpu-precision-flac-route)

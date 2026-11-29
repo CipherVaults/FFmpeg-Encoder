@@ -555,3 +555,9 @@ Both patches passed content application to fresh copies of their exact source ta
 | Exact signed archive readback | `ce0bc35d540675b7051b82e4222b3b20420f5bf1081d805eec6714e8225c71a7` |
 | Fresh patch content replay | `81b8ad4f6826db8b9463d89879c7b545c67b55f89cb3424c682de3c9d638d924` |
 | Canonical LF patch readback | `ae0225aca0f4ee147c129bd0e5c435f451b32571efce16b13e6461e0b6be8fe6` |
+
+### Verify the observed Linux x64 Crubit build inputs
+
+The held Chromium build log range `2030763–2139760` covers the observed Crubit invocation. The 108,998-byte range has SHA-256 `cf8303d9a001c05fa85cf1fd664c8b50f39bd4922161ef447568638f3fd996c5`. All 61 compile records match the pinned Cargo lock, including 41 downloaded registry versions and 20 workspace packages. The 76 compiler invocations record 149 external dependency arguments. The other 60 registry versions in the lock are outside this observed invocation.
+
+All 41 held crate archives were rehashed against the lock. They total 3,198,905 bytes. The private inventory records 79 notice bodies from the archive package roots, with at least one in every crate. The 122,292-byte receipt SHA-256 is `d966868e6e3e9d7abff2f9b5a59c3630edc5ed96c6fc1fcb2fe710b4133affdd`. Complete source and notice delivery, the realized linker inputs and a byte-matched build remain open. The private Noble builder and clean Ubuntu x64 target are still required.

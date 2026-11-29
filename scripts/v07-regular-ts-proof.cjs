@@ -10,7 +10,7 @@ const { FAMILIES, POLICY_ID } = require('../src/operation-catalog.cjs');
 const { REMUX_POLICIES } = require('../src/remux-catalog.cjs');
 const { assertOrdinaryPath } = require('../src/candidate-runtime.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
-const { createOwnedSession, generationArgs, cutTransportFixture, copyPinnedFile, hashFile, sha, fault, TS_FIXTURES, ROOT, readBoundedFile } =
+const { createOwnedSession, generationArgs, cutTransportFixture, copyPinnedFile, hashFile, sha, fault, TS_FIXTURES, ROOT, OWNED, readBoundedFile } =
   require('./v07-remux-long-fixtures.cjs');
 const { requireOutcome, requireRefusal, requireChildAccounting } = require('./v07-remux-long-smoke.cjs');
 
@@ -21,10 +21,19 @@ const TARGETS = Object.freeze(['0/1', '1/20', '39/20', '2/1', '41/20', '199/25']
 const LONG_TARGETS = Object.freeze(['0/1', '1/20', '39/20', '2/1', '41/20',
   '11999/20', '600/1', '12001/20', '29999/25']);
 const LONG_LIMITS = Object.freeze({ ...LIMITS, childMs: 180000, forecastBytes: 768 * MiB, reportBytes: 32 * MiB });
-const FRESH_NORMAL = Object.freeze({
+// Both independent 1080p decodes must hash the complete 36,000-frame timeline.
+const HISTORICAL_LONG = Object.freeze({
+  file: path.join(OWNED, 'fixtures', 'remux-long-8ca99b73-60ee-474d-a503-10f732367f21', 'ts-long.ts'),
+  bytes: 43403560,
+  sha256: '436ec165a3ab6e2a55a61f67f1f6ac156767822a7681da3040bf6b4694e62190',
+  limits: Object.freeze({ ...LONG_LIMITS, childMs: 12 * 60000, totalMs: 25 * 60000 }),
+});
+const NORMAL_MODES = Object.freeze({
   '--normal-video-only': { fixture: 'TS_VIDEO', outcome: 'ts-video-mp4', status: 'passed-normal-video-only-ts-seek' },
   '--normal-offset': { fixture: 'TS_OFFSET', outcome: 'ts-offset-mp4', status: 'passed-normal-offset-ts-seek' },
   '--normal-long': { fixture: 'TS_LONG', outcome: 'ts-long-mp4', status: 'passed-normal-long-ts-seek' },
+  '--normal-long-1080p': { fixture: 'TS_LONG', outcome: 'ts-long-mp4', status: 'passed-normal-1080p-long-ts-seek',
+    retained: HISTORICAL_LONG },
 });
 const TICKS = 90000n;
 
@@ -142,12 +151,13 @@ async function readLab(id, digest) {
 }
 
 async function run(mode, lab, useFScratch) {
-  const fresh = FRESH_NORMAL[mode];
+  const selected = NORMAL_MODES[mode];
+  const retained = selected?.retained;
   const normal = mode !== '--lab';
-  const fixture = TS_FIXTURES.find(row => row.id === (fresh?.fixture ?? 'TS_AV'));
+  const fixture = TS_FIXTURES.find(row => row.id === (selected?.fixture ?? 'TS_AV'));
   const long = fixture.id === 'TS_LONG';
   const targets = long ? LONG_TARGETS : TARGETS;
-  const limits = long ? LONG_LIMITS : LIMITS;
+  const limits = retained?.limits ?? (long ? LONG_LIMITS : LIMITS);
   const session = createOwnedSession({ kind: 'smoke', limits, regularProof: true, useFScratch });
   const { report, io } = session;
   report.mode = mode;
@@ -181,7 +191,14 @@ async function run(mode, lab, useFScratch) {
     if (!long) for (const directory of [negativeInput, negativeOutput]) await io.mkdir(directory);
     const positiveFile = path.join(positiveInput, fixture.name), negativeFile = path.join(negativeInput, 'ts-cut.ts');
     const pin = file => hashFile(file, { io, signal: session.controller.signal });
-    if (lab) {
+    if (retained) {
+      await assertOrdinaryPath(retained.file);
+      const before = await pin(retained.file);
+      assert.equal(before.sha256, retained.sha256);
+      assert.equal(before.bytes, retained.bytes);
+      report.retainedInput = { file: retained.file, ...before };
+      await copyPinnedFile(retained.file, positiveFile, retained, { io, signal: session.controller.signal });
+    } else if (lab) {
       await copyPinnedFile(lab.positive.file, positiveFile, lab.positive, { io, signal: session.controller.signal });
       await copyPinnedFile(lab.negative.file, negativeFile, lab.negative, { io, signal: session.controller.signal });
     } else {
@@ -212,6 +229,10 @@ async function run(mode, lab, useFScratch) {
     assert.equal(ready.items.length, 1);
     const item = ready.items[0];
     assert.equal(item.status, 'ready', item.reason);
+    if (retained) {
+      assert.deepEqual([item.summary.width, item.summary.height], [1920, 1080]);
+      assert.equal(item.summary.codec, 'h264');
+    }
     if (useFScratch) await session.assertHealthy();
     assert.equal(report.acceptedStarts, 0);
     service.startBatch({ planId: ready.planId, fileIds: [item.id] });
@@ -220,7 +241,7 @@ async function run(mode, lab, useFScratch) {
     const result = service.snapshot().items[0], entry = service.plan.entries.get(item.id);
     const evidence = entry.operationEvidence;
     Object.assign(report.positive, { result, evidence, runtimeGroup: entry.operationRuntimeGroup });
-    requireOutcome(fresh?.outcome ?? 'ts-mp4', result, evidence);
+    requireOutcome(selected?.outcome ?? 'ts-mp4', result, evidence);
     assert.deepEqual(evidence.essenceEvidence.streams.map(stream => stream.codecType),
       fixture.audio ? ['video', 'audio'] : ['video']);
     requireChildAccounting(report.positive, report.invocations.slice(before));
@@ -250,7 +271,11 @@ async function run(mode, lab, useFScratch) {
     for (const fixture of Object.values(report.fixtures)) {
       assert.equal((await pin(fixture.file)).sha256, fixture.sha256);
     }
-    report.status = fresh?.status ?? (normal ? 'passed-normal-ts-seek' : 'passed-lab-ts-seek');
+    if (retained) {
+      const { file, ...before } = report.retainedInput;
+      assert.deepEqual(await pin(file), before);
+    }
+    report.status = selected?.status ?? (normal ? 'passed-normal-ts-seek' : 'passed-lab-ts-seek');
   } catch (error) {
     report.status = 'failed-retained';
     report.failure = fault(error);
@@ -274,10 +299,10 @@ async function run(mode, lab, useFScratch) {
 if (require.main === module) {
   (async () => {
     const [mode, labId, digest, scratch, ...extra] = process.argv.slice(2);
-    const fresh = Object.hasOwn(FRESH_NORMAL, mode) && labId === '--use-f-scratch' && !digest && !scratch && !extra.length;
+    const ownedNormal = Object.hasOwn(NORMAL_MODES, mode) && labId === '--use-f-scratch' && !digest && !scratch && !extra.length;
     assert((mode === '--lab' && !labId && !digest && !scratch && !extra.length) || (mode === '--normal' && labId && digest
-      && (scratch === undefined || scratch === '--use-f-scratch') && !extra.length) || fresh);
-    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null, fresh || scratch !== undefined);
+      && (scratch === undefined || scratch === '--use-f-scratch') && !extra.length) || ownedNormal);
+    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null, ownedNormal || scratch !== undefined);
     console.log(JSON.stringify({ id: report.id, status: report.status, report: path.join(report.directory, 'report.json'),
       acceptedStarts: report.acceptedStarts, childrenClosed: report.childrenClosed, failure: report.failure, closureFailures: report.closureFailures }));
     if (!report.status.startsWith('passed')) process.exitCode = 1;

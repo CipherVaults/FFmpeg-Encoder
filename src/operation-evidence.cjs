@@ -9,9 +9,9 @@ const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_SETTINGS,
+  WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock } = require('./operation-aac-discard-clock.cjs');
-const { assertProportionalCollectionSelection, verifyProportionalCollectedSource } = require('./operation-family.cjs');
+const { assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
 const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL } = require('./operation-resource-budget.cjs');
 
 // Main-only evidence acquisition, not a capability cell or publication grant.
@@ -229,17 +229,23 @@ async function collectOperationEvidence(options) {
     ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
-  const explicitDiscard = isExplicitAacDiscardClock(options.containerClockPolicy);
-  const windowsNvencAac = options.containerClockPolicy === WINDOWS_NVENC_AAC_CLOCK;
-  need((sourcePolicy?.id === WINDOWS_AAC_FAMILY) === (options.containerClockPolicy === EXPLICIT_AAC_DISCARD_CLOCK)
-    && (sourcePolicy?.id === WINDOWS_NVENC_AAC_FAMILY) === windowsNvencAac,
+  const { containerClockPolicy } = options;
+  const explicitDiscard = isExplicitAacDiscardClock(containerClockPolicy);
+  const windowsNvencAac = isWindowsNvencAacClock(containerClockPolicy);
+  const longWindowsNvencAac = containerClockPolicy === WINDOWS_NVENC_LONG_AAC_CLOCK;
+  const sourceNvencClock = nvencAacClockForFamily(sourcePolicy?.id);
+  need((sourcePolicy?.id === WINDOWS_AAC_FAMILY) === (containerClockPolicy === EXPLICIT_AAC_DISCARD_CLOCK)
+    && (windowsNvencAac ? containerClockPolicy === sourceNvencClock : sourceNvencClock === null),
   'Only the measured Windows AAC source families can collect their explicit discard clock.');
   const collectionBinding = () => assertProportionalCollectionSelection(familySelection, { plan, sourcePath, sourceProbe: sourceProbe, budget, timingQualification, sourcePolicy: sourcePolicy });
   const approvedSource = own(options, 'familySelection') ? collectionBinding() : null;
   if (sourceProperties) {
     exact(sourcePolicy, ['id', 'rate', 'maximumExtentUs'], 'Decoded source policy');
     // Record 47 Q2b: the whole-file copied-audio family uses the same SDR source checks at 30 fps only.
-    need((windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000)
+    const measuredNvenc = longWindowsNvencAac
+      ? [30, 60].includes(sourcePolicy.rate) && sourcePolicy.maximumExtentUs === 120000000
+      : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
+    need(measuredNvenc
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
       || sourcePolicy.id === WINDOWS_SUBRIP_FAMILY && sourcePolicy.rate===25 && plan.runtimeIdentity===REGULAR_WINDOWS_PAIR && describeEncodeSubRipRange(plan))
@@ -247,7 +253,7 @@ async function collectOperationEvidence(options) {
   }
   const packetClock = own(options, 'containerClockPolicy');
   if (packetClock) need(sourceProperties && (explicitDiscard
-    ? sourcePolicy.rate === 30 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
+    ? (sourcePolicy.rate === 30 || longWindowsNvencAac && sourcePolicy.rate === 60) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
     : sourcePolicy.id === 'short-sdr-range-v1' && options.containerClockPolicy === CONTAINER_CLOCK),
   'The packet/codec-delay clock requires its exact qualified SDR source policy.');
   exact(budget, ['sourceDecode', 'timeoutMs', 'maxFrameBytes', 'maxPcmBytes', 'maxRecords', 'maxSpoolBytes'], 'Evidence budget');
@@ -290,6 +296,7 @@ async function collectOperationEvidence(options) {
       sourceProbeFingerprint: fingerprintEncodeSource(sourceProbe), sourcePath });
     need(isWindowsNvencAacSource(source.streams.find(stream => stream.codec_type === 'audio')),
       'The NVIDIA discard clock requires the measured original AAC input.');
+    if (longWindowsNvencAac) assertLongNvencAacSource(plan, source, sourcePolicy);
   }
   if (packetClock) need(output.format.format_name === 'matroska,webm' && output.streams.length === 2
     && output.streams.every(stream => stream.time_base === '1/1000'),
@@ -556,7 +563,7 @@ async function collectOperationEvidence(options) {
         'The measured Windows AAC route needs complete input membership and exact decoded sample counts.');
         const native = await observeExplicitAacClock({ file: outputPath, identity: stamps(outputBefore), sampleRate,
           phaseSamples: phase.n / phase.d, selectedSamples, packets: explicitPackets, decodedFrames, budget, signal,
-          requireNativeTerminalDuration: windowsNvencAac });
+          clockRepresentation: containerClockPolicy });
         let pcmBytes = 0;
         const pcmHash = createHash('sha256');
         const expectedBytes = numeric(decodedSamples * BigInt(sa.channels * 2));

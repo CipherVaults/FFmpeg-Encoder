@@ -15,7 +15,7 @@ const { assertEncodeOperationPlan, describeEncodeOperationSource, describeEncode
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, isExplicitAacDiscardClock,
+  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, nvencAacClockForFamily, isExplicitAacDiscardClock,
   isWindowsAacTuple, isWindowsNvencAacSource } = require('./operation-aac-discard-clock.cjs');
 
 const { UHD_FULL_FAMILY_ID: UHD_FULL, UHD_FULL_RESOURCE_POLICY, deriveCfrUhdFullFlacResources, FAMILY_ID: PROPORTIONAL, RESOURCE_POLICY, deriveCfrFlacResources,
@@ -64,7 +64,7 @@ const FAMILY = 'short-sdr-range-v1', MAX_EXTENT_US = 120000000, MAX_BYTES = 512 
 // were measured on a 10 s and a 31 s file, so video, audio, container and the
 // decoded source must all last 10 to 31 s, and audio must end within one AAC
 // frame of the video (as measured). No budget raised.
-const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
+const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
 const AAC_FRAME = Object.freeze({ n: 1024n, d: 48000n });
 const AMBIGUOUS = 'OPERATION_FAMILY_AMBIGUOUS';
 const INVALID = 'INVALID_OPERATION_QUALIFICATION', REQUIRED = 'OPERATION_QUALIFICATION_REQUIRED', STALE = 'OPERATION_QUALIFICATION_STALE';
@@ -180,8 +180,8 @@ function family(value) {
   need(config.profileId !== 'h265-cpu' || value.environment === null, 'The trusted CPU family must explicitly store a null environment.');
   if (proportional) need(config.profileId === 'h265-cpu', 'The proportional family is CPU-only.');
   const windowsPcmAac = value.id === WINDOWS_AAC_FAMILY;
-  const windowsNvencAac = value.id === WINDOWS_NVENC_AAC_FAMILY;
-  const explicitDiscard = windowsPcmAac || windowsNvencAac;
+  const nvencClock = nvencAacClockForFamily(value.id);
+  const explicitDiscard = windowsPcmAac || nvencClock !== null;
   const subRip = value.id === WINDOWS_SUBRIP_FAMILY;
   const endpoint = qualification(value.qualification, runtimeIdentity);
   const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac || subRip, explicitDiscard);
@@ -189,12 +189,12 @@ function family(value) {
     && endpoint.containerDuration === 'end-timestamp' && Object.values(endpoint.tolerances).every(value=>value===0)
     && timing.videoDurationUs === 0 && timing.audioTimelineUs === 0,
   'SubRip Time Range requires the measured Windows CPU pair and exact clocks and decoded samples.');
-  need(explicitDiscard ? endpoint.containerDuration === (windowsNvencAac ? WINDOWS_NVENC_AAC_CLOCK : EXPLICIT_AAC_DISCARD_CLOCK)
+  need(explicitDiscard ? endpoint.containerDuration === (nvencClock || EXPLICIT_AAC_DISCARD_CLOCK)
     : !isExplicitAacDiscardClock(endpoint.containerDuration), 'Each measured Windows AAC family requires its own explicit-discard clock.');
   if (explicitDiscard) {
-    need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === (windowsNvencAac ? 'h265-nvidia' : 'h265-cpu')
+    need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === (nvencClock ? 'h265-nvidia' : 'h265-cpu')
       && endpoint.tolerances.sampleCount === 0, 'The Windows AAC range family requires its exact backend, runtime and sample counts.');
-    const audioTimestampUs = windowsNvencAac ? 1042 : 1046;
+    const audioTimestampUs = nvencClock ? 1042 : 1046;
     for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs, avSyncUs: 1067 + audioTimestampUs, durationUs: 1088 })) {
       need(endpoint.tolerances[key] <= maximum, `The Windows AAC ${key} exceeds the measured clock bound.`);
     }
@@ -320,7 +320,7 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null) 
   // Refuse unsupported audio before side-data or clock diagnostics. Codec
   // selection remains per family; this common shape grants no applicability.
   const explicitDiscard = familyId === WINDOWS_AAC_FAMILY;
-  const windowsNvencAac = familyId === WINDOWS_NVENC_AAC_FAMILY;
+  const windowsNvencAac = nvencAacClockForFamily(familyId) !== null;
   const sourceAudioSupported = windowsNvencAac ? isWindowsNvencAacSource(audio)
     : explicitDiscard ? isWindowsAacTuple(audio.sample_rate, audio.channels, audio.channel_layout)
       && audio.codec_name === 'pcm_s16le' && audio.sample_fmt === 's16'
@@ -355,12 +355,20 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null) 
       && reportedBytes <= 8n * 1024n * 1024n, 'The measured Windows AAC source is a three-second 720p30 QuickTime PCM input.');
   }
   if (windowsNvencAac) {
-    need(video.width === 1920 && video.height === 1080 && rate === 30 && ['isom', 'qt  '].includes(probe.format.tags?.major_brand)
-      && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n
-      && compare(videoTimeline.duration, rat(10n)) >= 0n && compare(videoTimeline.duration, rat(31n)) <= 0n
-      && compare(audioTimeline.duration, videoTimeline.duration) === 0n
-      && compare(containerExtent, videoTimeline.duration) === 0n,
-    'Windows NVIDIA precision AAC needs the measured 1080p30 MP4 or MOV clocks and matching 10 to 31 second source extents.');
+    need(compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n
+      && compare(audioTimeline.duration, videoTimeline.duration) === 0n && compare(containerExtent, videoTimeline.duration) === 0n,
+    'Windows NVIDIA precision AAC needs the measured video clock and matching video, audio and container extents.');
+    const brand = probe.format.tags?.major_brand, duration = videoTimeline.duration;
+    if (familyId === WINDOWS_NVENC_LONG_AAC_FAMILY) {
+      const measured = [[1280, 30, 'qt  ', 8n], [1280, 60, 'isom', 32n], [1920, 60, 'qt  ', 120n]];
+      need(measured.some(([width, fps, majorBrand, seconds]) => video.width === width && rate === fps
+        && brand === majorBrand && compare(duration, rat(seconds)) === 0n),
+      'Long Windows NVIDIA precision AAC needs a measured 720p30 MOV, 720p60 MP4 or 1080p60 MOV source extent.');
+    } else {
+      need(video.width === 1920 && rate === 30 && ['isom', 'qt  '].includes(brand)
+        && compare(duration, rat(10n)) >= 0n && compare(duration, rat(31n)) <= 0n,
+      'Short Windows NVIDIA precision AAC needs a measured 1080p30 MP4 or MOV source lasting 10 to 31 seconds.');
+    }
   }
   return { rate, width: video.width, videoIndex: video.index, audioIndex: audio.index, sourceAudio: audio,
     majorBrand: probe.format.tags?.major_brand, videoTick: videoTimeline.timeBase,
@@ -455,12 +463,13 @@ function requirePositiveAacTail(range, rate) {
 
 function requestScope(request, facts, contract, id = FAMILY) {
   if (id === WINDOWS_AAC_FAMILY) return windowsAacRangeScope(request, facts, contract);
-  if (id === WINDOWS_NVENC_AAC_FAMILY) {
+  if (nvencAacClockForFamily(id)) {
     const scoped = rangeScope(request, facts, contract);
     const range = contract?.range || resolveTimeRange(facts.videoEvidence, request.range);
-    need(['source', '720'].includes(request.resolution) && range.resolved.endUs <= extentUs(facts.extents.video)
-      && range.resolved.endUs - range.resolved.startUs <= 3000000,
-    'Windows NVIDIA precision AAC needs Keep Source or 720p and a selected interval of at most 3 seconds inside the measured source.');
+    const maximumSeconds = id === WINDOWS_NVENC_LONG_AAC_FAMILY ? 30 : 3;
+    need(range.resolved.endUs <= extentUs(facts.extents.video)
+      && range.resolved.endUs - range.resolved.startUs <= maximumSeconds * 1000000,
+    `Windows NVIDIA precision AAC needs a selected interval of at most ${maximumSeconds} seconds inside the measured source.`);
     requirePositiveAacTail(range, 48000);
     return scoped;
   }
@@ -488,22 +497,20 @@ function requestScope(request, facts, contract, id = FAMILY) {
   return id === UHD_FULL ? uhdFullScope(request, facts, contract) : id === FULL || fullCopy ? fullScope(request, facts, contract, fullCopy) : rangeScope(request, facts, contract, flac, proportional, id);
 }
 const BINDINGS = ['plan', 'settings', 'sourceIdentity', 'sourceProbeFingerprint', 'runtimeIdentity', 'environment', 'budget', 'executionBudgetMs'];
-function bindings(value, familyId, scopeOnly = false) {
+function boundSource(value, familyId, scopeOnly = false) {
   record(value, BINDINGS, BINDINGS.filter(key => key !== 'environment'), 'Main-owned family admission');
   const config = settings(value.settings), source = sourceIdentity(value.sourceIdentity), fingerprint = digest(value.sourceProbeFingerprint, 'Source probe fingerprint');
   const plan = assertEncodeOperationPlan(value.plan, { settings: config, sourceProbeFingerprint: fingerprint, sourcePath: source.canonicalPath });
   const runtimeIdentity = digest(value.runtimeIdentity, 'Paired runtime');
   need(!plan.compatibilityPath && plan.runtimeIdentity === runtimeIdentity && plan.expectedOutput?.operation === 'encode'
     && plan.expectedOutput.color?.supported === true && plan.expectedOutput.color.classification === 'sdr', 'A genuine matching changed SDR Encode plan is required.');
-  // Without a family id this only gathers facts; the scope is that family's own.
   const proportional = proportionalId(familyId);
   if (proportional && !scopeOnly) need(value.budget === null, 'Proportional selection derives its budget; caller overrides are forbidden.');
   const probe=describeEncodeOperationSource(plan);
   const facts = familyId===WINDOWS_SUBRIP_FAMILY ? subRipSourceFacts(plan,probe,BigInt(source.size)) : sourceFacts(probe, BigInt(source.size), proportional, familyId);
-  const base = { plan, facts, sourcePolicy: { id: null, rate: facts.rate, maximumExtentUs: MAX_EXTENT_US }, state: { planFingerprint: digest(plan.planFingerprint, 'Plan fingerprint'), settings: config, sourceIdentity: source,
+  return { plan, facts, sourcePolicy: { id: null, rate: facts.rate, maximumExtentUs: MAX_EXTENT_US }, state: { planFingerprint: digest(plan.planFingerprint, 'Plan fingerprint'), settings: config, sourceIdentity: source,
     sourceProbeFingerprint: fingerprint, runtimeIdentity, environment: environment(value.environment, config, runtimeIdentity), familyId: null, request: null,
     budget: proportional || scopeOnly ? null : budget(value.budget), executionBudgetMs: scopeOnly ? 0 : integer(value.executionBudgetMs, 'Execution budget', 1, 1800000) } };
-  return familyId === undefined ? base : forFamily(base, familyId);
 }
 // Binds one family's own scope to bindings already read once; options are never re-read.
 function forFamily(base, familyId) {
@@ -525,7 +532,7 @@ function forFamily(base, familyId) {
 // The refusal that names the family the request was aimed at (whole file or range).
 function preferredReason(reasons, request) {
   if (request?.audioPolicy === 'precision-aac') {
-    for (const id of [WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY]) if (reasons.has(id)) return reasons.get(id);
+    for (const id of [WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY]) if (reasons.has(id)) return reasons.get(id);
   }
   return reasons.get(request?.audioPolicy === 'precision-flac' ? FLAC : request?.range === null ? FULL : FAMILY) || reasons.values().next().value || null;
 }
@@ -568,14 +575,22 @@ class OperationFamilySelector {
         && same(item.settings, config) && same(item.environment, device));
       // Each exact catalog candidate applies its own bounds; legacy metadata is
       // never globally widened merely because another proportional family exists.
-      const reasons = new Map(), admitted = [];
+      const reasons = new Map(), scopeReasons = new Map(), admitted = [];
       for (const item of matches) {
-        try { bindings(options, item.id, true); admitted.push(item); }
-        catch (error) { if (error.code === 'INVALID_ENCODE_OPERATION') throw error; reasons.set(item.id, error.message); }
+        let source;
+        try {
+          source = boundSource(options, item.id, true);
+          forFamily(source, item.id);
+          admitted.push(item);
+        } catch (error) {
+          if (error.code === 'INVALID_ENCODE_OPERATION') throw error;
+          (source ? scopeReasons : reasons).set(item.id, error.message);
+        }
       }
       if (admitted.length > 1) throw new ToolError(AMBIGUOUS, 'More than one measured family admits this exact job; nothing was selected.');
-      need(admitted.length === 1, preferredReason(reasons, plan.contract.request) || 'No trusted measured family and exact complete execution budget apply to this current job.');
-      const selected = admitted[0], current = bindings(options, selected.id), proportional = proportionalId(selected.id);
+      need(admitted.length === 1, preferredReason(scopeReasons, plan.contract.request)
+        || preferredReason(reasons, plan.contract.request) || 'No trusted measured family and exact complete execution budget apply to this current job.');
+      const selected = admitted[0], current = forFamily(boundSource(options, selected.id), selected.id), proportional = proportionalId(selected.id);
       need(proportional || same(selected.budget, current.state.budget) && selected.executionBudgetMs === current.state.executionBudgetMs, 'No trusted measured family and exact complete execution budget apply to this current job.');
       const token = Object.freeze({}), result = freeze({ qualification: selected.qualification, timingQualification: selected.timingQualification,
         budget: current.state.budget, evidenceIds: selected.evidenceIds, executionBudgetMs: current.state.executionBudgetMs, policyIdentity: this.#policy,
@@ -589,7 +604,9 @@ class OperationFamilySelector {
   #selected(token) { const value = token && typeof token === 'object' ? this.#selections.get(token) : null;
     need(value && value.epoch === this.#epoch, 'Only this family selector\'s current private selection is usable.'); return value; }
   requireCurrent(token, options) {
-    return checked(STALE, () => { const selected = this.#selected(token), current = bindings(options, selected.state.familyId);
+    return checked(STALE, () => {
+      const selected = this.#selected(token), id = selected.state.familyId;
+      const current = forFamily(boundSource(options, id), id);
       need(selected.plan === current.plan && same(selected.state, current.state), 'The exact plan, source, probe, runtime, environment, settings, request or budget changed.'); return selected.result; });
   }
   invalidate(diagnosticReason) { need(typeof diagnosticReason === 'string' && /^[\x20-\x7e]{1,512}$/.test(diagnosticReason) && diagnosticReason.trim(), 'Invalidation requires a bounded diagnostic reason.'); this.#epoch++; }
@@ -648,11 +665,20 @@ class OperationFamilySelector {
     } catch { return refusal('The encoder settings are outside every measured family.'); }
     const tuple = this.#families.filter(item => item.runtimeIdentity === runtimeIdentity && same(item.settings, config));
     if (!tuple.length) return refusal('No measured family exists for these encoder settings and this runtime.');
-    const reasons = new Map(); let reason = null;
+    const reasons = new Map(), scopeReasons = new Map(); let reason = null;
     try {
       const probe = normalizeProbe(options.inspection.probe);
-      for (const item of tuple) { try { const facts = sourceFacts(probe, undefined, proportionalId(item.id), item.id); requestScope(options.request, facts, undefined, item.id); return null; } catch (error) { if (typeof error?.message === 'string' && error.message) reasons.set(item.id, error.message); } }
-      reason = preferredReason(reasons, options.request);
+      for (const item of tuple) {
+        let facts;
+        try {
+          facts = sourceFacts(probe, undefined, proportionalId(item.id), item.id);
+          requestScope(options.request, facts, undefined, item.id);
+          return null;
+        } catch (error) {
+          if (typeof error?.message === 'string' && error.message) (facts ? scopeReasons : reasons).set(item.id, error.message);
+        }
+      }
+      reason = preferredReason(scopeReasons, options.request) || preferredReason(reasons, options.request);
     } catch (error) { reason = typeof error?.message === 'string' && error.message ? error.message : null; }
     return refusal(reason || 'The file or request is outside the measured family.');
   }
@@ -684,8 +710,9 @@ class OperationFamilySelector {
         return true;
       }
       const explicitDiscard = selected.state.familyId === WINDOWS_AAC_FAMILY;
-      const windowsNvencAac = selected.state.familyId === WINDOWS_NVENC_AAC_FAMILY;
-      const seconds = explicitDiscard ? 3n : full || windowsNvencAac ? FULL_MAX_SECONDS : 120n;
+      const windowsNvencAac = nvencAacClockForFamily(selected.state.familyId) !== null;
+      const shortNvencAac = selected.state.familyId === WINDOWS_NVENC_AAC_FAMILY;
+      const seconds = explicitDiscard ? 3n : full || shortNvencAac ? FULL_MAX_SECONDS : 120n;
       const limit = proportional ? rat(BigInt(selected.state.sourceExtentUs), 1000000n) : rat(seconds);
       const countLimit = rate => (limit.n * rate + limit.d - 1n) / limit.d;
       record(video, ['frames', 'firstTime', 'endTime', 'maximumNominalCadenceErrorUs', 'maximumNominalDurationErrorUs', 'maximumNominalPhaseErrorUs', 'properties']);
@@ -714,7 +741,7 @@ class OperationFamilySelector {
       need(compare(absolute(minus(audioEnd, rat(samples, audioRate))), facts.audioTick) <= 0n, 'Complete source samples and decoded audio extent disagree beyond one observed audio tick.');
       if (explicitDiscard) need(video.frames === 90 && samples === 3n * audioRate && compare(end, limit) === 0n
         && compare(audioEnd, limit) === 0n, 'The complete Windows AAC source must match the measured three-second clocks.');
-      if (windowsNvencAac) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), 30n)) === 0n
+      if (windowsNvencAac) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), BigInt(facts.rate))) === 0n
         && compare(audioEnd, facts.extents.audio) === 0n && compare(audioEnd, rat(samples, audioRate)) === 0n,
       'Complete NVIDIA source frame and sample counts must cover the exact reported source extents.');
       // Metadata admitted the whole-file job; the decoded source must keep the same measured shape.
@@ -732,4 +759,13 @@ class OperationFamilySelector {
   }
 }
 
-module.exports = { OperationFamilySelector, isProportionalFamilySelection, assertProportionalCollectionSelection, verifyProportionalCollectedSource };
+function assertLongNvencAacSource(plan, source, sourcePolicy) {
+  return checked(SOURCE_FAILED, () => {
+    const facts = sourceFacts(source, undefined, false, WINDOWS_NVENC_LONG_AAC_FAMILY);
+    need(facts.rate === sourcePolicy.rate, 'The collected NVIDIA cadence must match the measured source.');
+    requestScope(plan.contract.request, facts, plan.contract, WINDOWS_NVENC_LONG_AAC_FAMILY);
+  });
+}
+
+module.exports = { OperationFamilySelector, isProportionalFamilySelection, assertProportionalCollectionSelection,
+  verifyProportionalCollectedSource, assertLongNvencAacSource };

@@ -120,7 +120,8 @@ async function fixture(t, { mode = 'precision-flac', overrides = {}, mutateProbe
 }
 test('Windows NVIDIA AAC refuses even one source sample of gap or overlap outside the selected range', async t => {
   const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
-  const { WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, EXPLICIT_AAC_DISCARD_ALIGNMENT }
+  const { WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, EXPLICIT_AAC_DISCARD_ALIGNMENT,
+    WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_CLOCK }
     = require('../src/operation-aac-discard-clock.cjs');
   const { options, data } = await fixture(t, {
     mode: 'precision-aac', settings: WINDOWS_NVENC_AAC_SETTINGS, runtimeIdentity: REGULAR_WINDOWS_PAIR,
@@ -137,6 +138,10 @@ test('Windows NVIDIA AAC refuses even one source sample of gap or overlap outsid
   Object.assign(options.timingQualification, { videoDurationUs: 1067, audioTimelineUs: 1042,
     aac: { alignment: EXPLICIT_AAC_DISCARD_ALIGNMENT, encoderDelaySamples: 1024, discardPaddingSamples: null } });
   Object.assign(options.outputProbe.streams[0], { time_base: '1/1000', duration: '.5', duration_ts: 500 });
+  await assert.rejects(collectOperationEvidence({ ...options,
+    sourcePolicy: { id: WINDOWS_NVENC_LONG_AAC_FAMILY, rate: 30, maximumExtentUs: 120000000 },
+    containerClockPolicy: WINDOWS_NVENC_LONG_AAC_CLOCK }), { code: 'OPERATION_SOURCE_FAMILY_MISMATCH' });
+  assert.equal(data.calls.length, 0);
   const src = options.sourceProbe.streams[0], out = options.outputProbe.streams[0];
   data.sourceFrames[0] = frames(src, Array.from({ length: 300 }, (_, i) => i * 512))
     .map(frame => ({ ...frame, duration: 512, sample_aspect_ratio: '1:1', chroma_location: 'left' }));

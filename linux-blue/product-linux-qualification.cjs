@@ -121,16 +121,16 @@ const SOURCE_PINS = {
     "sha256": "d7784aeae2535d49a8619ded8aee8ccbcfd3fd41662493952018c9d91e7c0be0"
   },
   "src/container-clock.cjs": {
-    "bytes": 14755,
-    "sha256": "f778611fc638d2eec061c7439bcfeb5a84ad2ccd3593632409d156112eea136d"
+    "bytes": 14888,
+    "sha256": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7"
   },
   "src/diagnostics.cjs": {
     "bytes": 48267,
     "sha256": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901"
   },
   "src/encode-operation.cjs": {
-    "bytes": 67414,
-    "sha256": "96a7e74576bcc4385e99b3c97d0a754bff0ff79c9e183d9ee7648fb05631fe8c"
+    "bytes": 67409,
+    "sha256": "5802ad7dcda10a4a00e0c8ba47d70db6173186af8dd158d3e70bfcb26b3c1fab"
   },
   "src/encode-preservation-catalog.cjs": {
     "bytes": 4821,
@@ -277,8 +277,8 @@ const SOURCE_PINS = {
     "sha256": "032d30b043934cfbb6e5063f799128ddabd6aef2aa7a6a3ec1c851153823caa7"
   },
   "src/operation-aac-discard-clock.cjs": {
-    "bytes": 6655,
-    "sha256": "64d6d4b52a828935acfc0731a9f62f1da1e971aa039c7cedf71294b8b37c8cfd"
+    "bytes": 7493,
+    "sha256": "439fad8327a969a3f1b4a9efe3376c35010f490fe5149621eabc03e33dda66c2"
   },
   "src/operation-catalog.cjs": {
     "bytes": 14470,
@@ -289,20 +289,20 @@ const SOURCE_PINS = {
     "sha256": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d"
   },
   "src/operation-controls.cjs": {
-    "bytes": 10791,
-    "sha256": "e4fbc0be200245597a257c8fbfaec95e4096423de2f7f979d4e130bd6c976ab5"
+    "bytes": 11773,
+    "sha256": "e3c21aeca283ec063114d428428a2729d126d50e5672a97de26e528982d5437a"
   },
   "src/operation-draft.cjs": {
     "bytes": 9030,
     "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
   },
   "src/operation-evidence.cjs": {
-    "bytes": 59496,
-    "sha256": "85f4899324f197157951d093d718a7f74b93c742728ebc1416cacbcf77905d03"
+    "bytes": 60030,
+    "sha256": "0ef07cc412b0ff85b8efbdf4061f9c2f5385abadc278046bde545faa99c3d0d3"
   },
   "src/operation-family.cjs": {
-    "bytes": 67091,
-    "sha256": "ae1b68043616808de6e8cc114d778e878868baa28ca55c971c1c3b5aaa31bbf7"
+    "bytes": 68611,
+    "sha256": "13eacc114dee20127c750a1a91c97c8320dd26c5899f3074e2c65b88171fdad2"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,

@@ -10,7 +10,7 @@ const { buildOperationContract, resolveFileRequest } = require('./operation-cont
 const { classifyMarker } = require('./provenance.cjs');
 const { FORMATS, assertTelemetryBinding, assertCollectedTelemetry } = require('./operation-telemetry.cjs');
 const { validateContainerClock } = require('./container-clock.cjs');
-const { WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
+const { isWindowsNvencAacClock, WINDOWS_NVENC_AAC_SETTINGS,
   isExplicitAacDiscardClock, isWindowsNvencAacSource } = require('./operation-aac-discard-clock.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
@@ -558,7 +558,7 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
           && (plan.runtimeIdentity !== REGULAR_WINDOWS_PAIR || qualified.tolerances.sampleCount !== 0)) {
         fail('INVALID_OPERATION_VALIDATION', 'The explicit-discard clock needs the rebuilt Windows pair and exact sample count.');
       }
-      if (qualified.containerDuration === WINDOWS_NVENC_AAC_CLOCK
+      if (isWindowsNvencAacClock(qualified.containerDuration)
           && (Object.entries(WINDOWS_NVENC_AAC_SETTINGS).some(([key, value]) => state.settings[key] !== value)
             || !isWindowsNvencAacSource(input.streams.find(stream => stream.index === plan.expectedOutput.streams[1]?.inputIndex)))) {
         fail('INVALID_OPERATION_VALIDATION', 'The NVIDIA discard clock requires its original AAC input and exact encoder settings.');

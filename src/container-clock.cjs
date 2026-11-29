@@ -4,7 +4,7 @@
 // Demuxed packet PTS have CodecDelay removed; the stored container endpoint
 // includes it. This does not replace decoded timing/content validation, grant
 // publication, or make a lossy AAC sample-count difference lossless.
-const { EXPLICIT_AAC_DISCARD_CLOCK, isExplicitAacDiscardClock, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
+const { EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_LONG_AAC_CLOCK, isExplicitAacDiscardClock, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
 const REPRESENTATION = 'matroska-packet-end-plus-codec-delay';
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER), US = 1000000n;
 const VIDEO_KEYS = ['sourceFrameCount', 'outputFrameCount', 'firstSourcePtsUs', 'lastSourcePtsUs', 'lastSourceDurationUs',
@@ -171,7 +171,8 @@ function validateContainerClock(clock, options) {
   }
   need(seen.size === mappings.length && maximum, 'A mapped packet clock is missing.');
   if (explicitDiscard) {
-    const ticks = integer(clock.nativeDurationTicks, 'Native Matroska duration', 1, 4000);
+    const maximumTicks = clock.representation === WINDOWS_NVENC_LONG_AAC_CLOCK ? 31000 : 4000;
+    const ticks = integer(clock.nativeDurationTicks, 'Native Matroska duration', 1, maximumTicks);
     const duration = rational(ticks * 1000n, 1n);
     within(duration, maximum, 1000, 'Physical Matroska duration and the longest stored clock');
     return Object.freeze({ maximumStoredEndUs: Number(duration.n) });

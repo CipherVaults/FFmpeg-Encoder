@@ -14,7 +14,8 @@ const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS } = require('./operation-aac-discard-clock.cjs');
+  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
+  WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_CLOCK } = require('./operation-aac-discard-clock.cjs');
 const { FAMILIES, POLICY_ID } = require('./operation-catalog.cjs');
 const { UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY } =
   require('./operation-resource-budget.cjs');
@@ -78,6 +79,18 @@ const WINDOWS_NVIDIA_AAC_RANGE = Object.freeze({
       encoderDelaySamples: 1024, discardPaddingSamples: null }) }),
   evidenceIds: Object.freeze([NVIDIA_AAC_ENDPOINT, NVIDIA_AAC_INTERIOR, NVIDIA_AAC_NATIVE + ':native-discard-corroboration']),
 });
+const NVIDIA_LONG_AAC_NATIVE = 'c36e2e55-d4c3-4373-b359-da4fa6731a36';
+const NVIDIA_LONG_AAC_PROSPECTIVE = 'aa7a1f8e-abda-44c7-8867-3eac30d9febd';
+const NVIDIA_LONG_AAC_ENDPOINT = NVIDIA_LONG_AAC_PROSPECTIVE + ':exact-endpoints';
+const NVIDIA_LONG_AAC_INTERIOR = NVIDIA_LONG_AAC_PROSPECTIVE + ':exact-interior';
+const WINDOWS_NVIDIA_LONG_AAC_RANGE = Object.freeze({
+  ...WINDOWS_NVIDIA_AAC_RANGE,
+  id: WINDOWS_NVENC_LONG_AAC_FAMILY,
+  qualification: Object.freeze({ ...WINDOWS_NVIDIA_AAC_RANGE.qualification,
+    evidenceId: NVIDIA_LONG_AAC_ENDPOINT, containerDuration: WINDOWS_NVENC_LONG_AAC_CLOCK }),
+  timingQualification: Object.freeze({ ...WINDOWS_NVIDIA_AAC_RANGE.timingQualification, evidenceId: NVIDIA_LONG_AAC_INTERIOR }),
+  evidenceIds: Object.freeze([NVIDIA_LONG_AAC_ENDPOINT, NVIDIA_LONG_AAC_INTERIOR, NVIDIA_LONG_AAC_NATIVE + ':native-discard-corroboration']),
+});
 const SUBRIP_EXACT = '77784f84-d619-4201-9bb7-f2c1969fdf4d:exact-timing';
 const WINDOWS_SUBRIP_RANGE = Object.freeze({
   id:WINDOWS_SUBRIP_FAMILY, runtimeIdentity:REGULAR_WINDOWS_PAIR, environment:null, settings:RESIZE_SETTINGS,
@@ -89,13 +102,14 @@ const WINDOWS_SUBRIP_RANGE = Object.freeze({
     'fa4e43fb-3bd7-4fe7-ab45-1d8d6d26832d:stereo','a6bb64f8-12b3-4a27-aa4b-649d9e1c3bac:720p-stereo']),
 });
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v4:2026-11-29:nvidia-aac-range',
+  policyIdentity: 'encode-windows-9.1-v5:2026-11-29:nvidia-aac-long-range',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
     WINDOWS_AAC_RANGE,
     WINDOWS_SUBRIP_RANGE,
     WINDOWS_NVIDIA_AAC_RANGE,
+    WINDOWS_NVIDIA_LONG_AAC_RANGE,
   ]),
 });
 

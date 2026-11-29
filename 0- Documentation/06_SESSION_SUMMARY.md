@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — longer Windows NVIDIA precision AAC
+
+The current 9.1 service saved all four original longer Q2a cases under the prospective policy and four distinct holdouts under the standard factory. The 30-second limit and EOF controls refused before Start, and the fresh zero-discard holdout retained 1,433,600 samples per channel. Independent readback checked complete frame membership, PCM counts, and native priming and discard. The prior short route passed source checks on both hosted platforms at `9176cae`. [Long NVIDIA AAC evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-long-nvidia-precision-aac-in-the-regular-service)
+
 # 📘 Session checkpoint — November 29, 2026 — regular Windows NVIDIA precision AAC
 
 Added the device-bound v4 short AAC-input cell after the two original prospective results. Four regular Windows 9.1 holdouts matched exact selected audio, including the 3-second and zero-discard boundaries. Out-of-envelope ranges were refused before Start. Keep the legacy failure and independent clock evidence. [Regular Windows NVIDIA AAC evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-short-nvidia-precision-aac-in-the-regular-service)

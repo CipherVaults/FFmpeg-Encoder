@@ -163,3 +163,25 @@ The isolated pre-catalog laboratory `c36e2e55` measured the four remaining origi
 | D-keep, same 120 s source at source resolution | 90.013–120 s | 1,799 | 1,439,376 | 368 samples | 30,008 ms |
 
 All four had complete source and output timing, matching independent signal measurements, native AAC clock and output validation. Independent readback rehashed 28 owned files, including the four source/stage pairs, eight PCM files and 12 collection spools. All 58 tracked media calls and nine device query calls closed. The lease released with zero application Starts or publications. Report SHA-256 `4f3525af8a2b497a281d8852b9bea8242df8bf4d7485f204a4a333d687b693b4`. These are pre-catalog results. The next check is a distinct original-shape family through prospective and normal service.
+
+## Qualify long NVIDIA Precision AAC in the regular service
+
+The current 9.1 Windows service now has a separate longer NVIDIA policy for the measured RTX 5060 on driver 621.40. It requires progressive H.264 High, BT.709 limited SDR, complete zero-based video and stereo AAC-LC source clocks, and one of the measured shapes: 8-second 720p30 QuickTime MOV, 32-second 720p60 ISO MP4, or 120-second 1080p60 QuickTime MOV. The 0.5–30 second selection keeps source geometry or reduces the measured 1080p60 input to 720p. Precision AAC uses the existing layout default at 320 kb/s. The established short catalog keeps its three-second interval, and PCM admission stays separate.
+
+The prospective catalog used the current normal application service and original B, C, D and D-keep selections. All four successful saves verified 240, 1,800, 1,799 and 1,799 kept frames and 383,376, 1,440,000, 1,439,376 and 1,439,376 selected and decoded samples per channel. Current factory holdouts used only `runtime` and `stateDir`; every range differed from its matching prospective run.
+
+| Default holdout | Range in seconds | Video frames | Decoded audio samples per channel | Terminal discard samples | Native duration in ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 720p30 MOV, Keep Source | 0–7.939800 | 239 | 381,111 | 841 | 7,966 |
+| 720p60 MP4, Keep Source | 2.133333–32 | 1,792 | 1,433,600 | 0 | 29,887 |
+| 1080p60 MOV, save 720p | 90.015000–119.936000 | 1,796 | 1,436,208 | 464 | 29,942 |
+| 1080p60 MOV, Keep Source | 90.028000–119.999000 | 1,798 | 1,438,608 | 112 | 29,992 |
+
+Each receipt ties the complete source video and audio decode to its retained interval, independently compares every kept presentation timestamp, and checks the native AAC priming, terminal block and discard with exact sample counts. Both D controls retained evidence for all 7,200 source frames and 5,760,000 source samples per channel. In each service run the extra 1 µs beyond EOF and 1 µs above the 30-second range limit were refused before Start and left the destination empty. Source hashes matched before and after, with all artifacts allocated in approved project test scratch.
+
+- Prospective `aa7a1f8e-abda-44c7-8867-3eac30d9febd`, report SHA-256 `65620213740e49f760265fa0f0298d0ee7e812883e8f9992caedba951c292770`.
+- Default `5013a6d6-823a-441e-afcf-4b6e9eb5c261`, report SHA-256 `de675fff496e2c99051b26c902bfbd973678ec079a97d846f6dbeb6c7bf5915a`.
+- Each run accepted four Starts, published four outputs, closed 118 tracked children and ten read-only calls, and released the media lease. Checked the exact provider pins and diagnostic closure against retained files.
+- Final 210 affected checks passed, log SHA-256 `7b4209bb686c7dde7f657a8712a8f87a951b066b8b87bee334088a845dfbab75`. Three separate current source, relocated app and inert Linux plan checks passed, log SHA-256 `60adb7f75888c8a92dcbc1ec9ced04cadd8faecb186b5351231460e707fca3ca`. The older 97 Linux pins remain historical.
+
+The catalog applies to these source and driver shapes. Wider source coverage, the distinct NVIDIA Full-copy and precision-FLAC families, Linux product qualification, and final packaging are pending.

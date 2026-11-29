@@ -8,7 +8,7 @@ const { validateContainerClock } = require('../src/container-clock.cjs');
 // calibration6cedbad8, retained-aac-container.json, casesA/B. No private artifact
 // dependency, media access, decode, executable, network or qualification grant.
 const clone = value => structuredClone(value);
-const { EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_AAC_CLOCK } = require('../src/operation-aac-discard-clock.cjs');
+const { EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_LONG_AAC_CLOCK } = require('../src/operation-aac-discard-clock.cjs');
 const MODE = 'matroska-packet-end-plus-codec-delay';
 const mappings = [{ inputIndex: 0, outputIndex: 0, codecType: 'video', codecName: 'hevc' },
   { inputIndex: 1, outputIndex: 1, codecType: 'audio', codecName: 'aac' }];
@@ -237,6 +237,20 @@ test('Windows NVIDIA AAC binds the stereo clock and exact retained samples separ
   }
 });
 
+test('Windows NVIDIA AAC long clock preserves the measured extended duration without weakening short validation', () => {
+  const f = fixture('B');
+  Object.assign(f.clock, { representation: WINDOWS_NVENC_LONG_AAC_CLOCK, nativeDurationTicks: 8008, discardPaddingNs: 13000000 });
+  Object.assign(f.options.audio[0], { outputSampleCount: 383376, lastOutputEndUs: 7987000, discardPaddingSamples: 624 });
+  assert.deepEqual(validate(f), { maximumStoredEndUs: 8008000 });
+  for (const ticks of [8011, 31001]) {
+    const out = clone(f);
+    out.clock.nativeDurationTicks = ticks;
+    invalid(() => validate(out));
+  }
+  f.clock.representation = WINDOWS_NVENC_AAC_CLOCK;
+  invalid(() => validate(f));
+});
+
 test('Windows NVIDIA AAC checks the physical terminal block duration against independently observed packets', async t => {
   const fs = require('node:fs/promises');
   const path = require('node:path');
@@ -267,6 +281,6 @@ test('Windows NVIDIA AAC checks the physical terminal block duration against ind
     decodedFrames: [{ pts: 0n, samples: 32n }], budget: { maxRecords: 512, timeoutMs: 5000 },
   };
   assert.equal((await observeExplicitAacClock(observation)).durationTicks, 22);
-  await assert.rejects(observeExplicitAacClock({ ...observation, requireNativeTerminalDuration: true }),
+  await assert.rejects(observeExplicitAacClock({ ...observation, clockRepresentation: WINDOWS_NVENC_AAC_CLOCK }),
     { code: 'OPERATION_EVIDENCE_AAC_DISCARD', message: /terminal native block/ });
 });

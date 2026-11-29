@@ -108,3 +108,18 @@ source and evidence budgets. The existing Linux implicit-tail AAC
 policy retains its own exact runtime records. The current Linux
 source/package inventory includes the shared module, with 165 current
 source pins and 97 preserved historical producer pins.
+
+## Check physical NVIDIA precision AAC on regular Windows 9.1
+
+November 29, 2026 Cairo. The RTX 5060 and driver 621.40 were observed before and after two bounded NVENC encodes on the verified Windows 9.1 pair. The exact main runtime observer supplied the adapter UUID, driver and `FFmpeg9.1` pair identity. Use the current device tuple. The earlier 621.01 and 621.14 cells remain historical. The repository's two pinned synthetic H.264/AAC inputs were copied to fresh F: scratch and rehashed before and after. They used the original Q2a 48 kHz stereo AAC-LC source, HEVC NVIDIA p5/CQ 25, Matroska and layout-default 320 kb/s Precision AAC.
+
+| Retained source and selected range | Retained pictures | Selected and decoded samples per channel | Coded and decoded audio frames | Native terminal discard |
+| --- | ---: | ---: | ---: | ---: |
+| E, 31 s 1080p30 MOV, 1.013–2.787 s, resized to 720p | 53 | 85,152 each | 85 / 84 | 864 samples, 18 ms |
+| A, 10 s 1080p30 MP4, 0–0.500 s, source resolution | 15 | 24,000 each | 25 / 24 | 576 samples, 12 ms |
+
+Both raw encoders closed and retained sealed output. The legacy collector stopped both cases at `OPERATION_EVIDENCE_AAC_ALIGNMENT` because its earlier runtime policy expected zero terminal discard. The laboratory remains FAILED. The independent PCM decodes matched sample counts and the frozen channel checks, including all 20 measured lag winners at zero. Fresh read-only FFprobe output and the existing native clock reader corroborated each packet, decoded frame, terminal decoded length and retained discard on the same held bytes. The stages carry 1,024 priming samples and a native 21,333,333 ns codec delay on a 1 ms clock. The last native block durations were 3 ms and 9 ms respectively. Complete source evidence covers all 930 and 300 source frames and all 1,488,000 and 480,000 decoded source audio samples with no gaps.
+
+The pre-catalog campaign `1d343096` kept 26 closed media children and five separately counted device checks, plus the main runtime observations. Its report SHA-256 is `13be16cd282879709714c7d6ac97bb261188341511f0235ea4e0d74f7374ce73`. The held-stage read-only successor `b0440cff` had four closed FFprobe children and report SHA-256 `6e2919c7ec772bd9d54d5cbfe364fda36095ee964e72afe56c99a5bc9507c617`. Both leases released and neither run accepted an application Start or published an output. An independent audit rehashed both sources, both stages, all four PCM captures, and the current 122 module pins. The stages and both receipts remain in their own F: test directories.
+
+The 9.1 source needs its own measured AAC-from-AAC contract. Keep the legacy zero-discard clock and the existing CPU PCM source tuples. The family selector still expects a 9.0.2 label for NVIDIA, while the live observer reports 9.1 for this exact pair. Bind any prospective family to the exact current device and runtime, require complete AAC source continuity and exact selected versus decoded counts, and join the explicit native timing to the current validation. Complete prospective and normal-service checks are still required before any default eligibility. The other historical source shapes and specialized NVIDIA cells retain separate qualification requirements.

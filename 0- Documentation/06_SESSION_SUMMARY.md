@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — physical NVIDIA AAC timing
+
+Measured the two anchored Q2a inputs on the RTX 5060 with driver 621.40 and the rebuilt 9.1 pair. The raw encodes and complete independent PCM checks succeeded, and the legacy policy refused their signalled terminal discard. The fresh held-stage comparison confirmed both explicit discard witnesses. The exact device and current Windows timing model now have a separate prospective path. [Physical NVIDIA evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#check-physical-nvidia-precision-aac-on-regular-windows-91)
+
 # 📘 Session checkpoint — November 29, 2026 — combined Windows Matroska Remux
 
 The Windows 9.1 default now saves the measured H.264/AAC Matroska layout with both subtitle tracks, two chapter displays and a TTF attachment. The retained file and a distinct simultaneous-cues variant published and passed complete independent content and timing checks. The two failed harness receipts are preserved, with three exact cue refusals verified before Start and a separately completed malformed AAC refusal. Ahmed confirmed standing use of F: project test scratch. [Combined Matroska evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-the-combined-matroska-layout) · [Test storage decision](47_Milestone_Q_Plan_2026-11-12.md#18-owner-decision-on-f-drive-test-storage)

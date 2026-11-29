@@ -53,6 +53,7 @@ const { createRemuxStorageAllowance } = require('./operation-storage.cjs');
 const { prepareHdrItem } = require('./hdr-workspace.cjs');
 const { fingerprintHdrProbe } = require('./hdr-operation.cjs');
 const { collectHdrEvidence } = require('./hdr-evidence.cjs');
+const { verifyResolveContainerColor, collectResolveEncodeMedia, compareResolveEncodeMedia } = require('./encode-resolve-color.cjs');
 const { prepareEncodePreservation, requireEncodePreservation, setEncodePreservationDecisions,
   installEncodePreservationDecisions } = require('./encode-preservation-workspace.cjs');
 
@@ -915,7 +916,7 @@ class EncoderService extends EventEmitter {
     }
   }
 
-  prepareVendorItem(item, { file, destination, inspection, identity, marker, indexed, settings, profile, caps }) {
+  async prepareVendorItem(item, { file, destination, inspection, identity, marker, indexed, settings, profile, caps, signal }) {
     requireVendorRoute(inspection, item.operationRequest);
     const video = selectVideo(inspection.probe);
     // Refuse silent chroma/range conversions before creating any argv.
@@ -933,7 +934,7 @@ class EncoderService extends EventEmitter {
       ...(typeof caps.versions?.ffmpeg === 'string' ? { runtimeVersion: caps.versions.ffmpeg.slice(0, 256) } : {}) });
     vendorGuard('description', generationDescription !== null, 'INVALID_PLAN');
     let preservation;
-    try { preservation = prepareEncodePreservation.call(this, item, { probe: inspection.probe, identity, settings: twinSettings }); }
+    try { preservation = await prepareEncodePreservation.call(this, item, { probe: inspection.probe, identity, settings: twinSettings, signal }); }
     catch (error) {
       if (!error.code?.startsWith('ENCODE_PRESERVATION_')) throw error;
       throw fail('VENDOR_ROUTE_UNQUALIFIED', VENDOR_MESSAGES.VENDOR_ROUTE_UNQUALIFIED);
@@ -1093,7 +1094,7 @@ class EncoderService extends EventEmitter {
       item.rangeLimitUs = rangeLimitOf(inspection.probe);
       if (this.plan.operation === 'native-encode') { nativePrivate = prepareNativeItem.call(this, item, { file, destination, inspection, identity, caps, signal }); return; }
       if (VENDOR_PROFILES.includes(profile)) {
-        this.prepareVendorItem(item, { file, destination, inspection, identity, marker, indexed, settings, profile, caps });
+        await this.prepareVendorItem(item, { file, destination, inspection, identity, marker, indexed, settings, profile, caps, signal });
         return;
       }
       if (!inspection.color.supported && inspection.color.classification === 'hdr' && this.hdrOperations) {
@@ -1137,7 +1138,7 @@ class EncoderService extends EventEmitter {
       // its descriptive contract. The compatibility branch delegates to the
       // accepted ordinary builder byte-for-byte; new paths still require the
       // qualification gate above, not merely a syntactically valid command.
-      const encodePreservationSelection = prepareEncodePreservation.call(this, item, { probe: inspection.probe, identity, settings });
+      const encodePreservationSelection = await prepareEncodePreservation.call(this, item, { probe: inspection.probe, identity, settings, signal });
       if (encodePreservationSelection && !this.operationRuntime) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Full preservation needs the current pinned runtime observer.');
       const request=item.operationRequest, subtitleProbe=inspection.probe;
       const subRipRange=this.runtimeIdentity===REGULAR_WINDOWS_PAIR && this.operationQualifications && request?.range
@@ -1874,7 +1875,7 @@ class EncoderService extends EventEmitter {
           if (outcome === 'cancelled') break;
           continue;
         }
-        let stage, muxerStage, restorationBytes = 0, checkingAacRestoration = false;
+        let stage, muxerStage, resolveStageSeal, restorationBytes = 0, checkingAacRestoration = false;
         let ordinaryGuard = null, ordinaryGuardClosureFailure = false;
         let invocationId;
         let publishedIdentity;
@@ -2041,9 +2042,8 @@ class EncoderService extends EventEmitter {
               throw error;
             }
           } : entry.encodePreservation ? async (executable, args, options = {}) => {
-            // This Full route changes only an acknowledged mapping. Its runtime
-            // and decisions stay current without borrowing range deadlines or
-            // a complete per-input decode/read budget from another policy.
+            // The exact Full-route runtime and consent stay current for every
+            // helper, including the measured Resolve picture/audio checks.
             requireEncodePreservation.call(this, entry);
             const tool = executable === this.ffmpeg ? 'ffmpeg' : executable === this.ffprobe ? 'ffprobe' : null;
             if (!tool || !entry.operationRuntimeToken) throw fail('OPERATION_RUNTIME_UNBOUND', 'Full preservation requires the observed fixed tool pair.');
@@ -2083,6 +2083,17 @@ class EncoderService extends EventEmitter {
             requireQualification();
             assertProportionalCollectionSelection(qualified, { plan: entry.operationPlan, sourcePath: entry.file,
               sourceProbe: currentProbe, budget: qualified.budget, timingQualification: qualified.timingQualification, sourcePolicy: qualified.sourcePolicy });
+          }
+          let resolveWitness, resolveFrameCount;
+          if (protectedReceipt?.decodedEvidenceRequired && entry.encodePreservation) {
+            const video = currentProbe.streams.find(stream => stream.index === entry.operationPlan.expectedOutput.sourceVideoIndex);
+            const audio = currentProbe.streams.find(stream => stream.codec_type === 'audio');
+            resolveFrameCount = Number(video.nb_frames);
+            await verifyResolveContainerColor({ file: entry.file, identity: entry.fingerprint, video, signal: jobSignal });
+            resolveWitness = await collectResolveEncodeMedia({ file: entry.file, identity: entry.fingerprint,
+              video, audio, frameCount: resolveFrameCount, source: true, ffprobe: this.ffprobe, run, signal: jobSignal });
+            await this.assertSourceMatches(entry, jobSignal, 'after-resolve-observation', 'The Resolve source changed during complete frame verification.');
+            requireEncodePreservation.call(this, entry, currentProbe);
           }
           validatingSource = false;
           await this.provenanceJournal.recordIntent({ outputId: entry.outputId, sourceIdentity: entry.fingerprint,
@@ -2285,7 +2296,18 @@ class EncoderService extends EventEmitter {
                 { qualification: qualified.qualification, decodedEvidence: evidence.decodedEvidence });
           } else if (entry.encodePreservation) {
             requireEncodePreservation.call(this, entry);
-            validation = validateEncodeOperationOutput(entry.operationPlan, outputProbe);
+            let resolveEvidence;
+            if (resolveWitness) {
+              setJobStage('evidence-collection');
+              const normalizedOutput = normalizeProbe(outputProbe);
+              resolveStageSeal = await readSealedStageContent(stage, { signal: jobSignal });
+              const stageWitness = await collectResolveEncodeMedia({ file: stage.file, identity: resolveStageSeal.identity,
+                video: normalizedOutput.streams.find(stream => stream.codec_type === 'video'),
+                audio: normalizedOutput.streams.find(stream => stream.codec_type === 'audio'),
+                frameCount: resolveFrameCount, source: false, ffprobe: this.ffprobe, run, signal: jobSignal });
+              resolveEvidence = compareResolveEncodeMedia(resolveWitness, stageWitness, { plan: entry.operationPlan, outputProbe });
+            }
+            validation = validateEncodeOperationOutput(entry.operationPlan, outputProbe, resolveEvidence ? { resolveEvidence } : {});
           } else validation = this.verify(entry.inspection, outputProbe, entry.vendor ? entry.vendor.twinSettings : this.plan.settings);
           if (subRipCarrier && validation.valid) {
             await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
@@ -2360,6 +2382,13 @@ class EncoderService extends EventEmitter {
             await requireCurrentSubRipFileRange(entry.subRipRange, jobSignal);
             validatingSource = false;
             requireQualification(); notCancelled(jobSignal);
+          }
+          if (resolveStageSeal) {
+            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
+            if (currentStage.sha256 !== resolveStageSeal.sha256 || !sameStamp(currentStage.identity, resolveStageSeal.identity))
+              throw fail('ENCODE_RESOLVE_EVIDENCE', 'The fully checked Resolve output changed before publication.');
+            await this.assertSourceMatches(entry, jobSignal, 'resolve-publication', 'The checked Resolve source changed before publication.');
+            requireEncodePreservation.call(this, entry); notCancelled(jobSignal);
           }
           if (entry.mp3Source) {
             await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });

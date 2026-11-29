@@ -374,7 +374,8 @@ function streamCreationTimeAlias(stream) {
 
 function buildEncodeArgs({ input, output, settings, probe, colorEvidence, outputId, generationDescription, preservationSelection, runtimeIdentity }) {
   const validated = validateSettings(settings);
-  if (preservationSelection !== undefined) require('./encode-preservation.cjs').getEncodePreservationSelection(preservationSelection, probe, { input, settings: validated });
+  const preservation = preservationSelection === undefined ? null
+    : require('./encode-preservation.cjs').getEncodePreservationSelection(preservationSelection, probe, { input, settings: validated });
   validateLocalPath(input, 'Input');
   validateLocalPath(output, 'Output');
   if (path.win32.normalize(input).toLowerCase() === path.win32.normalize(output).toLowerCase()) {
@@ -423,6 +424,9 @@ function buildEncodeArgs({ input, output, settings, probe, colorEvidence, output
     args.push(`-disposition:${index}`, dispositionValue(stream));
   });
   args.push(...contribution.preset, ...contribution.options);
+  if (preservation?.colorRepair === 'verified-limited-bt709') {
+    args.push('-vf', require('./encode-resolve-color.cjs').RESOLVE_COLOR_FILTER);
+  }
   if (profile.hardware === 'NVIDIA') {
     const tenBit = pixelFormat === 'p010le';
     if (profile.codec === 'H264') args.push('-profile:v:0', tenBit ? 'high10' : 'high');

@@ -40,3 +40,30 @@ Independent readback of that normal saved output decoded all 10,924 frames and m
 | Complete coded picture and timeline confirmation | `e330aba713902721ff59e2bf2eba490c7cfa767148ab4c12649313ddf7719877` |
 
 Reuse the existing explicit per-file timecode decision and revocation mechanism for a separately qualified HEVC input class. Bind valid native color evidence to the same held source. Test any contradictory frame signaling as a refusal before allowing label repair. A Remux preservation policy must show ordered A/V and timed-packet data, original native timing and disposition, the unchanged reference and correct decoder setup. Keep the prior AV1-specific history and retained failures under their old identities.
+
+## Verify integrated Resolve-style Encode with an explicit timecode choice
+
+November 30, 2026 Cairo. An owned 1080p30 HEVC MP4 reproduced the source mismatch. Its two owned versions differ by exactly three bytes within the one native color record, changing matrix, transfer and primaries from unspecified to BT.709. The native HEVC decoder configuration remained identical. All 240 full decoded source frames reported limited range and unlabelled color. The original-rate linked `tmcd` track and 376 AAC packets are present.
+
+The complete normal Windows 9.1 service was exercised with one private policy for this source class. Prepare asked for the named timecode and editing-link omission, then enabled Full Keep Source H264 CPU / slower / CRF24 to Matroska with copied AAC after the test choice. Cancel invalidated the first preparation, and the old decision and Start were refused on review. A fresh choice authorized one Start. The actual invocation read the original held HEVC bytes and used the fixed label-only filter after native and complete decoded source checks. It used the app's normal ownership, publication and diagnostic closure.
+
+The protected output contains 240 limited-range BT.709 video frames, 376 matching AAC packet payloads and 384,000 decoded samples per channel. Source and output raw PCM each have SHA-256 `0f4d1c931ff325ef5016c2b767823468081b1c157772fd735c42475de251e5fb`. All observed video and audio timestamps and durations stayed within one output tick, with a maximum observed difference of 334 µs. There is no timed track or residual editing relationship in the explicitly chosen output. The 5,002,516-byte output SHA-256 is `4aed46baa88dc83dbb1168c0519ecd5398fbb45ac3a1b95bba159161ce203263`.
+
+| Receipt | SHA-256 | Closure |
+| --- | --- | --- |
+| `a1ab386d-55c3-48b9-9379-b2bb3c165ae6` · Reproduced source and full decoded witness | `cb3dd43e83abcd5ef93596c99adfc8c503aea33fbbab3ecef1831a5aa77f31f0` | Three children, zero Starts, lease released |
+| `39a51e1a-b887-45d9-9f10-1d6b10c754a9` · Normal-service prospective run | `875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab220ea90f` | 68 session children and one version check, one Start, lease released |
+
+The shared consumer tests cover conflicting late color, wrong track or external native data reference, incomplete frames, changed coded AAC and unequal decoded sample counts. The prospective test establishes the measured Encode shape. Regular-factory support for a full Resolve export and additional output codecs, frame rates and Remux timecode preservation remain separate checks.
+
+## Verify an original Resolve export in the regular Windows factory
+
+November 30, 2026 Cairo. The separately sealed regular Windows 9.1 policy qualified a fresh project-owned copy of the original 1080p30 Resolve HEVC export. The source declares 1,088 coded rows and a 1,080-row visible image with limited-range BT.709 in its native color atom. The admission now recognizes both measured coded heights. Complete source verification requires the exact 30 fps timeline and a stable source before applying the declared labels. The AAC proof compares decoder configuration, every ordered payload, skip and discard metadata, and all decoded frame counts and clocks.
+
+The regular factory initially required the named timecode decision. An earlier draft's choice expired. A fresh explicit choice accepted the loss of the linked timed track and prepared H264 CPU / slower / CRF24, Full Keep Source, Matroska with copied AAC. One Start encoded the original held HEVC bytes. The saved file contains video and audio with the applied BT.709 labels. Its timed track and editing link were omitted according to the per-file choice.
+
+Independent readback verified all 10,924 video presentation timestamps and durations and all 17,069 AAC payloads and their decoder configuration. The maximum video or audio timestamp or duration difference was 334 µs. Full decoded PCM matched byte for byte over 17,478,656 sample frames per channel, 139,829,248 bytes on each side. The native timed-track decision, protected output hash, full diagnostic records and same-source checks all closed. The app recorded both the timed-track omission and the color-label application.
+
+The 310,397-byte private receipt `251e5240-9dcf-4131-8661-1ebf7cd1676b` has SHA-256 `1701343fc5a58673493b0ac8a5a37e16358978d88cf3eb652605bb245f4df84e`. The runner SHA-256 is `9db42be0f2e9051e4714685fd2d0ed67bba317dcf83a90c4275143e6f28ddccc`. All 70 owned children and one version check closed, all 123 runtime producer seals held, and the media lease released. The complete run took 229,248 ms. The original and earlier separate receipts remain held. Current tests passed the active Resolve evidence and preservation workflow checks. The historical AV1 activation tests still report their frozen source mismatch. The clean entry already differed from 20 of those 32 historical pins. The new policy uses a separate 38-file producer set.
+
+The next Resolve Remux shape is a separately qualified exact A/V copy with a fresh timed-track and link choice. It requires an independent native HEVC and AAC join, original output seek and clock checks, and a named timecode decision in Remux. Exact timed-track preservation still requires proof of its native representation and its reference. Different input rates, container types and Encode presets retain their own qualification scope.

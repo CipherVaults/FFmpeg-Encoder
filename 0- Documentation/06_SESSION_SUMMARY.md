@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Verified Resolve compatibility
+
+The regular Windows CPU factory qualified a complete Resolve export with explicit linked-timecode omission. The native color record supplied the BT.709 labels. All 10,924 video timestamps and 17,069 AAC packets matched their independent comparisons. All decoded audio matched byte for byte. The alternate TS source observer matched per track and failed its required global ordering check. Signed Linux notices and the earlier Windows package-source baseline were verified independently. [Resolve Encode evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-an-original-resolve-export-in-the-regular-windows-factory)
+
 # 📘 Session checkpoint — November 29, 2026 — Resource-derived Windows Full AAC copy
 
 The Windows v11 factory saved the fresh 150-second F: holdout with all video timestamps, exact AAC packets, all decoded samples and both codec delay and terminal discard verified. The separate Remux timing-harness scan comparison ran with zero media children and kept the full-service targets open. The Noble source/notice join maps five held component notices to the private build intake. [Windows v11 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#use-resource-derived-admission-for-longer-windows-full-aac-copy)

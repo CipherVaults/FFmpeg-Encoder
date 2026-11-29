@@ -225,6 +225,9 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // Current per-file Remux journal settlement does not requalify the old source.
  // Windows integration changes current shared bytes without replacing the old Linux proof.
  const regularWindowsSourceDeltas={
+   'src/encode-preservation-catalog.cjs': ['1bce9f0b0c9a79a18e6d1c89fb181200ee366603dfe28097f1ace3d809bbf17f',9476,'d23e1e30e10dd377db873fdfbc261ca7278a357166e935b4f4616ea31bfc518f'],
+   'src/encode-preservation-workspace.cjs': ['30031b818ca362ea71c79a4cab6b6038e3b29ecaa5bc8efef00ce5fa5017bda9',7556,'9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a'],
+   'src/encode-preservation.cjs': ['7de7fde7f20544f6b8480ca14b275865694163d3ed5608891c91c2be7aaabab4',17346,'4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc'],
    'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9010,'29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b'],
    'src/operation-telemetry.cjs': ['ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814',18261,'40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02'],
    'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',29159,'559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511'],
@@ -234,12 +237,12 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/operation-resource-budget.cjs': ['9a328f902ee4203465083da4afd477ad86d045654104fe33409cb571cd02d3f6',9983,'c51380a23ca77ff139d86dcf77457ee18c2c23618b28a2d47851ace9174aee82'],
    'src/operation-family.cjs': ['3e27335e4228969d670545b0fb6aeb77a6fd9303529c248ae7560d0c9e4fade3',74541,'bce298517bc72fd8bfa3bedbd4173b61cad4e367a21892fc4e79cb4785d3a7d8'],
    'src/candidate-runtime.cjs': ['9566a7691feab7cb65f5c739a723f99c48833064aea2edfe8cf410cc5dc0d712',11835,'92b8b5169302bfe0225ea5d5ca4802cec62c239b367605ce6f400f19eb0b50a9'],
-   'src/encode-operation.cjs': ['aae37c5479897a13f9ee66b1ea1a8a9a6a46d2c57f76d36bdebdedf21569a5de',68450,'89acc2b6675c0d2a1a58b7861a3efafbc56f847e90438ea0b37d7ddd214aaadb'],
+   'src/encode-operation.cjs': ['aae37c5479897a13f9ee66b1ea1a8a9a6a46d2c57f76d36bdebdedf21569a5de',68750,'f1ec8006c749402b6c92b4330bd0fc6bccc7c32eaec09f2225efdc21704dd66f'],
    'src/inspection-cache.cjs': ['a8df2a0b65a4c4117e1efb903710ff159335424d4f3645adb53b99b278e55de1',14110,'b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f'],
-   'src/encoder-service.cjs': ['5f1d0ed985bb82166f52b8498f69e72e30e018973f7c1ee361f745a26e643dc7',182869,'e5f30cd07a06914ce64127b88b1811cb59bc6392ff41fd73ac214157438ec597'],
+   'src/encoder-service.cjs': ['5f1d0ed985bb82166f52b8498f69e72e30e018973f7c1ee361f745a26e643dc7',185517,'01d85ce020236eae1fb3038a53d9c97a47740df82a3a0c2ef7ae9b59aca12149'],
    'src/inspection.cjs': ['948559c31919629326f02ebabe30a3a6918677c91cf9bba338bf382b3401c491',34123,'441551923f7b6dde45e08e57ae53e52876ddd1f712d6662dd967ec0a1389e089'],
-   'src/media.cjs': ['79f040a7e136b2b06235090675360996e12d7ff815ea776eb800fd479ce9a7e7',25811,'2f3bc260e1969684e9374c9d60dc41cb326c0f6d5b09066649abfc8889b7f5c0'],
-   'src/operation-controls.cjs': ['bd0977641d5fe62b182a70e58d9f89a69f4af4564daeea0c616dcb066238f59f',15107,'cc7ede9f0782032ca2e685b7641f65e9e597829e717d753909f98db5038432c1'],
+   'src/media.cjs': ['79f040a7e136b2b06235090675360996e12d7ff815ea776eb800fd479ce9a7e7',25990,'302f405f817109afb1865925767564ab363d10fd4de701764b57cb0a5499bb07'],
+   'src/operation-controls.cjs': ['bd0977641d5fe62b182a70e58d9f89a69f4af4564daeea0c616dcb066238f59f',15297,'8991ec158de195e8e1aaea5263f9da5da0c78ba68625fa825aa1eee0b91dea4e'],
    'src/operation-runtime.cjs': ['95285842847006e2fbcad43d46bbca7bc3823c3378fdc33a755ee82398681b79',26818,'c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c'],
    'src/process-runner.cjs': ['257ae0ce717d086635a133535df9a73afd2609b83ad231ea8ed0798b3596395c',18389,'8c2395eb2e2d7d32d8c11e756e3762d3ce04c926185b4b66d6b89df2f587af1f'],
    'src/remux-catalog.cjs': ['ba299093370dd87e7e154cbeba22cd9f9fe8bc5246eb64266dff193ad21093ec',12088,'039e51c311ddb67ad2e1496dbc81c8a9dd5ad51a18570b561c20135d52777c9b'],
@@ -298,7 +301,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,33);
+ assert.equal(changed,36);
  assert.equal(historicalOnly,1);
 });
 

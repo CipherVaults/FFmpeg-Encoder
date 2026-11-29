@@ -176,7 +176,7 @@ function buildCompatibility(options) {
       streams: mapped.map((stream, outputIndex) => ({ inputIndex: stream.index, outputIndex, codecType: stream.codec_type, codecName: outputIndex === 0
         ? { H264: 'h264', H265: 'hevc', AV1: 'av1' }[PROFILES.find(profile => profile.id === settings.profileId).codec] : stream.codec_name })),
       ...(preservation ? { omittedStreams: preservation.omittedStreams, removedRelationships: preservation.removedRelationships } : {}),
-      decodedEvidenceRequired: false, measuredTolerancesRequired: false,
+      decodedEvidenceRequired: Boolean(preservation?.colorRepair), measuredTolerancesRequired: false,
       timestampPolicy: preservation ? 'full-source-retained-streams-with-acknowledged-timed-track-loss' : 'accepted-full-compatibility-path' },
     qualificationRequirements: preservation ? ['main-owned-full-preservation-selection', 'explicit-timed-track-and-relationship-loss'] : [], executionAuthority: 'main-owned-prepared-plan-required' });
   plans.set(result, { input, probe, color, settings, duration: options.inspection.duration,
@@ -528,13 +528,15 @@ function operationTiming(plan, video, audio) {
 function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
   const errors = [], warnings = [];
   try {
-    record(options, ['qualification', 'decodedEvidence'], [], 'Output-validation options');
+    record(options, ['qualification', 'decodedEvidence', 'resolveEvidence'], [], 'Output-validation options');
     const state = plans.get(plan);
     if (!state) fail('INVALID_OPERATION_VALIDATION', 'Output validation requires the genuine immutable main-built plan.');
     const output = normalizeProbe(rawOutputProbe);
     const input = structuredClone(state.probe), inputVideo = selectVideo(input), actualVideo = selectVideo(output);
     if (plan.validationMode === 'full-preservation-selection') {
       const selection = require('./encode-preservation.cjs').getEncodePreservationSelection(state.preservationSelection, input);
+      const resolveEvidence = selection.colorRepair
+        ? require('./encode-resolve-color.cjs').requireResolveEncodeEvidence(options.resolveEvidence, plan, output) : null;
       const result = validateOutput({ probe: input, color: state.color, duration: state.duration }, output, state.settings,
         { preservationSelection: state.preservationSelection });
       const relationships = output.mediaEvidence.container;
@@ -556,7 +558,8 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
         if (marker.kind !== 'generated' || marker.outputId !== plan.expectedOutput.outputId.toLowerCase()) result.errors.push('Prepared output provenance did not round-trip.');
       }
       return { valid: result.errors.length === 0, errors: result.errors, warnings: [selection.warning],
-        validation: 'full-preservation-selection', decodedEvidenceRequired: false };
+        validation: 'full-preservation-selection', decodedEvidenceRequired: Boolean(resolveEvidence),
+        ...(resolveEvidence ? { resolveEvidence } : {}) };
     }
     let qualified = null, decoded = null;
     if (!plan.compatibilityPath) {

@@ -1,3 +1,9 @@
+- **November 30, 2026 — Regular Windows Resolve Encode.** The stock factory saved the full original-copy export after explicit timed-track consent, with complete picture and audio verification. [Resolve Encode evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-an-original-resolve-export-in-the-regular-windows-factory)
+
+- **November 30, 2026 — Independent TS source hashing.** The six-child comparison matched both per-track digests and clocks. The earlier global order differed, so the receipt remains failed. [Remux timing evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-independent-ts-source-packet-hash-acquisition)
+
+- **November 30, 2026 — Noble notices and Windows package input preflight.** Verified all five exact upstream Linux notice bodies and the earlier clean Windows source baseline. [Noble notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-five-upstream-ffmpeg-notices-from-the-signed-source-archive) · [Windows source preflight](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#verify-updated-windows-package-source-inputs)
+
 - **November 29, 2026 — Remux combined coded-header and packet-hash test.** Each of two held outputs matched all 4,614 original packet hashes and clocks. [Output hash evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#verify-coded-header-checking-and-packet-hashes-in-one-ffmpeg-read)
 
 - **November 29, 2026 — Resource-derived Windows v11 Full AAC copy.** The normal factory saved and independently verified the 150-second CPU holdout using derived resource admission. [Windows v11 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#use-resource-derived-admission-for-longer-windows-full-aac-copy)

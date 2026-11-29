@@ -6,9 +6,10 @@ const { randomUUID } = require('node:crypto');
 const { readSourceIdentity, sameIdentity } = require('./source-identity.cjs');
 const { fingerprintEncodePreservationProbe, fingerprintEncodePreservationIdentity,
   fingerprintEncodePreservationSettings } = require('./encode-preservation.cjs');
+const { RESOLVE_SOURCE_CLASS, verifyResolveContainerColor } = require('./encode-resolve-color.cjs');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
-function prepareEncodePreservation(item, { probe, identity, settings }) {
+async function prepareEncodePreservation(item, { probe, identity, settings, signal }) {
   const plan = this.plan, request = item.operationRequest;
   const described = this.encodePreservationOperations?.describe({ probe, request, settings });
   const grants = [...plan.encodePreservationGrants.values()].filter(value => value.fileId === item.id);
@@ -33,7 +34,11 @@ function prepareEncodePreservation(item, { probe, identity, settings }) {
       reasons: candidate.reasons, target: candidate.target }] : [], omissionDecisionIds: grants.map(value => value.id) };
   if (!described.applicable) throw fail('ENCODE_PRESERVATION_SETTINGS', described.notice);
   if (!grants.length) throw fail('ENCODE_PRESERVATION_DECISION_REQUIRED', 'This source contains a timed timecode track and linked editing/synchronization relationship that cannot be preserved in this Encode output. Review the explicit per-file choice.');
-  const selection = this.encodePreservationOperations.prepare({ probe, sourceIdentity: identity, settings, request,
+  const nativeColor = described.sourceClass === RESOLVE_SOURCE_CLASS
+    ? await verifyResolveContainerColor({ file: identity.canonicalPath, identity,
+      video: probe.streams.find(stream => stream.index === described.videoIndex), signal }) : undefined;
+  if (this.plan !== plan || signal?.aborted) throw fail('CANCELLED', 'The current preparation ended during Resolve source verification.');
+  const selection = this.encodePreservationOperations.prepare({ probe, sourceIdentity: identity, settings, request, nativeColor,
     planId: plan.id, draftId: plan.draft.id, decisionIds: grants.map(value => value.id),
     resolveDecision: value => {
       const grant = plan.encodePreservationGrants.get(value);
@@ -43,6 +48,8 @@ function prepareEncodePreservation(item, { probe, identity, settings }) {
     } });
   item.encodePreservation.status = 'qualified';
   item.warnings = [described.warning];
+  if (nativeColor) item.warnings.push({ code: 'RESOLVE_BT709_LABELS_APPLIED',
+    message: 'The verified MP4 color declaration supplies limited-range BT.709 labels for the decoded video. The app applies those labels before encoding.' });
   return selection;
 }
 

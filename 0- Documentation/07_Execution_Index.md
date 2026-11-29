@@ -1,3 +1,5 @@
+- **November 29, 2026 — [Keyboard range and Narrator](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#enter-an-exact-time-range-with-the-keyboard) and [Linux source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-asar-inputs-and-the-chromium-ffmpeg-source-tree).** Exact preflight and speech evidence, eight ASAR archives and the verified Chromium FFmpeg Git tree.
+
 - **November 29, 2026 — [Parallel hosted regression checks](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md).** Retained Ubuntu chapter diagnostic failures, the exact correction, and the passing push-triggered Windows and Ubuntu jobs.
 
 - **November 29, 2026 — [Electron source and archive custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-exact-upstream-electron-input).** Exact official Linux x64 input and checksum, all 71 planned archive member identities, and the pinned source reference files.

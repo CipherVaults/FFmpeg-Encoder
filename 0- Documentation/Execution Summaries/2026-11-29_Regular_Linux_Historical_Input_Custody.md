@@ -41,3 +41,18 @@ The first common GN check expected declarations or imports. The file assigns val
 | Planned member streaming readback | 254eddbc93ea51392beb13b1953086a2925ddf5595ebf0e6a9a6138f8ced855d |
 | Pinned source reference intake `c9e61b3d-7c40-438e-946b-e8f26c823fc1` | acb1ce6218d517847c9b95a0d73d47bdc846d9650f9f710626655e76a618e922 |
 | Independent common GN blob readback | 0321d5403fc36ffd95652dc668ddf0aea2f9318db2b2573b34ea1028f687e67a |
+
+## Verify the ASAR inputs and the Chromium FFmpeg source tree
+
+The eight exact npm tarballs in the archived Electron acquisition lock now have local custody. All 1,431,176 bytes were obtained from their canonical npm registry URLs. Independent held and named readback matched each archive's size, SHA-256 and SHA-512 npm integrity. The tarballs remain raw and uninstalled. [Archive manifest](../../linux-blue/runtime-recovery-2026-11-19/electron-acquisition.json) · [Exact lock](../../linux-blue/runtime-recovery-2026-11-19/asar-package-lock.json)
+
+The FFmpeg fork that Chromium pins for Electron's media library is held in a separate bare Git repository. It was fetched from the official origin at `2b68d2babae73714846961fb0ee47e3b3d2e39a9`, tree `c60e6b597c312801ce91d81110442d40fbf4d672`. The pinned Chromium DEPS was independently re-read. Strict Git object verification and two tree listings agreed on 11,015 blob paths, including the fork's build inputs and licenses. The pack and index were rehashed through held and named checks. The initial intake was retained after its provisional 10,000-path expectation refused the fetched object set. The successor confirmed the exact 11,015 paths in those same objects. There was no worktree extraction or media-library build. [Official source commit](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/2b68d2babae73714846961fb0ee47e3b3d2e39a9)
+
+| Local record | SHA-256 |
+| --- | --- |
+| ASAR custody `bf5508a1-b15d-469a-ac46-d1c6a6766aba` | 21365c203f970d4e2498854ce714efb24201ce0e6e9d035e0854237a77375436 |
+| FFmpeg bare source readback `9371e12f-bcc6-44c8-bc0c-29e3ff2b71f3` | b9120a62d7f934a7f9a2fbccd384c725a32dde074471205df1ea426bbec5bb51 |
+| FFmpeg tree listing | 23cf8adcee8185847161395bacbbde7f158cadc698956089c6e8f9b0a5ab8491 |
+| Initial intake with refused path count | 5be8df1271071554ecd73977fecb6ca2b5dec4a91daf165c4bae1c38a9b326c7 |
+
+The fork provides one pinned upstream source tree. Electron's applied patch and release-configuration closure, full transitive inputs, and the standalone engine build still require separate verification. The Linux staging forecast alone is 29,842,074,992 bytes free on its actual output filesystem. The hosted regression runners cover source and fixture checks. Native qualification requires a named x64 executor with verified no-egress, enforced scratch and owned process-tree closure. The hosting route and target have yet to be admitted.

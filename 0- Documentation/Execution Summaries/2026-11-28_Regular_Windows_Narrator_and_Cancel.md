@@ -177,3 +177,22 @@ The complete fresh observation and follow-up cadence exceeds the measured 1.936 
 | --- | --- |
 | Native host and cleanup report | 12610f25bf2ab3738c59a6a82afe40175d2c2152e6c6be4575e47da05c4c3b4e |
 | Fresh observation timing | d6401d14f3e14845b4e0f2341ff69f856ccd9ad4474e6c8284f8eb6f88e40a81 |
+
+## Enter an exact time range with the keyboard
+
+On November 29 Cairo, the loose Windows workbench at `5c5fa308d8570c54d50c4415137f28e5dc9abb9c` used the sealed 1,319,723-byte project-generated MOV, SHA-256 `e815826a4cad6579a38ed77d47af786c5eafdf88296eb66352108ba2e2f63257`. The keyboard reached the per-file inspector, opened the range controls, and applied a start with seven decimal places. The inline polite status gave the six-decimal rule. The main snapshot, draft and plan were identical to the preceding Full/Copy refusal. Start remained disabled.
+
+The keyboard correction and Apply retained the included start at 2.198719 s, excluded end at 2.999527 s, and explicit file-level Precision AAC. The sliders represented 2.199 s and 3 s. The initial H.264 CPU slower/CRF 24 request produced the expected qualification refusal. The CPU H.265 slow/CRF 25 reprepare carried both exact microsecond values and file-scoped options through to Ready. The ready file remained unselected with Start disabled. The profile was changed by keyboard and the subsequent Prepare button was clicked.
+
+Narrator Speech Recap showed both boundary labels, the exact values, the two rounded slider values, and the spoken inspection and selection instructions. The inline precision error is proven by the renderer snapshot. Its spoken delivery remains unverified. The screenshots are retained locally. All 15 diagnostic envelopes verified, with one initial Prepare, two reprepares, a completed session and zero encode Starts. The app and Narrator closed, both original and copied sources rehashed, the output folder was empty and the process and lease census was clear. This is loose-app accessibility and preflight evidence. The final packaged display and accessibility checks remain separate.
+
+| Local record | SHA-256 |
+| --- | --- |
+| Native report `6a3943a2-b0fa-49aa-906c-bc52bb18038b` | 7d77682f2fa5617f2af209d8d4a34bfc4684a27fa6ac6f3ca1c02e8f73d3a64c |
+| Seven-decimal refusal snapshot | 0d489307b1186fafa38d63800f38128e801adb91ace78d20747059a6cfc8fa89 |
+| Exact HEVC Ready snapshot | 83637aea25df56ea83305de05a2498828fd3a832d1a60bf88c1eace020080d8c |
+| Range Speech Recap | d96e842d7b14add4a55fcd16b5d8f6eb9455f608e4506dd1abda51e1a7d902f5 |
+| HEVC preparation Speech Recap | 351821396763248057ca0ba44b42dc947fc5c73add820bfd895ff780c1fc0ce7 |
+| Earlier refused owner-PID assertion `558438c7-e0e1-4da7-85e9-1550b35e736d` | 3810887687cdc15f351de8aef24d313213eb58c97053b1819e04cfeba4e47e65 |
+
+The earlier host closed before UI input after expecting the visible Electron process and its Playwright launcher to share a PID. The successor verified the actual parent relationship, exact executable and isolated profile before workbench input.

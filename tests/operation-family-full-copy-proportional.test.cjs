@@ -130,7 +130,6 @@ test('Windows Full copy separates the exact 31-second fixed budget from the prop
   required(() => longer.selector.select({ ...longer.bindings, budget: LEGACY_BUDGET }));
 
   for (const patch of [
-    { duration: 35, mutate: isom },
     { duration: 34 },
     { duration: 34, mutate: source => {
       isom(source);
@@ -148,7 +147,7 @@ test('Windows Full copy separates the exact 31-second fixed budget from the prop
   assert.throws(() => windows({ families: [{ ...long, runtimeIdentity: RUNTIME }] }), /exact Windows pair/);
 });
 
-test('Windows Full copy uses the default factory to choose only the measured longer CPU budget', () => {
+test('Windows Full copy uses the default factory to derive longer CPU budgets within resource limits', () => {
   const manifest = require('../resources/regular-windows-engine-manifest.json');
   const runtime = { ffmpeg: path.resolve('inert-ffmpeg.exe'), ffprobe: path.resolve('inert-ffprobe.exe'), verified: manifest.binaries };
   const controls = createOperationControls({ runtime, stateDir: path.resolve('inert-state') });
@@ -164,16 +163,17 @@ test('Windows Full copy uses the default factory to choose only the measured lon
   const short = candidate(31);
   assert.deepEqual(service.resolveEncodeControls(short.plan, settings), { budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS });
   assert.equal(selection(short).sourcePolicy.id, 'full-sdr-resize-copy-v1');
-  for (const duration of [32, 34]) {
+  for (const duration of [32, 34, 150, 1200, 2009]) {
     const longer = candidate(duration);
     assert.deepEqual(service.resolveEncodeControls(longer.plan, settings), { budget: null, executionBudgetMs: EXECUTION_BUDGET_MS });
     const selected = selection(longer);
-    assert.equal(selected.policyIdentity, 'encode-windows-9.1-v10:2026-11-29:long-full-aac-copy');
+    assert.equal(selected.policyIdentity, 'encode-windows-9.1-v11:2026-11-29:resource-derived-full-aac-copy');
     assert.equal(selected.sourcePolicy.id, WINDOWS_LONG_FULL_COPY);
     assert.equal(isProportionalFamilySelection(selected, longer.plan), true);
     assert.equal(selected.qualification.tolerances.sampleCount, 0);
+    assert.equal(selected.sourcePolicy.maximumExtentUs, duration * 1000000);
   }
-  required(() => selection(candidate(35)));
+  assert.throws(() => selection(candidate(2010)), /Evidence reservation exceeds the current resource capacity/);
 });
 
 test('absent orientation grants only the exact Full copy tuple, including long source',()=>{

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Resource-derived Windows Full AAC copy
+
+The Windows v11 factory saved the fresh 150-second F: holdout with all video timestamps, exact AAC packets, all decoded samples and both codec delay and terminal discard verified. The separate Remux timing-harness scan comparison ran with zero media children and kept the full-service targets open. The Noble source/notice join maps five held component notices to the private build intake. [Windows v11 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#use-resource-derived-admission-for-longer-windows-full-aac-copy)
+
 # 📘 Session checkpoint — November 29, 2026 — Regular Windows v10 Full AAC copy
 
 The default Windows CPU factory published the fresh 32-second F: holdout with exact coded AAC, decoded samples and video timestamps. The independent native read matched the 32,021-tick endpoint. The existing eleven Windows v9 rows carry through. Windows and Ubuntu also passed the previous source batch after a hosted ctime fixture retry fix. The earlier failed test receipt stays recorded. [Regular Windows v10 Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-full-aac-copy-route-in-the-regular-windows-factory) · [Hosted checks](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#verify-the-longer-full-aac-copy-source-batch)

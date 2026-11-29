@@ -25,7 +25,6 @@ const { UHD_FULL_FAMILY_ID: UHD_FULL, UHD_FULL_RESOURCE_POLICY, deriveCfrUhdFull
   WINDOWS_LONG_FLAC_FAMILY_ID: WINDOWS_LONG_FLAC, WINDOWS_LONG_FLAC_RESOURCE_POLICY, deriveWindowsLongFlacResources } = require('./operation-resource-budget.cjs');
 const WINDOWS_LONG_FULL_COPY = 'windows-sdr-full-resize-copy-v1';
 const WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY = 'windows-cfr1080p30-full-to720-copy-resources-v1';
-const WINDOWS_LONG_FULL_COPY_MAX_SECONDS = 34n;
 // Fixed main-owned resource policies; proportional resources do not imply FLAC audio.
 const proportionalResources = new Map([
   [UHD_FULL, { policy: UHD_FULL_RESOURCE_POLICY, derive: deriveCfrUhdFullFlacResources }],
@@ -546,9 +545,8 @@ function requestScope(request, facts, contract, id = FAMILY) {
       : audio.codec_name === 'aac' && audio.profile === 'LC' && audio.sample_fmt === 'fltp'),
   flac ? 'Only 48 kHz stereo pcm_s16le/s16 source audio belongs to the precision-FLAC range family.'
     : 'Only 48 kHz stereo AAC LC/fltp source audio belongs to this family.');
-  if (id === WINDOWS_LONG_FULL_COPY) need(compare(facts.extents.video, rat(FULL_MAX_SECONDS)) > 0n
-    && compare(facts.extents.video, rat(WINDOWS_LONG_FULL_COPY_MAX_SECONDS)) <= 0n,
-  'Long Windows Full copy requires an exact source extent above 31 and through 34 seconds.');
+  if (id === WINDOWS_LONG_FULL_COPY) need(compare(facts.extents.video, rat(FULL_MAX_SECONDS)) > 0n,
+    'The proportional Windows Full-copy family applies to exact source extents above 31 seconds.');
   return id === UHD_FULL ? uhdFullScope(request, facts, contract) : id === FULL || fullCopy ? fullScope(request, facts, contract, fullCopy) : rangeScope(request, facts, contract, flac, proportional, id);
 }
 const BINDINGS = ['plan', 'settings', 'sourceIdentity', 'sourceProbeFingerprint', 'runtimeIdentity', 'environment', 'budget', 'executionBudgetMs'];

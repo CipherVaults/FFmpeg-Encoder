@@ -133,7 +133,7 @@ function windowsFlacRange(settings, environment, primary, companion, resourceBin
 }
 
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v10:2026-11-29:long-full-aac-copy',
+  policyIdentity: 'encode-windows-9.1-v11:2026-11-29:resource-derived-full-aac-copy',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),

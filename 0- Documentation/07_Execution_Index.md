@@ -1,3 +1,9 @@
+- **November 29, 2026 — Resource-derived Windows v11 Full AAC copy.** The normal factory saved and independently verified the 150-second CPU holdout using derived resource admission. [Windows v11 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#use-resource-derived-admission-for-longer-windows-full-aac-copy)
+
+- **November 29, 2026 — Remux timing harness storage scan.** Compared 198 scans with exact byte parity and zero media calls. [Harness scan evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-the-timing-harness-storage-scan)
+
+- **November 29, 2026 — Noble FFmpeg source and notices.** Bound five held static component notices to the 34-file source and patch inventory and the exact hosted build references. [Noble source and notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#match-the-noble-ffmpeg-source-and-component-notices)
+
 - **November 29, 2026 — Windows v10 longer Full AAC copy.** The regular CPU factory saved a fresh 32-second holdout and all complete audio, video and native clock checks passed. [Regular Windows v10 Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-full-aac-copy-route-in-the-regular-windows-factory)
 
 - **November 29, 2026 — Windows Full AAC-copy prospectus.** Verified the 34-second save, all coded audio and decoded samples, and the native Matroska clock from the saved output. [34-second Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-the-34-second-windows-full-aac-copy-prospectus)

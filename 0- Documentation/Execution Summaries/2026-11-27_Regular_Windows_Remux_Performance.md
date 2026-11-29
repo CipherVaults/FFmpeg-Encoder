@@ -817,3 +817,19 @@ The high case requested 54,371,559 fewer bytes. The isolated median high-to-low 
 An independent audit rehashed 16 saved inputs and joined all 18,456 framed rows on exact order, sizes, clocks and key flags. Archived independent raw SHA records also agreed. The projection does not establish absolute native byte positions or preserve observation of original packet validity and functional side data. In-memory controls exercised wrong output positions, corrupt and discard flags, unknown side data, Skip Samples and MPEGTS Stream ID. The position comparison and original packet observation remain part of the complete proof.
 
 The audit recalculated all nine wider timing points and counted the overlapping output checks once. With both the source and output proof windows assigned zero time, four runs still exceed their individual envelopes. For any savings confined to those windows and a fitted slope of at most 6 s/GB, the fixed term in the saved cohort is at least 3.084658 s against 3 s. This bound comes from the lowest possible low-tier median at the observed input size. A uniform reduction reaches the target slope at 78.052703% of both windows. It would still need fixed-cost improvement elsewhere. These are conditional calculations on the saved jobs. The audit ran zero media tools, Starts or publications. The observed result remains 16.529 s/GB. Private audit SHA-256 `5bc0fe586d5096e91a59306af2f51b34a63274c89c6801fa65c9028c5f471497`.
+
+## Compare one sealed-stage probe with the two current probes
+
+A read-only Windows 9.1 diagnostic reopened the three sealed round-zero MP4 outputs from the wide campaign. The two stock calls read ordinary validation metadata and raw AVC and AAC stream headers separately. The alternate combined the same format, stream, chapter, program and group fields with both raw extradata and SHA-256. The retained probes used strict MOV input format, the existing file and pipe protocol list and the header warning level.
+
+All nine comparisons, three per tier, matched the normalized probe and both raw header records. The decoded hex dumps matched the ordinary probe's SHA-256 for the 49-byte AVC and two-byte AAC configuration on each output. All input and working copies rehashed unchanged. All 27 FFprobe children closed with clean diagnostics. Zero Starts or new publications. The shared lease released. The first report SHA-256 is `d7fae00502b232c3f74f05a2ecb9ca09f07e20ab26bea1b8b5083d5201ecd025`.
+
+| Output tier | Two child lifetimes, median sum | Combined child median | Median paired difference |
+| --- | ---: | ---: | ---: |
+| Low | 87 ms | 42 ms | 41 ms |
+| Middle | 135 ms | 77 ms | 58 ms |
+| High | 196 ms | 97 ms | 99 ms |
+
+A separate read-only replay kept the exact nine stdout files with their digests and lengths. All three captured triples independently reproduced the normalized and raw header comparisons. All nine children closed, with zero Starts and released lease. Its report SHA-256 is `03ef228b6795b59e51c75808e9fe17ff5b4a2fdee1b658a6933d025184db4072`.
+
+The stock raw-header probe can overlap native inventory in live service. These isolated child lifetimes do not establish the actual elapsed improvement. The next product experiment must bind the combined capture to the same held stage, keep complete diagnostics and exact native codec and packet checks, and compare publication, refusals and complete service timing. The measured 16.529 s/GB remains above 6 s/GB.

@@ -11,7 +11,8 @@ const { buildEncodeOperation, fingerprintEncodeSource } = require('../src/encode
 const { resolveFileRequest } = require('../src/operation-contract.cjs');
 const { classifyColor } = require('../src/media.cjs');
 function frozenQualifications(label, runtimeIdentity) { return { qualification: { evidenceId: label + ':endpoint', runtimeIdentity, containerDuration: 'matroska-copy-end-plus-codec-delay', tolerances: { videoTimestampUs: 1067, audioTimestampUs: 1042, avSyncUs: 23422, durationUs: 1088, sampleCount: 0 } }, timingQualification: { evidenceId: label + ':interior', runtimeIdentity, videoDurationUs: 1067, audioTimelineUs: 1042, aac: null } }; }
-const { operationCostLimits } = require('../src/encoder-service.cjs');
+const { EncoderService, operationCostLimits } = require('../src/encoder-service.cjs');
+const { createOperationControls, EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
 const { collectOperationEvidence } = require('../src/operation-evidence.cjs');
 // In-memory fixtures only: not measured qualification, process or media execution.
 const RUNTIME = 'a'.repeat(64), settings = { profileId: 'h265-cpu', preset: 'slow', quality: 25 };
@@ -145,6 +146,34 @@ test('Windows Full copy separates the exact 31-second fixed budget from the prop
   assert.throws(() => windows({ duration: 34, range: { startUs: 0, endUs: 1000000 }, mutate: isom }),
     { code: 'ENCODE_PACKET_RANGE_UNQUALIFIED' });
   assert.throws(() => windows({ families: [{ ...long, runtimeIdentity: RUNTIME }] }), /exact Windows pair/);
+});
+
+test('Windows Full copy uses the default factory to choose only the measured longer CPU budget', () => {
+  const manifest = require('../resources/regular-windows-engine-manifest.json');
+  const runtime = { ffmpeg: path.resolve('inert-ffmpeg.exe'), ffprobe: path.resolve('inert-ffprobe.exe'), verified: manifest.binaries };
+  const controls = createOperationControls({ runtime, stateDir: path.resolve('inert-state') });
+  const service = Object.assign(Object.create(EncoderService.prototype), controls);
+  const candidate = duration => fixture({
+    duration, runtimeIdentity: REGULAR_WINDOWS_PAIR, mutate: source => { source.format.tags.major_brand = 'isom'; },
+  });
+  const selection = h => {
+    const bindings = { ...h.bindings, ...service.resolveEncodeControls(h.plan, settings) };
+    return choose({ selector: controls.operationQualifications, bindings }).result;
+  };
+
+  const short = candidate(31);
+  assert.deepEqual(service.resolveEncodeControls(short.plan, settings), { budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS });
+  assert.equal(selection(short).sourcePolicy.id, 'full-sdr-resize-copy-v1');
+  for (const duration of [32, 34]) {
+    const longer = candidate(duration);
+    assert.deepEqual(service.resolveEncodeControls(longer.plan, settings), { budget: null, executionBudgetMs: EXECUTION_BUDGET_MS });
+    const selected = selection(longer);
+    assert.equal(selected.policyIdentity, 'encode-windows-9.1-v10:2026-11-29:long-full-aac-copy');
+    assert.equal(selected.sourcePolicy.id, WINDOWS_LONG_FULL_COPY);
+    assert.equal(isProportionalFamilySelection(selected, longer.plan), true);
+    assert.equal(selected.qualification.tolerances.sampleCount, 0);
+  }
+  required(() => selection(candidate(35)));
 });
 
 test('absent orientation grants only the exact Full copy tuple, including long source',()=>{

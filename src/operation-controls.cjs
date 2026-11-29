@@ -7,7 +7,8 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createHash } = require('node:crypto');
 const { OperationRuntimeObserver, parseNvidiaObservation } = require('./operation-runtime.cjs');
-const { OperationFamilySelector, WINDOWS_FLAC_RANGE } = require('./operation-family.cjs');
+const { OperationFamilySelector, WINDOWS_FLAC_RANGE, WINDOWS_LONG_FULL_COPY, WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY,
+  usesWindowsLongFullCopyBudget } = require('./operation-family.cjs');
 const { openEvidenceStorage } = require('./operation-storage.cjs');
 const { RemuxOperations } = require('./remux-operation.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID } = require('./remux-catalog.cjs');
@@ -102,11 +103,13 @@ const WINDOWS_SUBRIP_RANGE = Object.freeze({
   evidenceIds:Object.freeze([SUBRIP_EXACT,'8c90d6bf-4eba-4c5b-b6e9-c6b17c85d992:off-frame-range',
     'fa4e43fb-3bd7-4fe7-ab45-1d8d6d26832d:stereo','a6bb64f8-12b3-4a27-aa4b-649d9e1c3bac:720p-stereo']),
 });
-function windowsFullCopy(settings, environment, evidence, corroboratingEvidence) {
+function windowsFullCopy(settings, environment, evidence, corroboratingEvidence, resourceBinding = {
+  id: 'full-sdr-resize-copy-v1', budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+}) {
   const endpoint = evidence + ':exact-endpoints', interior = evidence + ':exact-interior';
+  const { id, ...budgetBinding } = resourceBinding;
   return Object.freeze({
-    id: 'full-sdr-resize-copy-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment,
-    budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+    id, runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment, ...budgetBinding,
     qualification: Object.freeze({ evidenceId: endpoint, runtimeIdentity: REGULAR_WINDOWS_PAIR,
       containerDuration: 'matroska-copy-end-plus-codec-delay', tolerances: RESIZE_TOLERANCES }),
     timingQualification: Object.freeze({ evidenceId: interior, runtimeIdentity: REGULAR_WINDOWS_PAIR,
@@ -130,7 +133,7 @@ function windowsFlacRange(settings, environment, primary, companion, resourceBin
 }
 
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v9:2026-11-29:long-precision-flac',
+  policyIdentity: 'encode-windows-9.1-v10:2026-11-29:long-full-aac-copy',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
@@ -149,6 +152,9 @@ const REGULAR_WINDOWS_ENCODE = Object.freeze({
     windowsFlacRange(RESIZE_SETTINGS, null,
       'ca07041e-6e08-4b06-96df-346bec027df3', 'ca07041e-6e08-4b06-96df-346bec027df3:native-corroboration',
       { id: WINDOWS_LONG_FLAC_FAMILY_ID, resourcePolicy: WINDOWS_LONG_FLAC_RESOURCE_POLICY }),
+    windowsFullCopy(RESIZE_SETTINGS, null,
+      'bacd7903-341a-409d-8f21-10ad21e5505e', '6e09e269-abc5-44b9-88f2-03e65966e6ff:verified-service-save',
+      { id: WINDOWS_LONG_FULL_COPY, resourcePolicy: WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY }),
   ]),
 });
 
@@ -160,6 +166,7 @@ function usesRegularEncodeBudget(plan, settings) {
       || settings?.profileId !== RESIZE_SETTINGS.profileId
       || settings.preset !== RESIZE_SETTINGS.preset || settings.quality !== RESIZE_SETTINGS.quality) return false;
   const { request, geometry, range } = plan.contract;
+  if (request.audioPolicy === 'copy') return usesWindowsLongFullCopyBudget(plan, settings);
   if (request.target !== 'matroska' || request.audioPolicy !== 'precision-flac') return false;
   const { width, height } = geometry.source;
   if (!geometry.filterRequired) return range.kind === 'range'

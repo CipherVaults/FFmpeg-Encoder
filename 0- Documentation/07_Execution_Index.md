@@ -1,3 +1,5 @@
+- **November 29, 2026 — Windows v10 longer Full AAC copy.** The regular CPU factory saved a fresh 32-second holdout and all complete audio, video and native clock checks passed. [Regular Windows v10 Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-full-aac-copy-route-in-the-regular-windows-factory)
+
 - **November 29, 2026 — Windows Full AAC-copy prospectus.** Verified the 34-second save, all coded audio and decoded samples, and the native Matroska clock from the saved output. [34-second Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-the-34-second-windows-full-aac-copy-prospectus)
 
 - **November 29, 2026 — Observed Linux Crubit input custody.** Rehashed all 41 registry archives used in the recorded build and sealed 79 notice digests. [Crubit source and notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-observed-linux-x64-crubit-build-inputs)

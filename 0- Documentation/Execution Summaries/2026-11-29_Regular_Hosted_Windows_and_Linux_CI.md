@@ -60,3 +60,5 @@ Windows Server 2022 and Ubuntu 24.04 both passed Shared core on exact integratio
 At `47880f1aa971f9512478d529332b311129849d19`, Ubuntu passed. Hosted Windows reached the four ctime evidence fixtures and observed the original ctime after the first permission change in the 1440p case. The Windows job remains failed. The affected check stopped inside its test setup before testing the collector response. [Original hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46311426201)
 
 The fixture now waits between up to three actual permission transitions when the filesystem reports the same ctime. Before testing the collector it requires changed ctime, identical bytes, and unchanged file identity, link count, birth time and mtime. Ten consecutive Windows passes across all four fixtures confirmed both the pre-collection refusal and the in-collection warning. The change is confined to the test helper.
+
+Both Windows Server 2022 and Ubuntu 24.04 passed the rerun at `e958a4afd403456b7dfcdc8bfa67a0365dcb5695`, including the four ctime checks. [Exact fixed hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46311988758)

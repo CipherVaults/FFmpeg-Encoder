@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Regular Windows v10 Full AAC copy
+
+The default Windows CPU factory published the fresh 32-second F: holdout with exact coded AAC, decoded samples and video timestamps. The independent native read matched the 32,021-tick endpoint. The existing eleven Windows v9 rows carry through. Windows and Ubuntu also passed the previous source batch after a hosted ctime fixture retry fix. The earlier failed test receipt stays recorded. [Regular Windows v10 Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-full-aac-copy-route-in-the-regular-windows-factory) · [Hosted checks](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#verify-the-longer-full-aac-copy-source-batch)
+
 # 📘 Session checkpoint — November 29, 2026 — Longer Windows Full AAC copy
 
 The 34-second CPU Full-copy prospectus saved as Matroska on the Windows 9.1 pair. A fresh three-child inspection of the saved bytes confirmed all video timestamps, intact AAC packets and padding, exact decoded samples, and the native terminal clock. The original failed audit receipt stays retained. F: is the standing approved test location under Milestone Q §18. [34-second Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-the-34-second-windows-full-aac-copy-prospectus)

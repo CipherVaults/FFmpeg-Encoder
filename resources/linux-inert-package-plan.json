@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43609,
-      "sha256": "9dc77c8c5a867969716d4602c79af0948183cd82ea387e2ee9e82fbb0ed5d92e"
+      "sha256": "c66d554d4dbe2ee915b768eed8c2b0868611d71020d374019cc687a33bc90bc5"
     },
     {
       "root": "source",
@@ -1388,8 +1388,8 @@
       "source": "src/operation-controls.cjs",
       "target": "electron/resources/app/src/operation-controls.cjs",
       "group": "application",
-      "bytes": 14565,
-      "sha256": "2b28464a8741a42848d05506bffb6d920f2aad1b9ab8257a6462e581222df1bb"
+      "bytes": 15095,
+      "sha256": "cda73b6369941a84f993ff29a7edcb8ca879ef735d1de642ab132071801d3ae7"
     },
     {
       "root": "source",

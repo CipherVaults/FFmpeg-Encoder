@@ -68,3 +68,35 @@ The exact Electron revision `61f55c4ce540416b3e43f75f6c0f125d22e5e908` and tree 
 | Retained Node key import attempt | ee27109c1505959cbd8116851211ef6f46d289ea23aa44b1b1e9e78ef19505d6 |
 | Signed Node source readback `62199a1d-b7f6-4a2d-bf3e-ac27ce6e97b0` | d8cdd9395bab25b8f3de6fb501774d52656d5801cfc20363a710f2f6d4772165 |
 | Exact Electron source readback `dfab133f-eef6-4527-b53b-22f5f1cc942a` | bcf2b4e175117e4c8ed66c74dc48cdba8d33af6f766d21af746385a01bbabebb |
+
+## Replay the ordered Node patches against the signed Git tree
+
+The official Node annotated tag `f37d7da830134b5314a14ced553273786a2bb4cd` has a verified detached Git tag signature from the pinned release key. It binds commit `955266bfdd854cd280dffd47548673914484e4c0` and tree `4988d1b262c878669f7c32ddb3960752c97d3a10`. An independent signature and tree readback verified all 46,277 Git paths. The filtered Git pack holds the tree and tag. The first full fetch timed out with an empty pack, and the four remaining owned Git processes were identified and closed. [Official Node release](https://github.com/nodejs/node/releases/tag/v24.21.0)
+
+The signed release archive has 33,283 file or symlink entries. Of these, 33,139 match the signed Git tree by mode and object ID, 141 occur only in the release archive, and three differ. The Git tree has another 13,135 paths. The archive therefore supports a separate release source scope. The first comparison stopped at a Windows metadata API discrepancy before reading the archive. The successor matched held and named identity, birth time and modification time across the two observations and used stable change times within each API. All earlier reports remain retained.
+
+An isolated Git index replayed Electron's ordered 67 Node patches, covering 312 diff sections and 199 unique paths. Every first-touch preimage was independently verified against the signed tree. The release archive supplied 189 of the 192 needed old blobs and three exact official Git blobs supplied the rest. The first index applied the first patch's two changes and then stopped before its first recorded checkpoint when Git required an unrelated unchanged blob, `src/.clang-tidy`. The successor used a fresh index, allowed the tree to reference unchanged known base objects and checked every actual changed blob. Each step matched the declared full object IDs and file modes. The final manifest matched the independently derived tree `bb411b4ce4ef3845e0a3f5d784e05f50c5860812`, including the executable mode change for `tools/js2c.cc`. [Electron's pinned Node patch list](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/node/.patches)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Retained full Node Git fetch attempt | `df77512f41414cbfe7d2d9591be22b6db2ca8ea5e906cc2c509c9d9ffd27beea` |
+| Owned fetch process closure | `93468f8ed8b948eb873074bd682c3abd71feefca3712a8802c0f919d547c0ead` |
+| Signed filtered tree `5f9d0b3c-a464-426b-97e3-2e5ecbed881d` | `bf987109bf3cfdefe529d94c4e43edee0147c566f35a0d2e7753583666ce34cb` |
+| Retained archive identity refusal | `abaaaea06a545ee6b4b01ec760e30758be89905a4dd4fbb0d70ed22c6b4b1b5c` |
+| Archive-to-tree report `22a333c1-1bde-42b1-b315-0dff8fcc037d` | `fd2ed2bced914384ecf7f4f631fea5a549abd9aa52fb93445f2bdb83450c3690` |
+| Full archive-to-tree delta | `588a586da83002a983e0d3d27bf1f91b9f2d716c9967b5caa03e8805d1067708` |
+| Retained first index replay | `f827fd6c39c9bd46b42fd43d8603dfa8c0697a92f811eba234d768983382c06a` |
+| Exact patch replay `03a87e71-8751-4fba-9173-ec08238a24da` | `11e1dfab3c49c0716272deda34a8b5f2ce9a734d06651bb770893e27d5167412` |
+
+The Node commit archive completed after the earlier full Git fetch stalled. It is 129,794,005 bytes. A streaming comparison matched all 46,277 signed-tree paths and 46,275 exact blobs. Only the archived bodies for `tools/msvs/find_python.cmd` and `vcbuild.bat` differ. Both exact original bodies were retrieved at the fixed commit, verified against the signed Git object IDs and sealed separately. An independent full archive read attributed the two differences to the committed CRLF rules. Removing only those CRLF conversions in memory reproduced the SHA-256 of both retrieved originals. The signed Node release archive remains a separate verified input. [Official fixed-commit archive](https://codeload.github.com/nodejs/node/tar.gz/955266bfdd854cd280dffd47548673914484e4c0)
+
+The final custody manifest maps all 46,284 patched Node paths to 46,083 exact commit-archive members, two independently pinned original blobs and 199 exact patch objects. It binds each final path, mode and Git blob ID to the bytes already held. The retained patch-object stores and their recorded alternate are part of this custody. No checkout was assembled or executed. The release toolchain, other Electron and Chromium transitive inputs, clean Linux build, named native executor and candidate package remain open.
+
+| Local record | SHA-256 |
+| --- | --- |
+| Fixed-commit archive acquisition `f0b05141-576e-44ce-8206-da7423919779` | `417db96f2124f367ea3adc4fcdb389e2e327e5b900102af0a08172816fe3da17` |
+| Fixed-commit archive | `268f2adf7ca8ce9c21a0d1a43a268ea701a029a4b7a835ee56d934d29b121b57` |
+| Fixed-commit archive against the signed tree `03b775dc-3e78-43da-8d79-946782acbe24` | `1dbc11bd059bf77b2c5f0481fc8c906429f518b8528bda01ef342ccf6785d291` |
+| Two exact signed-tree blobs `04099f92-ad36-4b82-8bf7-dc335e0e02ca` | `5814737b87fdfeff64c5bad1f9b2522ac0363f8221ebdae4175de1224f281334` |
+| Patched Node custody `342fc6ea-8090-4b54-9b62-d9a2d92b10d2` | `7e4ff58321b4132d07a040eeac8e62d5eb77342024c50513131d611d587792ec` |
+| Patched Node source manifest | `ca86b97feb3ea8a75c08e45503204242f5c9fc3db078591b9e3ef59ba50894fb` |

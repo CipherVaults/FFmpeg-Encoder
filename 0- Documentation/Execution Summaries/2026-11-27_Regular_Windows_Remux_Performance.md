@@ -667,3 +667,25 @@ The two individually sealed F: outputs from the current matched run were read fo
 Overlapping the complete reads supports only a small scheduling gain on these warm samples. The separate full-byte late seal remains a material product check. The product retains the existing serial reads for this measured saving. Compare larger source and output packet critical paths against the unchanged 6 s/GB target.
 
 Direct report `seal-edit-timing-c5eefc70-bafd-4c34-8f4b-3e268c28ffd7` SHA-256 `cd4d27342ce2fa15513069ff6797b4b53064ad5e822b2c4104d02f0c028e76b0`.
+
+## Compare the combined path with live held proof
+
+Two read-only comparisons added the live held-native packet read, exact independent row comparison and report handling to the earlier tool-only test. Both used the same sealed outputs from `2ff2693e-782f-476e-ac91-a7e17aeabff7` and the same pinned Windows 9.1 pair. All 4,614 packet records per file, clip hashes, rational timestamps, packet order and byte counts matched. The first run synchronized the owned capture on disk within the measurement. The control retained and verified the same captures after the measurement. Both baselines ran the existing hashed FFprobe and coded-header FFmpeg commands.
+
+| Timed scope | Current high / low medians | Combined high / low medians |
+| --- | ---: | ---: |
+| With synchronized capture | 2,185.795 / 877.257 ms | 3,625.752 / 1,133.436 ms |
+| In memory, ordered packet joins | 718.086 / 301.924 ms | 713.954 / 397.284 ms |
+| In memory, deferred digest joins | 718.086 / 301.924 ms | 741.000 / 413.077 ms |
+
+The synchronized capture comparison increased the high-to-low spread by 1,183.777 ms. In the in-memory control, the ordered combined path improved the high point by 4.132 ms and slowed the low point by 95.360 ms. The deferred variant slowed both points. Across the two runs, all 40 children closed with a peak of two per run. The independent audit rehashed 32 artifacts and checked all closures.
+
+A third read-only run kept the current tools and overlapped writing one stdout chunk with parsing and its awaited held-native comparison. Both operations joined before the next chunk was admitted. The final capture sync was measured separately. All 16 children closed, and the complete captures and proof rows matched. High and low medians moved from 533.351 and 257.844 ms to 497.300 and 240.174 ms. The change in spread was 18.381 ms. One current high observation beat both overlap observations.
+
+These results keep the existing production path in place. Both alternatives lack a dependable size-dependent gain. The three comparisons ran with zero Starts and preserved the two sealed outputs. They leave endpoint decodes, production scheduling and the late seal outside the timed scope. The last full-service measurement remains 8.868 s/GB against 6 s/GB, with 274.407 ms still needed at the measured spread.
+
+| Local report | SHA-256 |
+| --- | --- |
+| Synchronized capture `8b156913-4c55-47f7-8ab3-d9b0d4417eb6` | `326407a826abb49b6b09c823d95a04b56d69a65a1420904910fadefe2e17c603` |
+| In-memory control `679e244f-503e-4e67-93e9-7c75cd928d2c` | `75e3c869ebde75362b3d3ae242e9a96491f6b472631bcded9c6bd08aa0000ac7` |
+| One-chunk capture overlap `f4e344d1-b0c1-4c77-b9c3-20731ae792cc` | `ac8ea9f0e6b4b0e4a2b65e68e99d0fa45ae8c94d12cbb3ecd22de9a7456c1753` |

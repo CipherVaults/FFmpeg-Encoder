@@ -50,3 +50,7 @@ Six Windows packaging input cases also passed locally. The Windows matrix checks
 The portable smoke runner still expects the previous `0.6.0` artifact and older application interface. Use the current acceptance matrix and exact final inputs for S. Installer, portable and native acceptance remain open. This change only runs existing controlled checks and does not build or launch an artifact.
 
 Both hosted platforms passed on `362a6bda306106005465b96eb47523f217c27e96`, tree `6bd0c626f3139fb05f8e99799f414f8903f1b9df`. The diagnostics step passed on both. The package input step passed on Windows and was skipped by its Ubuntu condition. [Exact hosted results](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46244456981)
+
+## Verify the Windows Precision FLAC source batch on both runners
+
+Windows Server 2022 and Ubuntu 24.04 both passed Shared core on exact integration tip `dbcca0a8ba48056fbc29d636ed45f5b9c221411e`. The matrix ran the regular Windows family and owned scratch checks and the two portable ctime fixtures. The Ubuntu leg ran the existing native Linux shell, injected runtime and inert package-source checks. Qualification for the physical Windows CPU and NVIDIA media cases comes from their own exact service receipts. The Linux private engine and clean-target verification remain open. [Exact hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46302476429)

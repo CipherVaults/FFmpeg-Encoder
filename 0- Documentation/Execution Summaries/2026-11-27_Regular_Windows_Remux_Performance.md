@@ -874,4 +874,19 @@ Storage comparison `db376257`, receipt SHA-256 `bfa2894c835d9b46bc641b5843681f27
 
 The final bytes then saved both sealed 1080p30 TS tiers through normal Windows 9.1 on a test profile with 1,000 retained folders. All 1,800 AVC and 2,814 AAC packet rows per file, exact clocks, native sample maps and both decoded endpoint witnesses matched the earlier normal proof. Both output hashes and both final storage receipts were checked. All 22 children closed, maximum two live, and the diagnostic owner and F: lease released. Report `7ec54401`, SHA-256 `009397c746753c3b80871d471ab34dd46f1c3e55ba98a5417c17c314bc590ed3`. The configured floor applied to F:, with D: free space sampled separately. The measured full times excluding the copy child were 15.274 and 17.112 s on this populated instrumented profile. There is no same-profile stock service arm. The 6 s/GB and 3-second fixed targets remain open. Keep the earlier 14.964 s/GB stock measurement and its exact applicability.
 
+## Measure the stock FFprobe packet-hash option
+
+November 29, 2026 Cairo. Reran the exact stock full-packet FFprobe commands on four sealed project-owned copies on F:. Each cell ran three paired orders. The only difference within a pair was the `-show_data_hash sha256` option. Every pair matched all 4,614 ordered packet rows after removing only `data_hash` from its full capture. The two saved output transcripts matched the archived hash-on captures byte for byte. Each arm observed all 1,800 video and 2,814 audio packets with the expected complete payload sizes. The extra hash field added 466,014 stdout bytes in every pair.
+
+| Owned fixture | Hash on, median child time | Hash off, median child time | Median paired difference |
+| --- | ---: | ---: | ---: |
+| Low TS source | 180.770 ms | 118.502 ms | 48.676 ms |
+| Low MP4 output | 156.077 ms | 92.719 ms | 65.678 ms |
+| High TS source | 1,157.620 ms | 343.324 ms | 814.296 ms |
+| High MP4 output | 1,112.022 ms | 305.931 ms | 795.382 ms |
+
+The difference includes hashing, extra JSON formatting and pipe drainage. The isolated high-to-low contrast across both components is 1.495 s versus 2.449 s excess observed in the full stock run. A separate optimistic projection retains the measured coded-header overlap. After crediting the lab differences it still leaves 1.129 s above the allowed spread. Keep complete packet SHA-256, coded-header validation, exact clocks and endpoint decodes in the normal service. The retained full-service result is 14.964 s/GB and 4.381 s fixed against targets of 6 s/GB and 3 s. The component timings apply only to the four sealed inputs and the current stock FFprobe.
+
+Receipt `a4b795c0-ff65-4632-9c0e-037e5b641f93`, SHA-256 `660f169ee7f90ed21a8ed5c4e9ce179e23029c710dc1bfea9392c17a7e91be1b`. All 24 exact FFprobe children closed with peak concurrency one. There were zero app Starts or outputs published. All module seals matched and the lease released. The durable capture-list SHA-256 is `833010945751c20c30e677acfa85fc94900324107da1cae5fbf4e18174c040a5`.
+
 The first exact hosted run, [46288874534](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46288874534), passed Ubuntu. The Windows runner passed the descendant and iterator checks but showed that one test's precise source replacement expected LF in a CRLF checkout. The replacement fixture now normalizes line endings before compiling the deliberately altered test module. Keep the failed run. The production module, runtime data and both live proofs have the same recorded bytes.

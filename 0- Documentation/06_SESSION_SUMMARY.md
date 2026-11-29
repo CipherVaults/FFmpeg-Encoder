@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Remux packet-hash component
+
+Twenty-four stock FFprobe reads on four sealed F: copies matched all packet metadata in each pair after removing only the hash field. The high-size difference was about 0.8 seconds per child. The full-service rate and fixed term remain above target. Shared core passed Windows and Ubuntu on the exact v8 integration tip. [Remux measurement](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-the-stock-ffprobe-packet-hash-option) · [Hosted evidence](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#verify-the-windows-precision-flac-source-batch-on-both-runners)
+
 # 📘 Session checkpoint — November 29, 2026 — Windows Precision FLAC and Noble inputs
 
 The current Windows factory saved six fresh cases under v8 on CPU and the measured NVIDIA device. Each selected PCM range matched independently read source bytes and native sample totals. The earlier 12 prospective saves and two failed receipts retain their own evidence. A private Noble prestage independently matched all 137 pinned inputs. The receiving build, private engine and clean-target checks remain open. [Precision FLAC evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-windows-precision-flac-in-the-standard-factory) · [Noble input evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-offline-noble-build-input-set)

@@ -161,6 +161,21 @@ run x265-link /usr/bin/gcc -std=c17 -Wall -Wextra -Werror build/x265-depths.c \
   -o build/x265-depths "${x265_pkg[@]}"
 run x265-depths ./build/x265-depths
 
+# libm is a linker script in the pinned Noble libc development package.
+# Its vector math library comes from the matching signed libc6 archive.
+libmvec=/usr/lib/x86_64-linux-gnu/libmvec.so.1
+test "$(dpkg-query -W -f='${Version}' libc6:amd64)" = '2.39-0ubuntu8.12'
+printf '%s  %s\n' '0d658201b7db51447c7b860f3d9eddb04017439955f7b13d28541d609012c32d' "$libmvec" \
+  | sha256sum --strict --check
+readelf -dW "$libmvec" | grep -F 'Library soname: [libmvec.so.1]'
+
+allow_system_library() {
+  case "$1" in
+    libc.so.6|libm.so.6|libmvec.so.1|libgcc_s.so.1|libstdc++.so.6|libatomic.so.1) ;;
+    *) printf 'Unexpected dynamic dependency %s\n' "$1" >&2; return 1 ;;
+  esac
+}
+
 (
   cd source/ffmpeg
   if ! run ffmpeg-config ./configure --prefix=/usr --cc="$CC" --cxx="$CXX" \
@@ -182,12 +197,22 @@ run x265-depths ./build/x265-depths
     readarray -t needed < <(sed -nE 's/.*\(NEEDED\).*\[([^]]+)\].*/\1/p' "$work/logs/$bin.dynamic")
     test "${#needed[@]}" -ge 2
     for library in "${needed[@]}"; do
-      case "$library" in
-        libc.so.6|libm.so.6|libgcc_s.so.1|libstdc++.so.6|libatomic.so.1) ;;
-        *) printf 'Unexpected dynamic dependency %s\n' "$library" >&2; exit 1 ;;
-      esac
+      allow_system_library "$library"
     done
-    /usr/bin/env -i LC_ALL=C PATH=/bin:/usr/bin /lib64/ld-linux-x86-64.so.2 --list "./$bin"
+    ldd_report="$work/logs/$bin.loader"
+    /usr/bin/env -i LC_ALL=C PATH=/bin:/usr/bin /lib64/ld-linux-x86-64.so.2 --list "./$bin" > "$ldd_report"
+    cat "$ldd_report"
+    while read -r library arrow location _; do
+      case "$library" in
+        linux-vdso.so.1|/lib64/ld-linux-x86-64.so.2) continue ;;
+      esac
+      allow_system_library "$library"
+      test "$arrow" = '=>'
+      case "$location" in
+        /lib/x86_64-linux-gnu/"$library"|/usr/lib/x86_64-linux-gnu/"$library") ;;
+        *) printf 'Unexpected loader path %s\n' "$location" >&2; exit 1 ;;
+      esac
+    done < "$ldd_report"
     readelf -VW "$bin" > "$work/logs/$bin.versions"
     grep -oE '(GLIBCXX|GLIBC|CXXABI)_[0-9.]+' "$work/logs/$bin.versions" | sort -Vu | tail -n 12
     "./$bin" -version > "$work/logs/$bin.version"

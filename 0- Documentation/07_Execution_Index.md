@@ -1,3 +1,5 @@
+- **November 29, 2026 — Prospective Windows NVIDIA Full copy.** Both original endpoints kept exact AAC packets and decoded PCM. The separate A saved-file review completed the independent checks while preserving the failed first receipt. [Prospective Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#measure-nvidia-full-copy-on-regular-windows)
+
 - **November 29, 2026 — Regular Windows longer NVIDIA Precision AAC.** Four prospective and four default saves, exact counts and source clocks, plus 1 µs boundary refusals and a fresh zero-discard holdout. [Long NVIDIA AAC evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-long-nvidia-precision-aac-in-the-regular-service)
 
 - **November 29, 2026 — Regular Windows short NVIDIA Precision AAC.** Two prospective and four default saves with exact complete clocks, the 3-second/zero-tail controls and current producer evidence. [Regular Windows NVIDIA AAC evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-short-nvidia-precision-aac-in-the-regular-service)

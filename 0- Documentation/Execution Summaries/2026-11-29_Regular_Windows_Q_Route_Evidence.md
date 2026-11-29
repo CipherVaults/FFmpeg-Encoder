@@ -21,6 +21,22 @@ The historical matrix consists of three short SDR precision-AAC range cells (CPU
 
 The Windows 9.1 v5 catalog qualifies two distinct Precision AAC envelopes on the measured RTX 5060 and driver 621.40. The 1080p30 short envelope preserves its 3-second limit and four default saves. The original longer B/C/D/D-keep source shapes passed four prospective and four default saves, including a 30-second prospective selection and fresh default proof of zero terminal discard. The other specialized NVIDIA families remain open. [Long NVIDIA AAC evidence](2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-long-nvidia-precision-aac-in-the-regular-service)
 
+## Measure NVIDIA Full copy on regular Windows
+
+The two retained original Q2b endpoints passed the current 9.1 service with an injected prospective catalog for the exact RTX 5060, driver 621.40 and p5/CQ25. The request encodes the complete 1080p30 video to 720p in Matroska and copies the original 48 kHz stereo AAC. The service and then the independent readback used the existing bounds of 1,067 µs video, 1,042 µs audio, 2,109 µs A/V sync, and 1,088 µs duration with zero sample difference.
+
+| Source | Resized video frames | Identical ordered AAC packets | Identical decoded samples per channel |
+| --- | ---: | ---: | ---: |
+| A, 10-second MP4 | 300 | 470 | 480,000 |
+| E, 31-second MOV | 930 | 1,455 | 1,488,000 |
+
+The service sealed ordered packet payload, priming/padding and decoder-header evidence. Independent packet and decoder-header checks matched, with at most one third of a millisecond packet PTS movement. The complete decoded audio had identical f32le hashes in each source/output pair. Source and output hashes remained stable. A shortened Full-copy request was refused before Start.
+
+- `1e91ae76-84fc-4243-bd82-087d7760f307`, report SHA-256 `4a6ba81e2093adf84197036ab4ac464916e9b10a378a8c1c4890ec7882013ee4`, remains failed overall. Its A save and exact PCM already completed. The independent packet pass stopped because the script assumed a streaming-only capture field on a buffered response. The service closed 69 tracked children and three read-only calls, and released the lease.
+- `95dbab19-02d0-4c75-9eb9-6b67b7a16c74`, report SHA-256 `e69e61106f39f039a64611839a39c62745d60d903cb1d09487cd4642196a29a2`, completed A's saved-file packet and full-frame readback with zero replay Starts. It performed one new Start for E and completed its independent checks. The service closed 76 tracked children and four read-only calls, and released the lease.
+
+This proves the prospective NVIDIA device cell on the current 9.1 pair. The standard Windows factory admission, fresh normal-factory checks, the CPU Full-copy cell, and the independent Precision FLAC requirement remain open.
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

@@ -1,0 +1,47 @@
+name: Build FFmpeg in a disposable Noble root
+
+on:
+  workflow_call:
+    outputs:
+      ffmpeg:
+        description: SHA-256 of ffmpeg
+        value: ${{ jobs.build.outputs.ffmpeg }}
+      ffprobe:
+        description: SHA-256 of ffprobe
+        value: ${{ jobs.build.outputs.ffprobe }}
+      configuration:
+        description: SHA-256 of the three configuration digest records
+        value: ${{ jobs.build.outputs.configuration }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'CipherVaults/FFmpeg-Encoder' && github.ref == 'refs/heads/codex/v0.7-windows-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 37
+    outputs:
+      ffmpeg: ${{ steps.build.outputs.ffmpeg }}
+      ffprobe: ${{ steps.build.outputs.ffprobe }}
+      configuration: ${{ steps.build.outputs.configuration }}
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the pair offline and test the completed binaries
+        id: build
+        run: |
+          set -euo pipefail
+          receipt=$(mktemp "$RUNNER_TEMP/ffmpeg-noble-engine.XXXXXXXX")
+          bash scripts/verify-hosted-noble-toolchain.sh --engine | tee "$receipt"
+          for bin in ffmpeg ffprobe; do
+            mapfile -t rows < <(awk -v bin="$bin" '$1=="ENGINE_SHA256" && $2==bin && NF==3 {print $3}' "$receipt")
+            [[ "${#rows[@]}" == 1 && "${rows[0]}" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s=%s\n' "$bin" "${rows[0]}" >> "$GITHUB_OUTPUT"
+          done
+          config_rows=$(awk '$1=="ENGINE_CONFIG_SHA256" && NF==3 && length($3)==64 && $3 ~ /^[0-9a-f]+$/ {print $2, $3}' "$receipt")
+          test "$(awk '{print $1}' <<< "$config_rows")" = $'config.h\nconfig_components.h\nffbuild/config.mak'
+          read -r configuration _ < <(sha256sum <<< "$config_rows")
+          printf 'configuration=%s\n' "$configuration" >> "$GITHUB_OUTPUT"

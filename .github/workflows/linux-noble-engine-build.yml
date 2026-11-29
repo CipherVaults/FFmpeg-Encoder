@@ -1,0 +1,54 @@
+name: Linux offline FFmpeg pair
+
+on:
+  push:
+    branches: [codex/v0.7-windows-integration]
+    paths:
+      - '.github/workflows/linux-noble-engine-build*.yml'
+      - 'scripts/build-noble-engine.sh'
+      - 'scripts/noble-x265-archive-version.patch'
+      - 'scripts/verify-hosted-noble-toolchain.sh'
+      - 'scripts/ubuntu-lock/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-noble-engine-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-a:
+    name: Clean build A
+    if: github.repository == 'CipherVaults/FFmpeg-Encoder'
+    uses: ./.github/workflows/linux-noble-engine-build-job.yml
+  build-b:
+    name: Clean build B
+    if: github.repository == 'CipherVaults/FFmpeg-Encoder'
+    uses: ./.github/workflows/linux-noble-engine-build-job.yml
+  compare:
+    name: Compare both binary pairs and build configurations
+    needs: [build-a, build-b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require bit-for-bit equality
+        env:
+          FFMPEG_A: ${{ needs.build-a.outputs.ffmpeg }}
+          FFMPEG_B: ${{ needs.build-b.outputs.ffmpeg }}
+          FFPROBE_A: ${{ needs.build-a.outputs.ffprobe }}
+          FFPROBE_B: ${{ needs.build-b.outputs.ffprobe }}
+          CONFIG_A: ${{ needs.build-a.outputs.configuration }}
+          CONFIG_B: ${{ needs.build-b.outputs.configuration }}
+        run: |
+          set -euo pipefail
+          for name in FFMPEG FFPROBE CONFIG; do
+            a="${name}_A"
+            b="${name}_B"
+            [[ "${!a}" =~ ^[0-9a-f]{64}$ && "${!b}" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s A %s\n%s B %s\n' "$name" "${!a}" "$name" "${!b}"
+            if [[ "${!a}" != "${!b}" ]]; then
+              printf '%s mismatch\n' "$name" >&2
+              exit 1
+            fi
+          done

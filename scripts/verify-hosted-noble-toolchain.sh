@@ -6,6 +6,7 @@ base_image=ubuntu-base-24.04.5-base-amd64.tar.gz
 base_sha=e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86
 input=/opt/noble-input
 guard=/opt/verify-toolchain.sh
+engine_builder=/opt/build-engine.sh
 
 verify_isolation() {
   local outside_net=$1 outside_pid=$2 socket_path=$3 interfaces
@@ -65,6 +66,8 @@ CPP
 
 provision() {
   test "$(id -u)" -eq 0
+  local mode=$4
+  [[ "$mode" == smoke || "$mode" == engine ]]
   verify_isolation "$1" "$2" "$3"
   (cd "$input"; sha256sum --check --quiet archives.sha256)
   sha256sum --check --quiet "$input/base.status.sha256"
@@ -156,10 +159,15 @@ APT
     --inh-caps=-all --ambient-caps=-all \
     /usr/bin/env -i HOME=/work PATH=/usr/bin:/bin LC_ALL=C /bin/bash "$guard" --compiler
   printf '%s\n' 'Clean Noble C and C++ compiler smoke passed.'
+  if [[ "$mode" == engine ]]; then
+    /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
+      --inh-caps=-all --ambient-caps=-all \
+      /usr/bin/env -i HOME=/work PATH=/usr/bin:/bin LC_ALL=C /bin/bash "$engine_builder"
+  fi
 }
 
 make_root() {
-  local stage=$1 image=$2 target=$3 outside_net=$4 outside_pid=$5 socket_path=$6 self=$7
+  local stage=$1 image=$2 target=$3 outside_net=$4 outside_pid=$5 socket_path=$6 self=$7 mode=$8
   local owner
   owner=$(dirname "$stage")
   [[ "$$" == 1 && "$(id -u)" == 0 ]]
@@ -190,6 +198,12 @@ make_root() {
   for file in ubuntu.gpg archives.sha256 transaction.tsv installed.tsv roots.txt base.status.sha256; do
     install -m 0644 "$stage/$file" "$target$input/"
   done
+  if [[ "$mode" == engine ]]; then
+    install -m 0644 "$stage/build-engine.sh" "$target$engine_builder"
+    cp -r "$stage/engine" "$target$input/"
+    find "$target$input/engine" -type d -exec chmod 0755 {} +
+    find "$target$input/engine" -type f -exec chmod 0644 {} +
+  fi
   mount -t proc -o ro,nosuid,nodev,noexec proc "$target/proc"
   mount -t tmpfs -o nosuid,noexec,size=65536,mode=755 tmpfs "$target/dev"
   mknod -m 0666 "$target/dev/null" c 1 3
@@ -212,20 +226,31 @@ make_root() {
     --bounding-set=-all,+chown,+dac_override,+fowner,+fsetid,+kill,+setgid,+setuid \
     --inh-caps=-all --ambient-caps=-all \
     /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
-    /bin/bash "$guard" --provision "$outside_net" "$outside_pid" "$socket_path" </dev/null
+    /bin/bash "$guard" --provision "$outside_net" "$outside_pid" "$socket_path" "$mode" </dev/null
 }
 
 case "$*" in
   --compiler) verify_compiler; exit ;;
 esac
-if [[ "$#" == 4 && "$1" == --provision ]]; then shift; provision "$@"; exit; fi
-if [[ "$#" == 8 && "$1" == --make-root ]]; then shift; make_root "$@"; exit; fi
+if [[ "$#" == 5 && "$1" == --provision ]]; then shift; provision "$@"; exit; fi
+if [[ "$#" == 9 && "$1" == --make-root ]]; then shift; make_root "$@"; exit; fi
+mode=smoke
+minimum_gib=5
+image_size=3G
+limit=420
+if [[ "$#" == 1 && "$1" == --engine ]]; then
+  mode=engine
+  minimum_gib=6
+  image_size=4G
+  limit=1500
+  shift
+fi
 test "$#" -eq 0
 test "$(uname -sm)" = 'Linux x86_64'
 test "$(id -u)" -ne 0
 parent=$(realpath -e "$RUNNER_TEMP")
 test -d "$parent"
-test "$(df -B1 --output=avail "$parent" | tail -n 1)" -ge $((5 * 1024 ** 3))
+test "$(df -B1 --output=avail "$parent" | tail -n 1)" -ge $((minimum_gib * 1024 ** 3))
 sudo -n unshare --mount --propagation private --net --pid --fork --kill-child --ipc --uts /bin/true
 self=$(realpath -e "$0")
 script_dir=$(dirname "$self")
@@ -239,21 +264,27 @@ umask 077
 
 timeout --signal=TERM --kill-after=10 300 \
   /usr/bin/python3 -EsB "$script_dir/ubuntu-lock/stage-noble-toolchain.py" "$staged"
+if [[ "$mode" == engine ]]; then
+  timeout --signal=TERM --kill-after=10 180 \
+    /usr/bin/python3 -EsB "$script_dir/ubuntu-lock/stage-noble-engine.py" "$staged/engine"
+  install -m 0644 "$script_dir/build-noble-engine.sh" "$staged/build-engine.sh"
+  sha256sum "$staged/build-engine.sh"
+fi
 /usr/bin/python3 -IB - "$outside_socket" <<'PY'
 import socket, sys
 with socket.socket(socket.AF_UNIX) as sentinel:
     sentinel.bind(sys.argv[1])
 PY
 test -S "$outside_socket"
-fallocate -l 3G "$image"
+fallocate -l "$image_size" "$image"
 mkfs.ext4 -q -F -m 0 "$image"
 outside_net=$(readlink /proc/self/ns/net)
 outside_pid=$(readlink /proc/self/ns/pid)
 set +e
 sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
-  timeout --signal=TERM --kill-after=10 420 \
+  timeout --signal=TERM --kill-after=10 "$limit" \
   unshare --mount --propagation private --net --pid --fork --kill-child=SIGKILL --ipc --uts \
-  /bin/bash "$self" --make-root "$staged" "$image" "$rootfs" "$outside_net" "$outside_pid" "$outside_socket" "$self"
+  /bin/bash "$self" --make-root "$staged" "$image" "$rootfs" "$outside_net" "$outside_pid" "$outside_socket" "$self" "$mode"
 result=$?
 set -e
 test -S "$outside_socket"

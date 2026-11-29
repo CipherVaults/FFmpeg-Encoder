@@ -1,0 +1,16 @@
+--- a/source/cmake/Version.cmake
++++ b/source/cmake/Version.cmake
+@@ -53,10 +53,11 @@
+     message(STATUS "GIT_EXECUTABLE ${GIT_EXECUTABLE}")
+     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../.git)
+         set(GIT_ARCHETYPE "0")
+-    elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../x265Version.txt)
+-        set(GIT_ARCHETYPE "1")
+     endif()
+ endif(GIT_FOUND)
++if(NOT DEFINED GIT_ARCHETYPE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../x265Version.txt")
++    set(GIT_ARCHETYPE "1")
++endif()
+ if(HG_ARCHETYPE)
+     #Read the lines of the archive summary file to extract the version
+     message(STATUS "SOURCE CODE IS FROM x265 HG ARCHIVED ZIP OR TAR BALL")

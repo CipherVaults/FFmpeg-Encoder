@@ -64,3 +64,7 @@ The fixture now waits between up to three actual permission transitions when the
 Both Windows Server 2022 and Ubuntu 24.04 passed the rerun at `e958a4afd403456b7dfcdc8bfa67a0365dcb5695`, including the four ctime checks. [Exact fixed hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46311988758)
 
 Both hosted jobs also passed on the resource-derived Windows v11 tip `b76e1f77e897fd210e784aa94bbc3ddd7ca0e6f6`. The physical 150-second Encode proof has its own receipt. [Exact v11 hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46314712995)
+
+## Verify updated Windows package source inputs
+
+November 30, 2026 Cairo. At the clean integration checkpoint `61bfbc004ec848e1e039bc7c108cdb9e9b239db6`, all 124 selected tracked sources matched their Git blobs and the 24 loose FFmpeg notice bodies matched the runtime manifest. The 2,698,217-byte source set has canonical manifest SHA-256 `cc7ebe289b4f1353de3d1f1cef2f501296d05cb67d6e86615dd80e900d07ae01`. The private 5,598-byte preflight receipt SHA-256 is `e800e1df37f25ad8e7c597ff8976f76cac927d8a9deee15fd31e3fdc9be95893`. It records Electron 44.7.0 and the local packager metadata. Final-source regression and Q/R verification precede package manufacture.

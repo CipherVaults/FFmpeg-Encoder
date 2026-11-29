@@ -1,0 +1,29 @@
+name: Linux Siso build-input proof
+
+on:
+  push:
+    branches: [codex/v0.7-windows-integration]
+    paths:
+      - '.github/workflows/linux-siso-inputs.yml'
+      - 'scripts/verify-hosted-siso.sh'
+      - 'scripts/stage-locked-siso-proxy.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-siso-inputs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-siso:
+    name: Test and build pinned Siso offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the reviewed input proof
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify inputs and compare isolated Siso builds
+        run: bash scripts/verify-hosted-siso.sh

@@ -174,3 +174,22 @@ Chromium's fixed `build/` subtree `9f0de54ea904b8016003de9821025cbbb03304f1` has
 | Locked proxy `go-proxy-eccfff816eb8` | `87ae54c5902f8cc1457f1cd2bb6d4e32701fd4502ab2ad1f202c37e8e242a849` |
 | Chromium build subtree archive | `ab7dff21d2d59a04fa51e93cfffec225fa4b238865df3c0e415f61d946a29ecf` |
 | Chromium build subtree `0a7fef43-e991-44ca-a3e3-6d9d0a8ec920` | `acb4c03d2b7f0a5e18e06cb44f150537d25b3d59ef74f60609c6c2f219d1605f` |
+
+## Verify a hosted offline Siso build
+
+GitHub's Ubuntu 24.04 runner checked source `57835c36eb92c79e9ad307bcccfdc8eff391e681`. The workflow verified the pinned Go 1.26.5 archive, the exact patched Siso tree, and 909 proxy files containing 577 Go checksums. The 184,758,578-byte proxy projection reproduced SHA-256 `58319b7e9e123b535b457bd9bb38aad497ba649837853d5c6c883558df7a9445`.
+
+The job verified loopback-only IP networking and refusal of an external connection, then ran the Siso spawn-helper and local-execution tests. Two clean compile caches produced equal Linux x64 Siso tools, 62,115,255 bytes each, SHA-256 `50169ab8bfe34b7b0045497d1b2da73c6acf2146c67c5525e5761e5ac531cb49`. The process namespace closed. Both local builds stayed in temporary runner storage. Host pathname sockets outside the masked locations were outside the IP-isolation check. This establishes the repeatability of a supporting tool. The original Electron Siso cache binary, complete Electron inputs, named Linux executor and package qualification remain open. [Hosted Siso proof](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46221254042)
+
+## Verify the signed Ubuntu Base archive
+
+Authenticated Canonical's Noble checksum manifest using an isolated GnuPG verifier and the full published signing fingerprint `843938DF228D22F7B3742BC0D94AA3F0EFE21092`. The independently checked manifest and the local verifier agreed. The retained amd64 Ubuntu Base archive is 30,028,293 bytes, SHA-256 `e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86`. All four retained input files were rehashed from disk. The initial Windows signature invocation misread a drive-qualified keyring path and stopped before downloading the archive. That receipt is retained. The successor passed with the verifier's native path syntax. [Official Noble Base release](https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/) · [Canonical's signing keys](https://documentation.ubuntu.com/security/software-integrity/image-verification/)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Initial verifier path refusal `linux-noble-base-q6xvsbus` | `2f8de7a1de09fb5bea4bf518fac3a4c8849bdd9452a954851226cc2720780384` |
+| Verified acquisition `linux-noble-base-b8as7cyt` | `74ecd8a2bdb4f5423a2d6bccf18985ca1a5f9a88b51c5f467dca20d49011b6ac` |
+| Detached signature receipt | `70f9314219ddf107c9067bc1c066d23b846b8f25b6af5b09eb16e661f330a05e` |
+| Successor acquisition script | `13365c75389adf19d72414ea89eb27f9b102a64e36af3d8695410bbde4403023` |
+
+The next input check is to stream the package-status member on an admitted Linux runner and resolve the reachable build-tool graph against signed Noble metadata. The earlier live-host resolver is tied to its own repository and branch. Independent readback rehashed all 19 available staged historical FFmpeg and Debian inputs. The native Linux 9.0.2 toolchain and static codec recipe, paired offline builds, generated-media qualification and candidate package remain open.

@@ -20,3 +20,9 @@ The workflow now runs on pushes to `codex/v0.7-windows-integration`. The integra
 Ubuntu skipped three Windows-only adapter checks and the opt-in historical FFmpeg 9.0.2 probe. The in-memory AVC, shared chapter-refusal and Linux shell steps use explicit test-name filters. The full media-dependent suites and historical launcher roster assertion were outside this run. The local full synthetic Remux service trial hit the output-volume reserve. Its remaining cases need sufficient scratch or a test-only capacity fixture. The production storage floor still applies.
 
 The hosted test results establish regression coverage for these selected contracts. Exact normal-service media, the 6 s/GB target, visible desktop and accessibility QA, and Windows and Linux package qualification have their own receipts and gates.
+
+## Verify the November 29 matrix and offline build
+
+Both hosted jobs started at 05:38:09 Cairo on exact commit `57835c36eb92c79e9ad307bcccfdc8eff391e681` and tree `5c20498acdd0908ccaf83d9a35ab68f08effd12f`. The added service tests cover owned-stage cancellation and failure export. Windows passed 672 reported cases, with zero failures or skips. Ubuntu passed 949, with zero failures and four existing skips. These totals sum the contract steps in that run. [Exact Windows and Ubuntu matrix](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46221254012)
+
+A path-triggered Ubuntu job independently verified and exercised the pinned Siso module closure offline. Both test packages passed. Two equal binaries were produced in ephemeral scratch. [Hosted Siso run](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46221254042) · [Siso custody](2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-a-hosted-offline-siso-build)

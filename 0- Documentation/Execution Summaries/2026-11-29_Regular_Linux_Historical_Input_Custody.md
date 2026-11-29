@@ -193,3 +193,9 @@ Authenticated Canonical's Noble checksum manifest using an isolated GnuPG verifi
 | Successor acquisition script | `13365c75389adf19d72414ea89eb27f9b102a64e36af3d8695410bbde4403023` |
 
 The next input check is to stream the package-status member on an admitted Linux runner and resolve the reachable build-tool graph against signed Noble metadata. The earlier live-host resolver is tied to its own repository and branch. Independent readback rehashed all 19 available staged historical FFmpeg and Debian inputs. The native Linux 9.0.2 toolchain and static codec recipe, paired offline builds, generated-media qualification and candidate package remain open.
+
+## Read the authenticated package status on hosted Linux
+
+The first upstream header uses PAX, which the original reader refused. Independent inspection found 3,416 consecutive header and ordinary-member pairs whose PAX records carry only numeric access, change or modification timestamps. The revised reader consumes those bounded timestamp records and checks that each immediately precedes its matching raw member. Its checks for raw paths, selected file type and identity, and full archive digest still apply. Regression fixtures reject semantic overrides, malformed framing and global headers.
+
+GitHub Actions ran all 36 reader tests and repeated the detached signature check under Ubuntu 24.04 at commit `739e6d5ca6d174158cd52b8cf97dc6fb464a4888`, tree `1117dc432089c5843ae71380344d5a18c1cd74b7`. The native reader checked 6,832 headers and found the sole 86,835-byte package-status member with SHA-256 `5579ea756917a8f07dcc675f85ae1073db61977f1d91353e617f9acdab4a7340` and 91 installed package tuples. It streamed the member without extracting or booting the root filesystem. The next step is to bind the reachable toolchain graph to those exact base tuples and signed Noble package metadata. [Hosted Noble Base input proof](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46222861811)

@@ -52,3 +52,22 @@ and historical tuple check passed.
 These results cover the named CPU operations. Physical GPU, broader route
 qualification, native Linux and package acceptance remain open. Remux
 throughput still needs its separate 3-second and 6-second-per-GB measurement.
+
+## Verify both Full UHD reductions in the regular service
+
+Both single-job runs used a sealed copy of the same project-generated 125-second 3840×2160/30 SDR source. They ran sequentially at source `d43b33253add35706ba7e268c09efcf7ff1ef8c7`, tree `32c8ca3ef5a2037b21a0a186762c3cbc65ff6846`, using the exact regular Windows FFmpeg 9.1 pair. The service used the ordinary factory, H.265 CPU slow CRF 25, and the existing proportional policy with precision FLAC. A separately exercised two-frame CPU provider avoided probing other encoders or hardware. The original 720p run stayed in its own receipt.
+
+| Target | Saved output | Encoder time | Full harness time | Output SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| 2560×1440 | 115,046,372 bytes | 434.652 s | 655.910 s | `3d2b18b98574028cf4734c56e8b1c5b3364c15638086d796110ccd1bea44d242` |
+| 1920×1080 | 51,849,307 bytes | 168.625 s | 268.213 s | `dbd8939dc5d2008e60e870fe3e49a7502623459ed7e223dbdf81a34319bbe267` |
+
+Each published file had 3,750 decoded video frames and 6,000,000 48 kHz stereo sample frames. The complete s16le PCM SHA-256 matched before and after. Frame and audio clocks remained within the frozen limits, with a maximum absolute observed timestamp error of 334 µs. The actual encode argv matched the prepared 131 tokens except for the two owned telemetry paths and the owned output stage. Independent review matched all 19 admission and close records, telemetry and evidence spools per run. Each had one Start, one publication, a clean diagnostics close, at most one live child and a released media lease. Both final storage ledgers were empty. The timing above belongs to this Encode campaign.
+
+| Private receipt | SHA-256 |
+| --- | --- |
+| Initial setup refusal before Start, eight closed children | `685c76c23329c061908ec58a898e95e21e0da27a415177b064c4cfe2920c1ab1` |
+| 1440p regular service and package-independent readback | `9aaae62cc005a1c5ff93b93241d304cf0c3c0b5dba847b68be02769592ce17c3` |
+| 1080p regular service and package-independent readback | `9f242ee2ef0ebdfa56f24a9578d83a930c051c937ecb88e81d986c88a135d5a0` |
+
+The first harness imported the policy constant from the wrong module and refused before Start. A separate corrected run confirmed the intended production policy. The source and output receipts support the two measured whole-file CPU cases. Native UI, other source families and exact packaged qualification retain their separate gates.

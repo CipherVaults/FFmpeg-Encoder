@@ -212,3 +212,15 @@ Ahmed operated the ordinary Windows workbench at `44c448e973aa7b82b2d9d71f130ad2
 The same job settled with one cancelled result and zero successes. No publication or collision was recorded. Its 1,843,913-byte temporary stage stayed validated with one filesystem link and SHA-256 `8eb1191de56cd5432ff46b56a7cd14b8d98195e300baab9b5e983bb1ccf1ea29`, equal to the completed collector's record. The chosen MP4 destination was absent. Independent readback verified 18 event digests, five snapshot seals, the source and stage identities, storage accounting at 3,816 entries, and both released leases. Ahmed closed the app normally after the job settled. Electron exited 0 and the scoped process census was empty.
 
 This closes the loose Windows app's native pre-link Cancel row. Source-check Cancel remains open and requires its own evidence. The package check must repeat the applicable lifecycle on its exact installer and portable artifacts. Receipt `artifacts/v0.7/r-windows-native/operator-prelink-1795927509122/report.json`, SHA-256 `eaea9d3b7970b9c0ea05adf9edb46081bbe3fa6981aca7b90232baa1172e683a`.
+
+## Verify Narrator speech for the explicit 64 ms audio choice
+
+At `cad30a78461c6607130ecaa3ef2737a0658cbe31`, the actual Windows workbench prepared the same sealed `earlier-holdout.mkv` as MP4. Narrator spoke the **Use audio 64 ms earlier** button and the preceding disclosure that the option moves audio 64 ms earlier and that every sample is verified before saving. Speech Recap retained both phrases. After the action was applied to the fixture, Narrator announced **Remove audio shift choice** on returned focus. The second snapshot shows the same file identity, the incremented draft revision and the resulting Ready state. Start stayed disabled because no file was selected.
+
+The run performed one Prepare and one reprepare, with zero Starts and zero publications. The original and copied inputs rehashed, the output folder was empty, Electron exited normally with code zero, Narrator returned to its previous off state and the media lease released. The final scoped census was empty. This closes the loose-app speech check for this control. Native source-check Cancel and the packaged accessibility matrix remain open. [Narrator Speech Recap](https://support.microsoft.com/en-us/accessibility/windows/narrator/complete-guide-to-narrator)
+
+| Saved record under `spoken-audio-1795930834355` | SHA-256 |
+| --- | --- |
+| App and closure report | `8343aa72bd53157ae2b8e9951bcd31105f087f0a84acaa6672c5c7332eb27e2a` |
+| Disclosure Speech Recap | `51d52b0d3e2438668fa16ebab0c01ac7513d7368725e5c58e34bb49fa9ff409c` |
+| Returned-focus Speech Recap | `c71f7689ffda3363afd02e428ed32ee9c1382ddce4624da96e2ba2e67c3769f2` |

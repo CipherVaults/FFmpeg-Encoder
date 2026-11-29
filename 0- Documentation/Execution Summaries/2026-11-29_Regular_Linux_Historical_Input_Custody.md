@@ -506,3 +506,22 @@ A private prestage now holds all 137 pinned offline inputs, 200,343,032 bytes in
 | Build patch | `3c064893a6575fcff9a3ad4d33bbcf62639c3ed77c6551e36657a228a8bda1fb` |
 
 The receiving builder still needs to verify the signatures and package inputs, construct the offline mirror and generated plans, and retain the exact engine pair and three generated configuration files privately. Native loader and product checks need a separate clean Noble x64 target. [Two hosted matching build digests](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46229704979)
+
+### Recover the observed Linux x64 Bindgen build inputs
+
+The official Chromium staging log matches the published Rust toolchain build. Its staging and production archives share the same 274,786,408-byte size, MD5 and CRC32C. A fresh read of the held production archive matched that MD5 and its retained SHA-256 `1753392d6fe791a5ce743bfc70f45e151ee27bcccede516fb221b023f2c06a05`. The complete 2,139,761-byte log matches the official generation's MD5 and CRC32C. [Official build log](https://storage.googleapis.com/chromium-browser-clang-staging/Linux_x64/rust-buildlog-b998449636a48e2c4a362809085b600a0174e1f2-5-llvmorg-23-init-19482-g53d18800.txt?generation=1783365585170598) · [Chromium build recipe](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/tools/rust/build_bindgen.py#209)
+
+The fixed log segment names all 42 registry packages by compiled version plus the two Bindgen 0.72.1 workspace packages. Cargo targeted `x86_64-unknown-linux-gnu` with `--no-default-features --features=logging,static --release --bin bindgen`. The observed rows all matched pinned source-lock Git blob `3f27811054c7b3cb9a9ce5066cf92b1609be5430`. Thirty-six official archives were added and six existing archives were independently rehashed, for 4,395,522 bytes of observed crates. The 48 other registry rows in that source lock remain outside this observed build set. The log establishes the observed versions and requested feature flags. The builder's final lock bytes and the realized feature and native link graph still require verification. [Pinned source lock](https://github.com/rust-lang/rust-bindgen/blob/d874de8d646d9b8a3e7ba2db2bcd52f2fba8f1f5/Cargo.lock)
+
+The logged `version:2@6.0.chromium.1` ncursesw dependency was retained from immutable CIPD instance `wlV9jhhBlWqAt7hc0o2LrbLm962gy4gophzI66g9YFcC`. The ZIP passed all 35 CRC checks and contained the static library set. Its inventory has no standalone notice file. Match the source, patches and notice to the exact native input before claiming release source closure. [Official CIPD instance](https://chrome-infra-packages.appspot.com/p/infra/3pp/static_libs/ncursesw/linux-amd64/+/wlV9jhhBlWqAt7hc0o2LrbLm962gy4gophzI66g9YFcC)
+
+| Held input or readback | SHA-256 |
+| --- | --- |
+| Complete official build log | `493afa628f11a9e270c5fb86bc0b7545dfaf848465cc7f7f5d19fe474358beb7` |
+| Exact 3,664-byte Bindgen excerpt | `be1673db4b5263897e0d6c03317a47ad26dec481db8fee50579f7392ac3a09cf` |
+| Staging and production archive readback | `37f095d115d9a704b149b2e1615f7dedf3d75bfa656678ca7319faf25bb2feb4` |
+| Observed crate custody receipt | `d1d239524ce19505f1b72be1699ece4ab2820d291bff17e4f9c4c3895885f021` |
+| Immutable 8,162,392-byte ncursesw ZIP | `c2557d8e1841956a80b7b85cd28d8badb2e6f7ada0cb8828a61cc8eba83d6057` |
+| ncursesw custody receipt | `c3bd1748fd298fe33e026e24f6f02e1dc5ed3e10f13469484d28def48858a608` |
+
+Two preflights stopped before acquiring crates. The first detected Windows' different pathname and handle ctime representations. The successor required stable ctime within each interface and exact shared file identity and bytes. The second included the separate ncursesw download before the Cargo command. The final scan bounded the registry transcript to the build invocation and finish lines. Both earlier receipts were preserved.

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Linux Bindgen build inputs
+
+Recovered the official Chromium build log, joined the observed 42 registry versions to the held source lock, verified 36 added archives and six reused archives, and retained the exact static ncursesw input. The native source and notice mapping and realized Linux build remain open. [Bindgen custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#recover-the-observed-linux-x64-bindgen-build-inputs)
+
 # 📘 Session checkpoint — November 29, 2026 — Remux packet-hash component
 
 Twenty-four stock FFprobe reads on four sealed F: copies matched all packet metadata in each pair after removing only the hash field. The high-size difference was about 0.8 seconds per child. The full-service rate and fixed term remain above target. Shared core passed Windows and Ubuntu on the exact v8 integration tip. [Remux measurement](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-the-stock-ffprobe-packet-hash-option) · [Hosted evidence](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#verify-the-windows-precision-flac-source-batch-on-both-runners)

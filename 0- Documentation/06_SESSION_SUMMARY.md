@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Exact Linux ncursesw source and next Q2n reference
+
+The native Bindgen component now has its signed GNU ncurses 6.0 archive, verified Chromium patches and both source notices. The source-only Q2n check fixed the exact 31-second sample and frame reference for an existing 720p60 file. The longer Windows policy and the Linux build and native qualification are still open. [Native input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-gnu-source-and-chromium-patches-for-ncursesw) · [Q2n reference](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#prepare-the-next-precision-flac-length-check)
+
 # 📘 Session checkpoint — November 29, 2026 — Linux Bindgen build inputs
 
 Recovered the official Chromium build log, joined the observed 42 registry versions to the held source lock, verified 36 added archives and six reused archives, and retained the exact static ncursesw input. The native source and notice mapping and realized Linux build remain open. [Bindgen custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#recover-the-observed-linux-x64-bindgen-build-inputs)

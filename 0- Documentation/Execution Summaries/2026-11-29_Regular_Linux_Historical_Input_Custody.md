@@ -525,3 +525,17 @@ The logged `version:2@6.0.chromium.1` ncursesw dependency was retained from immu
 | ncursesw custody receipt | `c3bd1748fd298fe33e026e24f6f02e1dc5ed3e10f13469484d28def48858a608` |
 
 Two preflights stopped before acquiring crates. The first detected Windows' different pathname and handle ctime representations. The successor required stable ctime within each interface and exact shared file identity and bytes. The second included the separate ncursesw download before the Cargo command. The final scan bounded the registry transcript to the build invocation and finish lines. Both earlier receipts were preserved.
+
+### Verify the GNU source and Chromium patches for ncursesw
+
+The logged `6.0.chromium.1` package tag selects the descriptor in Chromium Infra `de9a459fbd7577a9148d574742341159c393d181`. The relevant subtree is `2feed1a9da26f1539d8fce58bbdc85ff36b3611a` and the ordered two-patch tree is `dc61ac0e719d6bfa261fa82d6a2321bcf9821aac`. The held inputs include the descriptor, install recipe, cross-build helper and symlink body, both patch blobs, and the Chromium Infra license. The immutable CIPD provenance identifies a recipe bundle with multiple revision tags. The package's unique producing checkout and signature trust for that provenance remain open. [Pinned Chromium Infra recipe](https://chromium.googlesource.com/infra/infra/+/de9a459fbd7577a9148d574742341159c393d181/3pp/ncursesw/)
+
+The exact GNU ncurses 6.0 archive is 3,131,891 bytes, SHA-256 `f551c24b30ce8bfb6e96d9f59b42fbea30fa3a6123384172f9e7284bcf647260`. Its detached signature verifies against the published historical maintainer fingerprint `C52048C0C0748FEE227D47A2702353E0F7E48EDB`. The sealed archive supplies the 1,408-byte `COPYING` notice, SHA-256 `9ee75aa86227a4ec1153522aa454bf9edc9be2d2347426bd3814e16e594d68da`. The first signature check used a Windows path the bundled verifier could not resolve. The successor used the same held keyring, signature and archive and verified the fingerprint without changing signature policy. [GNU archive and signature](https://ftp.gnu.org/gnu/ncurses/) · [Published historical key](https://invisible-island.net/public/public.html)
+
+Both patches passed content application to fresh copies of their exact source targets. The initial prescreen preserved the Windows executable-mode warnings. Both GNU tar members have mode 100755, and the Windows replay verified application content while retaining those warnings. The original signed source remained unchanged. These receipts establish held source, notices, recipe and patch content. A Linux rebuild and the produced static library comparison remain open.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Source, recipe and notice custody | `0142e8ea6f919659509ad21f4256af0f6666033e437751cdae6224458b72aa00` |
+| Exact signed archive readback | `ce0bc35d540675b7051b82e4222b3b20420f5bf1081d805eec6714e8225c71a7` |
+| Fresh patch content replay | `81b8ad4f6826db8b9463d89879c7b545c67b55f89cb3424c682de3c9d638d924` |

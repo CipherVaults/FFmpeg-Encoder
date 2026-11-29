@@ -98,6 +98,10 @@ The first expanded Windows source run attempted Linux-only injected tests and ex
 
 The final affected Windows suite passed all 296 checks, SHA-256 `48b18e4081c869768a7c20bffa0c0782131cb7b10c8528662cbff6cc62567f4c`. Seven separate source, package and diagnostic checks passed, SHA-256 `a9af7751cc5d4461d3125998bd34abda4340d22da3bac49d5047d5e300f5da30`. Linux native qualification remains open.
 
+### Prepare the next Precision FLAC length check
+
+The owner requires resource-based scope beyond the old fixed range. The current v8 30-second refusal and the existing 125-second UHD and 39-second 1440p results cover different routes. A new prospective test can use the existing sealed 32-second 720p60 H.264 and PCM QuickTime fixture C. Its `1.000–32.000 s` Keep Source selection has 1,860 video frames and 1,488,000 PCM sample frames per channel. Direct native source read gives SHA-256 `e55f6fde3c35095873f82ddace349459305bdaed9884235e95dc49302a62d6f4` for the selected stereo PCM. Video rebases to 0 at the first frame and 30,983 ms at the last on the existing Matroska lattice, with 31 seconds as the exact end. A separately bounded proportional 60 fps policy and one prospective CPU job are still required to test the longer selection. No media tool or prototype ran for this reference read. [Owner decision](../47_Milestone_Q_Plan_2026-11-12.md#7-owner-decisions--november-13-2026-evening)
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

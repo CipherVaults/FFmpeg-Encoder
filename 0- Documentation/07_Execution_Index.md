@@ -1,3 +1,5 @@
+- **November 29, 2026 — Signed ncursesw source and patches.** Verified the signed GNU source, recipe and notices. Both Chromium patches applied to the two exact source targets. [Native input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-gnu-source-and-chromium-patches-for-ncursesw)
+
 - **November 29, 2026 — Observed Linux Bindgen inputs.** Official build log, all 42 compiled crate versions and exact CIPD ncursesw input verified. [Bindgen custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#recover-the-observed-linux-x64-bindgen-build-inputs)
 
 - **November 29, 2026 — TS packet-hash component.** Twenty-four paired stock reads measured the FFprobe hash-option cost on low and high source and output copies. Full-service timing and proof requirements remain open. [Remux measurement](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-the-stock-ffprobe-packet-hash-option)

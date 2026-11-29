@@ -216,3 +216,20 @@ All 104 changed package archives, totaling 122,798,260 bytes, were retrieved fro
 | Hosted lock `linux-noble-toolchain-payloads-x3wnic1p/toolchain-lock.json` | `594c691b315f524d95890623d9b330be3338cc5ed8d593d218297d3f749e171b` |
 | Exact package archive custody receipt | `27cea6ae15188eb03fa105c54373f5614f896df87ad2557751b3ac35b0177b64` |
 | Embedded package control readback | `f9a7bf63a3e6a11192a518ed6bb8eaa4311f7ecb517d69135c1b815d93c1c53e` |
+
+## Provision and verify the isolated Noble toolchain
+
+The Ubuntu 24.04 hosted runner at source `e19fda2a01ac93a93d0addfadd15f9e82d32fde1`, tree `31fe978ff06985933eeda20090ade392963e9b44`, reverified the signed Noble Base archive and 3,416 ordinary entries before extraction. It acquired all 104 exact package archives and verified them again inside a disposable 3 GiB ext4 root. The root used separate mount, PID, network, IPC and UTS namespaces. After pivot and detach, it saw only its own filesystem, procfs, minimal device mount and private run mount. The host pathname socket was absent and the external TCP connection was refused. A restricted capability set and no-new-privileges were in force before package scripts ran. [Hosted toolchain smoke](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46226711027) · [Noble namespace controls](https://manpages.ubuntu.com/manpages/noble/man1/unshare.1.html)
+
+APT used only the authenticated local mirror. Its simulation matched all 104 version and architecture changes. Provisioning finished with all 191 expected installed tuples and an empty `dpkg --audit`. `awk` resolved to `/usr/bin/gawk`. The C and C++ probes compiled, linked and ran as UID 65534 with zero effective, permitted, inheritable and ambient capabilities. Both ELF files were x86-64, with the expected libc or libstdc++ dependency and no RPATH or RUNPATH. The disposable process and mount namespaces closed and the loop device released. The parallel Windows and Ubuntu checks passed at the same source. [Parallel checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46226710986)
+
+A second reader matched all 18 reported tool, compiler helper and library digests to members of the exact held packages or signed base. The first partial readbacks highlighted the need to include `pkgconf-bin`, the base image's `libstdc++6` and the compiler frontend package that owns `cc1`. The initial file comparison also included access time, which changes when a file is read. Those attempts remain separate from the completed digest join. The builder is ready for a reviewed configure and build recipe. FFmpeg and codec builds, qualified engine bytes, full source correspondence, Electron and clean-target package QA remain separate.
+
+| Record | SHA-256 |
+| --- | --- |
+| Exact provisioning lock | `4e241b6bb334dff55096ada2db98f39742500ad0a84d61745d0bd04bb42ae829` |
+| Installed tuple inventory | `7b2d6e6b17d083008dfa02048811aa05b03c6c8bc038c8c4fc663cc24d97f71d` |
+| Independent archive member digest receipt | `a912f2defa41c669293f7c93d4bde0c2c335934a0e75cb59dc2e3396e726bfb6` |
+| Hosted tool digest comparison | `2bdd18d5272c7db1a53059220740a78a6cb7da1cf774c6ef193bb32debd8e72d` |
+| Unprivileged C probe | `e9da74de8fb80df37126eca7cf82d15857ecd848edd67699a96665ebb11f732e` |
+| Unprivileged C++ probe | `befe5c04cca1aa08655d332616822d688b7a8bf0e5ac337fb3a153cf16c22f61` |

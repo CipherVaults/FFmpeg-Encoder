@@ -251,6 +251,46 @@ test('Windows NVIDIA AAC long clock preserves the measured extended duration wit
   invalid(() => validate(f));
 });
 
+test('Windows Full copy recognizes the terminal duration only from the native AAC block', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { element, uint, streamingFile } = require('./helpers/ebml-fixture.cjs');
+  const { observeFullCopyAacClock } = require('../src/operation-aac-discard-clock.cjs');
+  const { readFileStamp } = require('../src/source-identity.cjs');
+  const home = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ffmpeg-copy-clock-'));
+  const files = [];
+  t.after(async () => {
+    for (const file of files) await fs.unlink(file);
+    await fs.rmdir(home);
+  });
+  const number = (id, n) => element(id, uint(n));
+  const master = (id, nodes) => element(id, Buffer.concat(nodes));
+  const track = (id, kind, extras) => master(0xae, [number(0xd7, id), number(0x83, kind), ...extras]);
+  const entries = master(0x1654ae6b, [
+    track(1, 1, []), track(2, 2, [element(0x86, Buffer.from('A_AAC')), number(0x56aa, 21333333), number(0x23e383, 21333333)]),
+  ]);
+  async function observe(name, ticks, terminalDuration, padding = 5333333) {
+    const stored = Buffer.alloc(8);
+    stored.writeDoubleBE(ticks);
+    const header = master(0x1549a966, [number(0x2ad7b1, 1000000), element(0x4489, stored)]);
+    const tail = [element(0xa1, Buffer.from([0x82, 0, 21, 0x00, 2])), number(0x75a2, padding)];
+    if (terminalDuration !== null) tail.push(number(0x9b, terminalDuration));
+    const cluster = master(0x1f43b675, [number(0xe7, 0), element(0xa3, Buffer.from([0x82, 0, 0, 0x80, 1])), master(0xa0, tail)]);
+    const file = path.join(home, name + '.mkv');
+    await fs.writeFile(file, streamingFile([header, entries, cluster], false), { flag: 'wx' });
+    files.push(file);
+    return observeFullCopyAacClock({ file, identity: await readFileStamp(file),
+      audio: { packetIdentity: { packets: 2 }, encoderDelaySamples: 1024, discardPaddingSamples: 256, firstOutputPtsUs: 0, outputSampleCount: 768 },
+      budget: { maxRecords: 256, timeoutMs: 5000 } });
+  }
+  assert.deepEqual(await observe('explicit', 37, 16), { durationTicks: 37, codedDefaultDuration: false });
+  assert.deepEqual(await observe('default', 42, null), { durationTicks: 42, codedDefaultDuration: true });
+  await assert.rejects(observe('wrong-stored', 37, null), { code: 'OPERATION_EVIDENCE_AAC_DISCARD', message: /physically stored/ });
+  await assert.rejects(observe('wrong-shortened', 38, 17), { code: 'OPERATION_EVIDENCE_AAC_DISCARD', message: /shortened native terminal/ });
+  await assert.rejects(observe('wrong-pad', 42, null, 6000000), { code: 'OPERATION_EVIDENCE_AAC_DISCARD', message: /terminal copied/ });
+});
+
 test('Windows NVIDIA AAC checks the physical terminal block duration against independently observed packets', async t => {
   const fs = require('node:fs/promises');
   const path = require('node:path');

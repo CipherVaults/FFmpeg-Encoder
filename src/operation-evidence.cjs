@@ -10,7 +10,7 @@ const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
-  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock } = require('./operation-aac-discard-clock.cjs');
+  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
 const { assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
 const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL } = require('./operation-resource-budget.cjs');
 
@@ -229,6 +229,7 @@ async function collectOperationEvidence(options) {
     ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
+  const windowsFullCopy = sourcePolicy?.id === 'full-sdr-resize-copy-v1' && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
   const { containerClockPolicy } = options;
   const explicitDiscard = isExplicitAacDiscardClock(containerClockPolicy);
   const windowsNvencAac = isWindowsNvencAacClock(containerClockPolicy);
@@ -661,6 +662,9 @@ async function collectOperationEvidence(options) {
     }
     if (packetClock) decodedEvidence.containerClock = { representation: options.containerClockPolicy, streams: clockStreams,
       ...(explicitDiscard ? { nativeDurationTicks: receipt.explicitAacClock.durationTicks, discardPaddingNs: receipt.explicitAacClock.discardPaddingNs } : {}) };
+    if (windowsFullCopy) decodedEvidence.copyClock = await observeFullCopyAacClock({
+      file: outputPath, identity: stamps(outputBefore), audio: decodedEvidence.audio[0], budget, signal,
+    });
     const sourceAfter = await binding(sourcePath), sourceDisposition = sourceChange(sourceBefore, sourceAfter);
     need(sourceDisposition !== 'changed', 'Source content-related identity changed during evidence collection.', 'OPERATION_EVIDENCE_CHANGED');
     receipt.sourceAfter = stamps(sourceAfter); receipt.sourceIdentityDisposition = sourceDisposition;

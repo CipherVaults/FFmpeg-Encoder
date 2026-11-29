@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Windows standard Full copy
+
+The CPU and measured NVIDIA Full-copy entries passed fresh normal-factory MP4 and MOV cases. All four outputs kept identical AAC payloads and complete decoded PCM. Native readback distinguishes explicit short AAC blocks from full stored blocks with terminal discard, with the original tolerances. The F11 failure remains preserved. The Windows ctime fixture now makes and verifies a real metadata-only change. [Windows Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-full-copy-through-the-windows-factory)
+
 # 📘 Session checkpoint — November 29, 2026 — prospective Windows NVIDIA Full copy
 
 Both original Q2b NVIDIA sources saved under the current Windows 9.1 prospective policy. Independent checks confirmed exact complete AAC, with 470 and 1,455 ordered packets and 480,000 and 1,488,000 identical decoded samples per channel. The A harness failure remains and its missing checks were completed from the saved file. E used one fresh Start. The preceding refusal-precedence fix passed both hosted Windows and Ubuntu runs. [Prospective Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#measure-nvidia-full-copy-on-regular-windows)

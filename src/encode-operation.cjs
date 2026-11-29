@@ -404,7 +404,8 @@ function qualifier(value, plan) {
 
 function decodedEvidence(value, plan, qualification, errors, warnings) {
   const packetClock = usesPacketClock(qualification.containerDuration);
-  const fields = ['video', 'audio', ...(packetClock ? ['containerClock'] : [])];
+  const nativeCopy = qualification.containerDuration === COPY_CLOCK && plan.runtimeIdentity === REGULAR_WINDOWS_PAIR;
+  const fields = ['video', 'audio', ...(packetClock ? ['containerClock'] : []), ...(nativeCopy ? ['copyClock'] : [])];
   record(value, fields, fields, 'Decoded evidence');
   const videoKeys = ['sourceFrameCount', 'outputFrameCount', 'firstSourcePtsUs', 'lastSourcePtsUs', 'lastSourceDurationUs',
     'firstOutputPtsUs', 'lastOutputPtsUs', 'lastOutputDurationUs', 'comparedFrames', 'maxRebasedTimestampErrorUs'];
@@ -482,8 +483,14 @@ function decodedEvidence(value, plan, qualification, errors, warnings) {
     audioOrigin: { n: audioOrigin.numerator, d: audioOrigin.denominator },
     // One source tick, one sample and the measured 1 ms Matroska tick.
     audioToleranceUs: Math.ceil(2000000 / expectedAudio[0].sampleRate + 1000) }) : null;
+  if (nativeCopy) {
+    record(value.copyClock, ['durationTicks', 'codedDefaultDuration'], ['durationTicks', 'codedDefaultDuration'], 'Native copied-audio clock');
+    finite(value.copyClock.durationTicks, 'Native copied-audio duration ticks', { integer: true, minimum: 1 });
+    if (typeof value.copyClock.codedDefaultDuration !== 'boolean') fail('INVALID_OPERATION_VALIDATION', 'Native AAC terminal duration form must be explicit.');
+  }
   return { maximumEndUs: Math.max(...outputEnds), minimumStartUs: Math.min(...outputStarts),
-    outputEnds: { video: [outputEnds[0]], audio: value.audio.map(item => ({ inputIndex: item.inputIndex, lastOutputEndUs: item.lastOutputEndUs, encoderDelaySamples: item.encoderDelaySamples })) },
+    ...(nativeCopy ? { copyClock: value.copyClock } : {}),
+    outputEnds: { video: [outputEnds[0]], audio: value.audio.map(item => ({ inputIndex: item.inputIndex, lastOutputEndUs: item.lastOutputEndUs, encoderDelaySamples: item.encoderDelaySamples, discardPaddingSamples: item.discardPaddingSamples })) },
     ...(clock ? { containerEndUs: clock.maximumStoredEndUs } : {}), timing: operationTiming(plan, video, value.audio) };
 }
 
@@ -592,11 +599,15 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
       const copyEnd = () => Math.max(...decoded.outputEnds.video, ...decoded.outputEnds.audio.map(item => {
         const rate = Number(input.streams.find(stream => stream.index === item.inputIndex)?.sample_rate);
         if (!Number.isSafeInteger(rate) || rate <= 0) fail('INVALID_OPERATION_VALIDATION', 'The copy clock needs the copied stream\'s own sample rate.');
-        return Math.round(item.lastOutputEndUs + item.encoderDelaySamples * 1000000 / rate);
+        const storedTail = decoded.copyClock?.codedDefaultDuration ? item.discardPaddingSamples : 0;
+        return Math.round(item.lastOutputEndUs + (item.encoderDelaySamples + storedTail) * 1000000 / rate);
       }));
       const expectedDurationUs = usesPacketClock(qualified.containerDuration) ? decoded.containerEndUs : qualified.containerDuration === COPY_CLOCK ? copyEnd()
         : qualified.containerDuration === 'span' ? decoded.maximumEndUs - decoded.minimumStartUs : decoded.maximumEndUs;
       const containerDuration = Number(output.format.duration);
+      if (decoded.copyClock && Math.round(containerDuration * 1000000) !== decoded.copyClock.durationTicks * 1000) {
+        errors.push('Reported container duration differs from its native stored AAC clock.');
+      }
       if (!Number.isFinite(containerDuration) || containerDuration <= 0 || Math.abs(containerDuration * 1000000 - expectedDurationUs) > qualified.tolerances.durationUs) errors.push('Container duration differs from decoded full output extent beyond the measured tolerance.');
       const expectedSar = plan.contract.geometry.output.sampleAspectRatio;
       if (expectedSar) {

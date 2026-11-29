@@ -101,8 +101,21 @@ const WINDOWS_SUBRIP_RANGE = Object.freeze({
   evidenceIds:Object.freeze([SUBRIP_EXACT,'8c90d6bf-4eba-4c5b-b6e9-c6b17c85d992:off-frame-range',
     'fa4e43fb-3bd7-4fe7-ab45-1d8d6d26832d:stereo','a6bb64f8-12b3-4a27-aa4b-649d9e1c3bac:720p-stereo']),
 });
+function windowsFullCopy(settings, environment, evidence, corroboratingEvidence) {
+  const endpoint = evidence + ':exact-endpoints', interior = evidence + ':exact-interior';
+  return Object.freeze({
+    id: 'full-sdr-resize-copy-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment,
+    budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+    qualification: Object.freeze({ evidenceId: endpoint, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+      containerDuration: 'matroska-copy-end-plus-codec-delay', tolerances: RESIZE_TOLERANCES }),
+    timingQualification: Object.freeze({ evidenceId: interior, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+      videoDurationUs: 1067, audioTimelineUs: 1042, aac: null }),
+    evidenceIds: Object.freeze([endpoint, interior, corroboratingEvidence]),
+  });
+}
+
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v5:2026-11-29:nvidia-aac-long-range',
+  policyIdentity: 'encode-windows-9.1-v7:2026-11-29:full-copy',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
@@ -110,6 +123,10 @@ const REGULAR_WINDOWS_ENCODE = Object.freeze({
     WINDOWS_SUBRIP_RANGE,
     WINDOWS_NVIDIA_AAC_RANGE,
     WINDOWS_NVIDIA_LONG_AAC_RANGE,
+    windowsFullCopy(WINDOWS_NVENC_AAC_SETTINGS, WINDOWS_NVIDIA_AAC_RANGE.environment,
+      '95dbab19-02d0-4c75-9eb9-6b67b7a16c74', '1e91ae76-84fc-4243-bd82-087d7760f307:verified-a-output'),
+    windowsFullCopy(RESIZE_SETTINGS, null,
+      'b3952a4c-068f-41d0-a826-f6d9201877fc', 'b3952a4c-068f-41d0-a826-f6d9201877fc:two-native-outputs'),
   ]),
 });
 

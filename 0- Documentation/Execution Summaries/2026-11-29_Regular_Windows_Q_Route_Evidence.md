@@ -37,6 +37,34 @@ The service sealed ordered packet payload, priming/padding and decoder-header ev
 
 This proves the prospective NVIDIA device cell on the current 9.1 pair. The standard Windows factory admission, fresh normal-factory checks, the CPU Full-copy cell, and the independent Precision FLAC requirement remain open.
 
+## Qualify Full copy through the Windows factory
+
+Regular Windows 9.1 now has separate Full-copy entries for CPU slow/CRF25 and the measured NVIDIA p5/CQ25 device on driver 621.40. Their common envelope is a 10–31 second H.264 High 1080p30 SDR MP4 or MOV with video at 1/15360, stereo AAC-LC at 48 kHz, and aligned zero-origin source clocks. Full encodes to 720p Matroska and carries the original AAC. Range and out-of-envelope inputs still refuse for this operation.
+
+The first standard-factory holdout, F11, preserved 330 decoded video frames and 528,000 audio samples per channel. It remained unpublished because its source represented the AAC tail in the edit list. The stage carried the exact 384-sample discard without a shortened native block duration. Matroska stored 11.029 s from the full coded block. The original model expected about 11.021666 s, so it correctly failed the 1,088 µs duration check. The original failed receipt and stage remain, with no new Start on F11.
+
+The Windows collector now calculates the stored AAC end from the actual native terminal block. A shorter block uses its explicit duration. A full block uses the observed 1,024-sample default and an independently reconciled terminal discard. It checks the native track clock, every stored AAC block clock, exact priming and sample counts, and agreement with the native Segment Duration and ffprobe. The presented end continues to come from decoded samples. The endpoint and interior tolerances, production packet and sample-count checks, independent PCM byte verification, and publication guards were retained. Read-only native checks on the saved A, E, and F11 files found 333, 0, and 666 µs residual differences against the appropriate stored-end calculation.
+
+| Standard factory | Fresh source | 720p frames | Identical AAC packets | Identical PCM samples per channel | Terminal discard |
+| --- | --- | ---: | ---: | ---: | ---: |
+| NVIDIA | 12-second MP4 | 360 | 564 | 576,000 | 512 |
+| NVIDIA | 29-second MOV | 870 | 1,361 | 1,392,000 | 640 |
+| CPU | 13-second MP4 | 390 | 611 | 624,000 | 640 |
+| CPU | 27-second MOV | 810 | 1,267 | 1,296,000 | 384 |
+
+Each factory received only its runtime and state directory. Each holdout ran complete video and audio verification, independent byte comparison of the ordered AAC payloads and decoded PCM, and native timestamp readback. Video and audio packet PTS comparisons stayed within one third of a millisecond. Both standard-factory runs refused Full-copy range drafts before Start and closed every child and lease.
+
+- Retained failed F11 `116ac5fd-6335-4317-a923-9c14cc667621`, SHA-256 `fb189965c274fc7278dfa4ae589405627b0f734f0ba5670ae354a2529cd337fa`.
+- NVIDIA standard v6 `29cc6bd3-ae97-482a-addf-bb838952424f`, SHA-256 `903253c90dc90654931217af245e2486de1bebc0f9a799191f13ff6a97d6e097`. Two Starts and saves, 100 tracked calls plus six separate reads. The v7 delta adds the disjoint CPU entry and changes the catalog identifier. Independent comparison verified the same NVIDIA row and successful-selection behavior.
+- CPU prospective `b3952a4c-068f-41d0-a826-f6d9201877fc`, SHA-256 `b66a676196830f8981de38ebecfef0219e8f84a14f1344863ba1bde2ccc21e16`. Both original A/E sources preserved all frames, packets and PCM. Their explicit short terminal blocks were verified from native bytes. Two Starts and saves, 92 tracked calls plus one separate read.
+- CPU standard v7 `305b286c-1181-4928-ae20-8fc361bd524f`, SHA-256 `f22b434df3cd7446dfc6ecff102827c7416140d566e402bf4a57c3c04485c120`. Two Starts and saves, 100 tracked calls plus one separate read.
+
+The broader Windows suite exposed a pre-existing ctime fixture issue. Toggling execute permission does not change ctime on this host. The same test failed on the untouched parent export at `fa7c7c6`. The fixture now toggles the Windows read-only attribute, asserts a real ctime-only update, restores permissions for cleanup, and keeps the original Linux mode change. The underlying source-change handling stays covered. The first failed combined run is retained with SHA-256 `783ff33b3408c2c29ba6ceca7981d1a4744ccedaa64dbc0ba68f128e489e0c2e`.
+
+After repair, all 254 affected local checks passed at SHA-256 `394949d246d8d096e80c4bfe6aae9f2c8d5180c088d05377097655ea02e649fe`. Seven additional Linux source, package and resize-diagnostic checks passed at `b1500db229a0798496959dc8695dcbe9cbd5d54d55d1a9c508e32ec2bfc35736`. The exact current Linux source pins were refreshed while historical pins were retained.
+
+Other full and range shapes, Precision FLAC, Windows TS throughput, controlled native Cancel and Linux qualification stay in their separate work.
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

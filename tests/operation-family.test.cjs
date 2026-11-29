@@ -36,21 +36,23 @@ function family(config = CPU) {
       aac: { alignment: 'decoded-after-signalled-skip', encoderDelaySamples: 1024, discardPaddingSamples: 0 } }, budget: clone(BUDGET), executionBudgetMs: 60000 };
 }
 function fixture(options = {}) {
-  const source = probe(options), config = options.config || CPU; options.mutate?.(source);
+  const source = probe(options), config = options.config || CPU, runtimeIdentity = options.runtimeIdentity ?? RUNTIME;
+  options.mutate?.(source);
   const retained = options.families ? options.families[0] : family(config), selector = new OperationFamilySelector({ families: options.empty ? [] : options.families || [retained], policyIdentity: POLICY });
   const request = resolveFileRequest({ fileId: options.fileId || 'synthetic-file', identityRevision: 1, draftRevision: 1, operation: 'encode',
     overrides: options.ordinary ? {} : { range: { startUs: 1000000, endUs: 2000000 }, audioPolicy: 'precision-aac', ...options.overrides } });
   const inspection = { probe: source, color: classifyColor(source), duration: Number(source.format.duration) };
-  const orientation = selector.orientationQualification({ inspection, request, runtimeIdentity: RUNTIME, settings: config });
+  const orientation = selector.orientationQualification({ inspection, request, runtimeIdentity, settings: config });
   const identity = { ...clone(SOURCE), ...options.identity };
-  const plan = buildEncodeOperation({ input: identity.canonicalPath, output: 'F:\\synthetic-family-owned\\output.mkv', inspection, settings: config, request,
-    runtimeIdentity: RUNTIME, ...orientation });
-  const bindings = { plan, settings: clone(config), sourceIdentity: identity, sourceProbeFingerprint: fingerprintEncodeSource(source), runtimeIdentity: RUNTIME,
-    environment: config.profileId === 'h265-nvidia' ? clone(DEVICE) : null, budget: clone(BUDGET), executionBudgetMs: 60000 };
+  const plan = buildEncodeOperation({ input: identity.canonicalPath, output: options.output ?? 'F:\\synthetic-family-owned\\output.mkv',
+    inspection, settings: config, request, runtimeIdentity, ...orientation });
+  const bindings = { plan, settings: clone(config), sourceIdentity: identity, sourceProbeFingerprint: fingerprintEncodeSource(source), runtimeIdentity,
+    environment: options.environment ?? (config.profileId === 'h265-nvidia' ? clone(DEVICE) : null),
+    budget: clone(BUDGET), executionBudgetMs: 60000 };
   return { source, inspection, request, plan, retained, selector, bindings, orientation };
 }
 function receipt(h, { rate = Number(h.source.streams[0].avg_frame_rate.split('/')[0]), duration = Number(h.source.format.duration) } = {}) {
-  return { schema: 1, status: 'completed', runtimeIdentity: RUNTIME, planFingerprint: h.plan.planFingerprint,
+  return { schema: 1, status: 'completed', runtimeIdentity: h.plan.runtimeIdentity, planFingerprint: h.plan.planFingerprint,
     sourcePath: h.bindings.sourceIdentity.canonicalPath, completeSource: { video: { frames: duration * rate,
       firstTime: { n: '0', d: '1' }, endTime: { n: String(duration), d: '1' }, maximumNominalCadenceErrorUs: 0, maximumNominalDurationErrorUs: 0,
       maximumNominalPhaseErrorUs: 0, properties: { policy: h.policy || 'short-sdr-range-v1', sampleAspectRatio: '1:1', chromaLocation: 'left',
@@ -460,6 +462,54 @@ function full(options = {}) {
   const h = fixture({ width: 1920, rate: 30, duration: 10, families: [fullFamily(options.config)], ...options, overrides: { ...WHOLE, ...options.overrides } });
   h.policy = FULL_ID; return h;
 }
+
+test('Windows Full copy binds measured MP4 and MOV clocks to complete source counts', () => {
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const { REGULAR_WINDOWS_PAIR: runtimeIdentity } = require('../src/regular-windows-runtime.cjs');
+  const live = { ...DEVICE, driverVersion: '621.40', runtimeVersion: `FFmpeg9.1:${runtimeIdentity}` };
+  const present = 'sha256:' + createHash('sha256').update('ffmpeg-encoder-nvenc-adapter-v1:' + live.adapterIdentity.toLowerCase()).digest('hex');
+  const retained = fullFamily(NVIDIA);
+  Object.assign(retained, { runtimeIdentity, environment: { ...live, adapterIdentity: present } });
+  Object.assign(retained.qualification, { runtimeIdentity, tolerances: {
+    videoTimestampUs: 1067, audioTimestampUs: 1042, avSyncUs: 2109, durationUs: 1088, sampleCount: 0,
+  } });
+  Object.assign(retained.timingQualification, { runtimeIdentity, videoDurationUs: 1067, audioTimelineUs: 1042 });
+  const input = ({ brand = 'isom', duration = 11, absent = false, mutate, overrides } = {}) => full({
+    config: NVIDIA, runtimeIdentity, environment: live, families: [retained], duration, absent, overrides,
+    identity: { canonicalPath: path.resolve('synthetic-full-copy', 'source.mov') },
+    output: path.resolve('synthetic-full-copy', 'output.mkv'),
+    mutate(source) {
+      source.format.tags = { major_brand: brand };
+      Object.assign(source.streams[0], { time_base: '1/15360', duration_ts: duration * 15360 });
+      mutate?.(source);
+    },
+  });
+  for (const h of [input({ absent: true }), input({ duration: 29, brand: 'qt  ', absent: true })]) {
+    assert.ok(h.orientation.identityOrientationQualification);
+    const selected = h.selector.select(h.bindings);
+    const result = h.selector.requireCurrent(selected, h.bindings);
+    assert.equal(result.sourcePolicy.id, FULL_ID);
+    assert.equal(result.qualification.containerDuration, 'matroska-copy-end-plus-codec-delay');
+    assert(h.selector.verifyCollectedSource(selected, receipt(h)));
+    const truncated = receipt(h), duration = Number(h.source.format.duration);
+    truncated.completeSource.audio[0].sampleCount = String(duration * 48000 - 1);
+    truncated.completeSource.audio[0].endTime = { n: truncated.completeSource.audio[0].sampleCount, d: '48000' };
+    badSource(() => h.selector.verifyCollectedSource(selected, truncated));
+    required(() => h.selector.select({ ...h.bindings, environment: { ...live, driverVersion: '621.41' } }));
+  }
+  for (const h of [input({ brand: 'mp42' }), input({ duration: 32 }),
+    input({ mutate: p => { p.streams[0].duration_ts--; p.streams[0].duration = '10.999935'; } }),
+    input({ mutate: p => { p.streams[1].duration_ts--; p.streams[1].duration = '10.999979'; } }),
+    input({ mutate: p => { p.streams[0].time_base = '1/90000'; p.streams[0].duration_ts = 990000; } }),
+  ]) required(() => h.selector.select(h.bindings));
+  assert.throws(() => input({ overrides: { range: { startUs: 0, endUs: 500000 } } }),
+    { code: 'ENCODE_PACKET_RANGE_UNQUALIFIED' });
+
+  const widened = structuredClone(retained);
+  widened.qualification.tolerances.durationUs++;
+  invalid(() => new OperationFamilySelector({ families: [widened], policyIdentity: POLICY }));
+});
 
 // Q2c: inert policies only; real retained PCM/media evidence belongs to root.
 const FLAC_ID = 'short-sdr-range-flac-v1';

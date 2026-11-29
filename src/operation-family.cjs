@@ -205,6 +205,13 @@ function family(value) {
   need(full ? endpoint.containerDuration === 'matroska-copy-end-plus-codec-delay' && endpoint.tolerances.sampleCount === 0
     : endpoint.containerDuration !== 'matroska-copy-end-plus-codec-delay',
   'A copied-audio family uses the copy clock and an exact sample count; the copy clock belongs to no other family.');
+  if (value.id === FULL && runtimeIdentity === REGULAR_WINDOWS_PAIR) {
+    for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs: 1042, avSyncUs: 2109, durationUs: 1088 })) {
+      need(endpoint.tolerances[key] <= maximum, `The Windows Full-copy ${key} exceeds the measured clock bound.`);
+    }
+    need(timing.videoDurationUs <= 1067 && timing.audioTimelineUs <= 1042,
+      'Windows Full-copy interior tolerances must stay within the measured source and storage ticks.');
+  }
   // TEMP mux observations established the existing end-timestamp model, with
   // no codec delay. This family never borrows either AAC clock or padding.
   need(!flac || endpoint.containerDuration === 'end-timestamp' && endpoint.tolerances.sampleCount === 0,
@@ -261,8 +268,9 @@ function timeline(stream, proportional = false) {
   const value = stream.timeline, timeBase = observedRational(value.timeBase, 'stream time base'); need(timeBase.n > 0n, 'Stream time base must be positive.');
   need(known(value.startPts, 'stream start ticks') === '0' && observedRational(value.startSeconds, 'stream start').n === 0n, 'Every source stream must have an explicit zero origin.');
   const duration = positiveExtent(value.durationSeconds, 'Stream duration', proportional), ticks = exactInteger(known(value.durationTicks, 'stream duration ticks'), 'Duration ticks', 1n, 9223372036854775807n);
-  need(compare(absolute(minus(duration, rat(ticks * timeBase.n, timeBase.d))), rat(1n, 1000000n)) <= 0n, 'Stream duration ticks and seconds must agree within reported decimal precision.');
-  return { timeBase, duration };
+  const exactDuration = rat(ticks * timeBase.n, timeBase.d);
+  need(compare(absolute(minus(duration, exactDuration)), rat(1n, 1000000n)) <= 0n, 'Stream duration ticks and seconds must agree within reported decimal precision.');
+  return { timeBase, duration, exactDuration };
 }
 function streamSideData(video, audio) {
   const entries = list(video.side_data_list === undefined ? [] : video.side_data_list, 1, 'Qualified video stream side data');
@@ -308,7 +316,7 @@ function subRipSourceFacts(plan, probe, sourceBytes) {
   streamSideData(video,sound??{});
   return {rate:25,videoIndex:video.index,sourceAudio:sound??null,clipped};
 }
-function sourceFacts(probe, actualBytes, proportional = false, familyId = null) {
+function sourceFacts(probe, actualBytes, proportional = false, familyId = null, runtimeIdentity = null) {
   need(probe.streams.length === 2 && probe.chapters.length === 0 && Array.isArray(probe.programs) && !probe.programs.length
     && Array.isArray(probe.stream_groups) && !probe.stream_groups.length, 'The family requires exactly one video and one audio stream with no chapters, programs or groups.');
   const video = probe.streams.find(item => item.codec_type === 'video'), audio = probe.streams.find(item => item.codec_type === 'audio');
@@ -370,10 +378,19 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null) 
       'Short Windows NVIDIA precision AAC needs a measured 1080p30 MP4 or MOV source lasting 10 to 31 seconds.');
     }
   }
+  const windowsFullCopy = familyId === FULL && runtimeIdentity === REGULAR_WINDOWS_PAIR;
+  if (windowsFullCopy) {
+    need(['isom', 'qt  '].includes(probe.format.tags?.major_brand) && audio.codec_name === 'aac'
+      && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n && compare(audioTimeline.timeBase, rat(1n, 48000n)) === 0n
+      && compare(videoTimeline.exactDuration, audioTimeline.exactDuration) === 0n
+      && compare(absolute(minus(containerExtent, videoTimeline.exactDuration)), rat(1n, 1000000n)) <= 0n,
+    'Windows Full copy requires measured MP4 or MOV clocks with matching video and stereo AAC extents.');
+  }
   return { rate, width: video.width, videoIndex: video.index, audioIndex: audio.index, sourceAudio: audio,
     majorBrand: probe.format.tags?.major_brand, videoTick: videoTimeline.timeBase,
     audioTick: audioTimeline.timeBase, orientation: orientation(ve.geometry), videoEvidence: ve, audioEvidence: ae,
-    extents: { video: videoTimeline.duration, audio: audioTimeline.duration, container: containerExtent } };
+    extents: { video: windowsFullCopy ? videoTimeline.exactDuration : videoTimeline.duration,
+      audio: windowsFullCopy ? audioTimeline.exactDuration : audioTimeline.duration, container: containerExtent } };
 }
 function rangeScope(request, facts, contract, flac = false, proportional = false, familyId = null) {
   const policy = flac ? 'precision-flac' : 'precision-aac';
@@ -507,7 +524,7 @@ function boundSource(value, familyId, scopeOnly = false) {
   const proportional = proportionalId(familyId);
   if (proportional && !scopeOnly) need(value.budget === null, 'Proportional selection derives its budget; caller overrides are forbidden.');
   const probe=describeEncodeOperationSource(plan);
-  const facts = familyId===WINDOWS_SUBRIP_FAMILY ? subRipSourceFacts(plan,probe,BigInt(source.size)) : sourceFacts(probe, BigInt(source.size), proportional, familyId);
+  const facts = familyId===WINDOWS_SUBRIP_FAMILY ? subRipSourceFacts(plan,probe,BigInt(source.size)) : sourceFacts(probe, BigInt(source.size), proportional, familyId, runtimeIdentity);
   return { plan, facts, sourcePolicy: { id: null, rate: facts.rate, maximumExtentUs: MAX_EXTENT_US }, state: { planFingerprint: digest(plan.planFingerprint, 'Plan fingerprint'), settings: config, sourceIdentity: source,
     sourceProbeFingerprint: fingerprint, runtimeIdentity, environment: environment(value.environment, config, runtimeIdentity), familyId: null, request: null,
     budget: proportional || scopeOnly ? null : budget(value.budget), executionBudgetMs: scopeOnly ? 0 : integer(value.executionBudgetMs, 'Execution budget', 1, 1800000) } };
@@ -630,7 +647,7 @@ class OperationFamilySelector {
       const probe = normalizeProbe(options.inspection.probe);
       let facts;
       const selected = tuple.find(item => { try {
-        const candidate = sourceFacts(probe, undefined, proportionalId(item.id), item.id);
+        const candidate = sourceFacts(probe, undefined, proportionalId(item.id), item.id, runtimeIdentity);
         requestScope(options.request, candidate, undefined, item.id); facts = candidate; return true;
       } catch { return false; } });
       if (!selected || facts.orientation !== 'absent') return {};
@@ -672,7 +689,7 @@ class OperationFamilySelector {
       for (const item of tuple) {
         let facts;
         try {
-          facts = sourceFacts(probe, undefined, proportionalId(item.id), item.id);
+          facts = sourceFacts(probe, undefined, proportionalId(item.id), item.id, runtimeIdentity);
           requestScope(options.request, facts, undefined, item.id);
           return null;
         } catch (error) {
@@ -744,9 +761,10 @@ class OperationFamilySelector {
       need(compare(absolute(minus(audioEnd, rat(samples, audioRate))), facts.audioTick) <= 0n, 'Complete source samples and decoded audio extent disagree beyond one observed audio tick.');
       if (explicitDiscard) need(video.frames === 90 && samples === 3n * audioRate && compare(end, limit) === 0n
         && compare(audioEnd, limit) === 0n, 'The complete Windows AAC source must match the measured three-second clocks.');
-      if (windowsNvencAac) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), BigInt(facts.rate))) === 0n
+      const windowsFullCopy = full && selected.state.runtimeIdentity === REGULAR_WINDOWS_PAIR;
+      if (windowsNvencAac || windowsFullCopy) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), BigInt(facts.rate))) === 0n
         && compare(audioEnd, facts.extents.audio) === 0n && compare(audioEnd, rat(samples, audioRate)) === 0n,
-      'Complete NVIDIA source frame and sample counts must cover the exact reported source extents.');
+      'Complete source frame and sample counts must cover the exact reported source extents.');
       // Metadata admitted the whole-file job; the decoded source must keep the same measured shape.
       if (full || selected.state.familyId === FULL_COPY_PROPORTIONAL) fullExtents(end, audioEnd, 'decoded', selected.state.familyId === FULL_COPY_PROPORTIONAL);
       // Closed-factory Full-copy synthetic contract intentionally admits NO

@@ -549,6 +549,32 @@ test('the copy clock adds the copied stream\'s own codec delay to its decoded en
   assert.equal(validateEncodeOperationOutput(ranged, rangedOutput, { qualification: clock, decodedEvidence: decoded() }).valid, false);
 });
 
+test('Windows Full copy keeps the checked native and presented end calculations separate', () => {
+  const path = require('node:path');
+  const probe = source({ duration: 11 });
+  const plan = build(probe, { resolution: '720' }, { runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    input: path.resolve('synthetic-copy', 'input.mp4'), output: path.resolve('synthetic-copy', 'output.mkv') });
+  const clock = qualification({ runtimeIdentity: REGULAR_WINDOWS_PAIR, containerDuration: 'matroska-copy-end-plus-codec-delay',
+    tolerances: { videoTimestampUs: 1067, audioTimestampUs: 1042, avSyncUs: 2109, durationUs: 1088, sampleCount: 0 } });
+  const data = copied(decoded({ origin: 0, seconds: 11 }), { algorithm: 'sha256', packets: 517, sourceSeal: SEAL, outputSeal: SEAL });
+  Object.assign(data.audio[0], { lastOutputEndUs: 11000333, encoderDelaySamples: 1024, discardPaddingSamples: 384 });
+  const check = (duration, evidence) => {
+    const actual = output(probe, plan, duration);
+    for (const stream of actual.streams) stream.time_base = '1/1000';
+    return validateEncodeOperationOutput(plan, actual, { qualification: clock, decodedEvidence: evidence });
+  };
+  assert.equal(check(11.029, data).valid, false);
+  data.copyClock = { durationTicks: 11029, codedDefaultDuration: true };
+  const coded = check(11.029, data);
+  assert.equal(coded.valid, true, coded.errors.join('; '));
+  assert.equal(coded.timing.audio[0].outputEndUs, 11000333);
+  assert.match(check(11.030, data).errors.join(' '), /native stored AAC clock/);
+  data.copyClock.codedDefaultDuration = false;
+  assert.match(check(11.029, data).errors.join(' '), /beyond the measured tolerance/);
+  data.copyClock.durationTicks = 11021;
+  assert.equal(check(11.021, data).valid, true);
+});
+
 test('copied audio cannot validate with the precision-AAC packet clock', () => {
   const probe = source(), plan = build(probe, { resolution: '720' }), actual = output(probe, plan, 4);
   assert.equal(plan.compatibilityPath, false); assert.equal(plan.contract.audio.streams[0].mode, 'copy');

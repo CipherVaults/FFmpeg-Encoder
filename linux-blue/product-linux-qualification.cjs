@@ -129,8 +129,8 @@ const SOURCE_PINS = {
     "sha256": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901"
   },
   "src/encode-operation.cjs": {
-    "bytes": 67409,
-    "sha256": "5802ad7dcda10a4a00e0c8ba47d70db6173186af8dd158d3e70bfcb26b3c1fab"
+    "bytes": 68450,
+    "sha256": "89acc2b6675c0d2a1a58b7861a3efafbc56f847e90438ea0b37d7ddd214aaadb"
   },
   "src/encode-preservation-catalog.cjs": {
     "bytes": 4821,
@@ -277,8 +277,8 @@ const SOURCE_PINS = {
     "sha256": "032d30b043934cfbb6e5063f799128ddabd6aef2aa7a6a3ec1c851153823caa7"
   },
   "src/operation-aac-discard-clock.cjs": {
-    "bytes": 7493,
-    "sha256": "439fad8327a969a3f1b4a9efe3376c35010f490fe5149621eabc03e33dda66c2"
+    "bytes": 12263,
+    "sha256": "44fb69d9934d57f220b6d948178147ea7a76f31590bbc96dbf676eeb66dabcea"
   },
   "src/operation-catalog.cjs": {
     "bytes": 14470,
@@ -289,20 +289,20 @@ const SOURCE_PINS = {
     "sha256": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d"
   },
   "src/operation-controls.cjs": {
-    "bytes": 11773,
-    "sha256": "e3c21aeca283ec063114d428428a2729d126d50e5672a97de26e528982d5437a"
+    "bytes": 12913,
+    "sha256": "083e8faa40617224fe050185192400c4809e64f8e0c409985d71da9e0aeea3e6"
   },
   "src/operation-draft.cjs": {
     "bytes": 9030,
     "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
   },
   "src/operation-evidence.cjs": {
-    "bytes": 60030,
-    "sha256": "0ef07cc412b0ff85b8efbdf4061f9c2f5385abadc278046bde545faa99c3d0d3"
+    "bytes": 60377,
+    "sha256": "3c5f18b437972617ad25cc67bd95f3091d2a3dba2523365f7956d0fe7e3a27e8"
   },
   "src/operation-family.cjs": {
-    "bytes": 68833,
-    "sha256": "ab24c391fcd6763e3555a6e8910f0bc52e4221364cf22b11ec187931eca693f5"
+    "bytes": 70316,
+    "sha256": "4f1d494a95193a3524a7b317ba0541df1e7ae289080be5db090eafa24fbece55"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,

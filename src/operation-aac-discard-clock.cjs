@@ -110,7 +110,64 @@ async function observeExplicitAacClock({ file, identity, sampleRate, phaseSample
     } });
 }
 
+async function observeFullCopyAacClock({ file, identity, audio, budget, signal }) {
+  const rate = 48000n, tickNs = 1000000n, unitNs = nearest(AAC_UNIT * 1000000000n, rate);
+  const count = BigInt(audio.packetIdentity.packets), discard = BigInt(audio.discardPaddingSamples);
+  requireClock(count >= 2n && discard >= 0n && discard < AAC_UNIT && audio.encoderDelaySamples === Number(AAC_UNIT)
+    && audio.firstOutputPtsUs === 0 && BigInt(audio.outputSampleCount) === (count - 1n) * AAC_UNIT - discard,
+  'Copied AAC must reconcile the complete coded units, priming, decoded samples and terminal discard.');
+  const discardNs = nearest(discard * 1000000000n, rate);
+  return readNativeMetadata({ file, identity, signal, family: 'matroska', maxRecords: budget.maxRecords,
+    timeoutMs: budget.timeoutMs, seekRecords: true, async withMetadata(meta) {
+      async function field(nodes, name, limit = 8) {
+        const matches = nodes.filter(node => node.name === name);
+        requireClock(matches.length === 1 && matches[0].end > matches[0].body && matches[0].end - matches[0].body <= limit,
+          'Copied AAC needs a unique bounded native ' + name + '.');
+        return meta.read(matches[0].body, matches[0].end - matches[0].body);
+      }
+      const unsigned = async (nodes, name) => BigInt('0x' + (await field(nodes, name)).toString('hex'));
+      const tracks = meta.nodes.filter(node => node.name === 'TrackEntry');
+      requireClock(tracks.length === 2 && await unsigned(tracks[0].children, 'TrackType') === 1n
+        && await unsigned(tracks[1].children, 'TrackType') === 2n
+        && (await field(tracks[1].children, 'CodecID', 16)).toString('ascii') === 'A_AAC',
+      'The native Full-copy output must have the mapped video and AAC tracks.');
+      const track = tracks[1].children, trackId = String(await unsigned(track, 'TrackNumber'));
+      const videoTrackId = String(await unsigned(tracks[0].children, 'TrackNumber'));
+      requireClock(trackId !== '0' && videoTrackId !== '0' && videoTrackId !== trackId
+        && !tracks.some(entry => entry.children.some(node => ['TrackTimestampScale', 'TrackOffset'].includes(node.name)))
+        && meta.ebmlWalk.packets.every(packet => packet.trackId === trackId || packet.trackId === videoTrackId),
+      'Native copied AAC and video must use distinct tracks on the shared clock.');
+      requireClock(await unsigned(meta.nodes, 'TimestampScale') === tickNs
+        && await unsigned(track, 'CodecDelay') === unitNs && await unsigned(track, 'DefaultDuration') === unitNs,
+      'Native AAC track delay and default duration must match one 48 kHz coded unit.');
+      const packets = meta.ebmlWalk.packets.filter(packet => packet.trackId === trackId);
+      requireClock(BigInt(packets.length) === count, 'Native AAC blocks must cover every compared copied packet.');
+      const defaultTicks = nearest(unitNs, tickNs);
+      for (const [ordinal, packet] of packets.entries()) {
+        // The mux rounds the coded PTS and the positive codec-delay offset independently.
+        const codedTicks = nearest((BigInt(ordinal) - 1n) * AAC_UNIT * 1000n, rate);
+        requireClock(!packet.lacing && !packet.discardable && packet.key
+          && BigInt(packet.pts) === codedTicks + defaultTicks && (ordinal + 1 === packets.length || packet.duration === null),
+        'Native AAC blocks must use the measured unlaced coded clock with only a possible terminal explicit duration.');
+      }
+      const padding = meta.ebmlWalk.paddings;
+      requireClock(discard === 0n ? padding.length === 0 : padding.length === 1 && padding[0].trackId === trackId
+        && BigInt(padding[0].nanoseconds) === discardNs,
+      'Native padding must name the terminal copied AAC samples.');
+      const terminal = packets.at(-1), codedDefaultDuration = terminal.duration === null;
+      const terminalTicks = codedDefaultDuration ? defaultTicks : BigInt(terminal.duration);
+      if (!codedDefaultDuration) requireClock(terminalTicks > 0n && terminalTicks === nearest((AAC_UNIT - discard) * 1000n, rate),
+        'A shortened native terminal block must encode the exact effective sample count.');
+      const stored = await field(meta.nodes, 'Duration');
+      requireClock(stored.length === 4 || stored.length === 8, 'Native Matroska duration must be a bounded floating-point field.');
+      const durationTicks = stored.length === 4 ? stored.readFloatBE() : stored.readDoubleBE();
+      requireClock(Number.isSafeInteger(durationTicks) && durationTicks > 0 && BigInt(durationTicks) === BigInt(terminal.pts) + terminalTicks,
+        'Native Matroska duration must agree with the physically stored terminal AAC block.');
+      return Object.freeze({ durationTicks, codedDefaultDuration });
+    } });
+}
+
 module.exports = { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
   WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_CLOCK, nvencAacClockForFamily, isWindowsNvencAacClock,
-  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock };
+  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock };

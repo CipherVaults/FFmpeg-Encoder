@@ -122,7 +122,7 @@ test('only genuine remux observations batch entry checks, cap eight and drain ev
   const api = require('../src/operation-storage.cjs');
   await exercise(api, false); await exercise(api, true); await exercise(api, true, true);
   for (const kind of ['link', 'alias', 'identity', 'shrink', 'EIO']) await exercise(api, true, false, kind);
-  const filename = require.resolve('../src/operation-storage.cjs'), raw = require('node:fs').readFileSync(filename, 'utf8'), Module = require('node:module');
+  const filename = require.resolve('../src/operation-storage.cjs'), raw = require('node:fs').readFileSync(filename, 'utf8').replace(/\r\n/g, '\n'), Module = require('node:module');
   function variant(before, after) { assert.equal(raw.split(before).length, 2); const m = new Module(filename, module); m.filename = filename;
     m.paths = Module._nodeModulePaths(path.dirname(filename)); m._compile(raw.replace(before, after), filename); return m.exports; }
   await assert.rejects(exercise(variant('WALK_BATCH = 8', 'WALK_BATCH = 9'), true), { code: 'ERR_ASSERTION' });

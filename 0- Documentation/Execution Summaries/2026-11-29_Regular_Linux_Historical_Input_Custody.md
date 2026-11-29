@@ -265,3 +265,11 @@ Chromium's held DEPS pins `src/v8` to `fedd021b538607860f9c56e5c193ad8dcd4f2bb1`
 | Exact readback | `9a275f961414f34f6aa6360df2a1446bd244cac4beac394145d44388c582d31a` |
 
 An independent reviewer replayed the 23 ordered Electron V8 patches in memory. All 120 hunks and 70 complete pre- and post-image checks matched. The final tree is `fdb8c58ec5ba0339836637e0e9342d24261501fa` with 19,500 paths. Preserving the verified final patch bodies as a separate custody overlay, other transitive inputs and the full Electron build remain open. [Exact Electron patch series](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/v8/.patches)
+
+The durable V8 overlay now holds all 65 final touched bodies and maps every unchanged path back to the sealed base archive. The new custody set has 69 files totaling 8,714,810 bytes. A fresh separate reader rehashed all 19,484 base members, all 65 overlay bodies and all 23 patch bodies, and reconstructed every intermediate tree and the same final tree. It contains 19,500 paths and 154,206,883 source bytes, including 156 executable modes. Other Chromium and Electron inputs, realized build settings and application qualification remain open.
+
+| V8 overlay record | SHA-256 |
+| --- | --- |
+| Final source manifest | `80fb94a1d334622b27dd06a7b07776d99bb95c5eb5ef54e6db95d2d583d9fb3d` |
+| Ordered patch identities and evidence | `65928781c9e8ef4850499c3cd32e8e1e76b91d48e60140310cc31bec2a8e006b` |
+| Sealed custody receipt | `acba46ed32a548532704f8d9342549633eed46e156eaa41c9be75d1180d1384d` |

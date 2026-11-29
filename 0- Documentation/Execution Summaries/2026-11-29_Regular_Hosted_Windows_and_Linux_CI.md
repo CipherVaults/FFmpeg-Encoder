@@ -54,3 +54,9 @@ Both hosted platforms passed on `362a6bda306106005465b96eb47523f217c27e96`, tree
 ## Verify the Windows Precision FLAC source batch on both runners
 
 Windows Server 2022 and Ubuntu 24.04 both passed Shared core on exact integration tip `dbcca0a8ba48056fbc29d636ed45f5b9c221411e`. The matrix ran the regular Windows family and owned scratch checks and the two portable ctime fixtures. The Ubuntu leg ran the existing native Linux shell, injected runtime and inert package-source checks. Qualification for the physical Windows CPU and NVIDIA media cases comes from their own exact service receipts. The Linux private engine and clean-target verification remain open. [Exact hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46302476429)
+
+## Verify the longer Full AAC-copy source batch
+
+At `47880f1aa971f9512478d529332b311129849d19`, Ubuntu passed. Hosted Windows reached the four ctime evidence fixtures and observed the original ctime after the first permission change in the 1440p case. The Windows job remains failed. The affected check stopped inside its test setup before testing the collector response. [Original hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46311426201)
+
+The fixture now waits between up to three actual permission transitions when the filesystem reports the same ctime. Before testing the collector it requires changed ctime, identical bytes, and unchanged file identity, link count, birth time and mtime. Ten consecutive Windows passes across all four fixtures confirmed both the pre-collection refusal and the in-collection warning. The change is confined to the test helper.

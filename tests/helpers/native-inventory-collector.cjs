@@ -14,7 +14,8 @@ function isoEdit(bytes,type,change,occurrence=0){let seen=0,found=false;const wa
   if(name===type&&seen++===occurrence){found=true;h=change(Buffer.from(h));}else if(['moov','trak','mdia','minf','stbl','edts'].includes(name))h=walk(h);out.push(atom(name,h));at+=n;}return Buffer.concat(out);};const b=walk(bytes);assert.ok(found,type);return b;}
 async function fixture(t,family,{groups=false,languageTag}={}){
   require('./remux-witness-execution.cjs').mark(t,'fixture');
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'native-inventory-test-'));t.after(async()=>{assert.equal(path.dirname(directory),os.tmpdir());assert.match(path.basename(directory),/^native-inventory-test-/);await fs.rm(directory,{recursive:true});});
+  const scratch=await fs.realpath(os.tmpdir());
+  const directory=await fs.mkdtemp(path.join(scratch,'native-inventory-test-'));t.after(async()=>{assert.equal(path.dirname(directory),scratch);assert.match(path.basename(directory),/^native-inventory-test-/);await fs.rm(directory,{recursive:true});});
   const source=raw(family,groups);if(languageTag)for(const s of source.streams)s.tags.language=languageTag;
   if(family==='matroska')source.streams[0].extradata_hash='SHA256:'+require('node:crypto').createHash('sha256').update(require('./matroska-fixture.cjs').TEST_AVCC).digest('hex');
   const output=structuredClone(source),target=family==='isobmff'?'mp4':'matroska';output.format.tags={[MARKER_KEY]:'1',[OUTPUT_ID_KEY]:ID};

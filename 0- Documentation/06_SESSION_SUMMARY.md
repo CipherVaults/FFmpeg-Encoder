@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Windows Precision FLAC and Noble inputs
+
+The current Windows factory saved six fresh cases under v8 on CPU and the measured NVIDIA device. Each selected PCM range matched independently read source bytes and native sample totals. The earlier 12 prospective saves and two failed receipts retain their own evidence. A private Noble prestage independently matched all 137 pinned inputs. The receiving build, private engine and clean-target checks remain open. [Precision FLAC evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-windows-precision-flac-in-the-standard-factory) · [Noble input evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-offline-noble-build-input-set)
+
 # 📘 Session checkpoint — November 29, 2026 — Linux Rust input custody
 
 Verified the 12 pinned nested trees and all locked compiler, Cargo and Crubit registry inputs. The three lock inventories join to 897 distinct archives. The Bindgen source lock remains a baseline until the historical resolution is established. The five private engine files and a clean Noble target are still required. [Rust source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-rust-nested-trees-and-locked-registry-inputs)

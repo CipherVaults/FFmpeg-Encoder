@@ -493,3 +493,16 @@ The pinned Rust root's twelve direct gitlinks now have complete local Git stores
 Registry custody is 897 distinct SHA-256-verified public archives and 166,620,433 compressed bytes across the three locks. The original compiler, Cargo `fe63976b` and Crubit `de30c70a` lock bytes bind the package, version, registry and digest of every row. The Chromium recipe builds Cargo and uses `--locked` for Crubit. Bindgen's held source lock is a baseline. The historical Chromium Bindgen invocation omits `--locked`, so its realized registry resolution still needs to be established.
 
 The isolated historical Rust build, shipped notice mapping, exact private five-file FFmpeg engine intake, and clean Noble x64 native execution remain open. The held records and archives are source custody. No local system tooling was installed or changed during these checks.
+
+### Verify the offline Noble build input set
+
+A private prestage now holds all 137 pinned offline inputs, 200,343,032 bytes in total. The 26,035-byte manifest matches the independently assembled manifest byte for byte. It covers 20 engine build inputs, 104 exact Ubuntu packages, four signed Base inputs, three InRelease files and six package indexes. The tracked provisioning lock and patch hashes matched the held plan. A first prestage preflight rejected the three signed Universe package paths before copying any inputs. The successor checked the exact package paths against the authenticated archive and rehashed every stored file. The first result was preserved.
+
+| Readback | SHA-256 |
+| --- | --- |
+| Canonical manifest | `ae646a5ec77d9d5d818ec7821d57e210569e0a46eadd61a4839e470cb0b265a9` |
+| Independent custody receipt | `bee521c6db4f86cac60c06b159753c380c8ac8abeacc030196a7239a02ec9301` |
+| Provisioning lock | `4e241b6bb334dff55096ada2db98f39742500ad0a84d61745d0bd04bb42ae829` |
+| Build patch | `3c064893a6575fcff9a3ad4d33bbcf62639c3ed77c6551e36657a228a8bda1fb` |
+
+The receiving builder still needs to verify the signatures and package inputs, construct the offline mirror and generated plans, and retain the exact engine pair and three generated configuration files privately. Native loader and product checks need a separate clean Noble x64 target. [Two hosted matching build digests](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46229704979)

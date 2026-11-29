@@ -1,3 +1,7 @@
+- **November 29, 2026 — Regular Windows Precision FLAC.** Six fresh default CPU and NVIDIA saves matched exact selected PCM bytes and native timing. Twelve prospective saves, both failed receipts and the pre-Start boundaries are retained. [Precision FLAC evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-windows-precision-flac-in-the-standard-factory)
+
+- **November 29, 2026 — Noble offline inputs.** All 137 pinned inputs matched the independently assembled manifest and file hashes. [Noble input evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-offline-noble-build-input-set)
+
 - **November 29, 2026 — Linux Rust input custody.** All 12 nested trees and the locked compiler, Cargo and Crubit registry inputs were acquired and verified. [Rust source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-rust-nested-trees-and-locked-registry-inputs)
 
 - **November 29, 2026 — Standard Windows Full copy.** Fresh NVIDIA and CPU saves kept exact AAC and passed native clock validation for the files' stored tail representation. Original F11 remains failed. [Windows Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-full-copy-through-the-windows-factory)

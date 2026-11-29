@@ -301,8 +301,8 @@ const SOURCE_PINS = {
     "sha256": "0ef07cc412b0ff85b8efbdf4061f9c2f5385abadc278046bde545faa99c3d0d3"
   },
   "src/operation-family.cjs": {
-    "bytes": 68611,
-    "sha256": "13eacc114dee20127c750a1a91c97c8320dd26c5899f3074e2c65b88171fdad2"
+    "bytes": 68833,
+    "sha256": "ab24c391fcd6763e3555a6e8910f0bc52e4221364cf22b11ec187931eca693f5"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,

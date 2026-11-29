@@ -529,6 +529,7 @@ function forFamily(base, familyId) {
   return { plan: base.plan, facts: base.facts, sourcePolicy: { ...base.sourcePolicy, id: familyId, maximumExtentUs },
     state: { ...base.state, familyId, request } };
 }
+// The measured NVIDIA source shape identifies which range limit applies. Other families retain their existing refusal order.
 // The refusal that names the family the request was aimed at (whole file or range).
 function preferredReason(reasons, request) {
   if (request?.audioPolicy === 'precision-aac') {
@@ -584,7 +585,7 @@ class OperationFamilySelector {
           admitted.push(item);
         } catch (error) {
           if (error.code === 'INVALID_ENCODE_OPERATION') throw error;
-          (source ? scopeReasons : reasons).set(item.id, error.message);
+          (source && nvencAacClockForFamily(item.id) ? scopeReasons : reasons).set(item.id, error.message);
         }
       }
       if (admitted.length > 1) throw new ToolError(AMBIGUOUS, 'More than one measured family admits this exact job; nothing was selected.');
@@ -675,7 +676,9 @@ class OperationFamilySelector {
           requestScope(options.request, facts, undefined, item.id);
           return null;
         } catch (error) {
-          if (typeof error?.message === 'string' && error.message) (facts ? scopeReasons : reasons).set(item.id, error.message);
+          if (typeof error?.message === 'string' && error.message) {
+            (facts && nvencAacClockForFamily(item.id) ? scopeReasons : reasons).set(item.id, error.message);
+          }
         }
       }
       reason = preferredReason(scopeReasons, options.request) || preferredReason(reasons, options.request);

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — regular Windows MOV and AAC timing
+
+Three fresh command controls exposed the same terminal AAC table issue. A disposable MP4 native restoration joined exact clocks and source media. The regular Windows MOV route then passed four current source/output cases, with fixed and variable cadence and native full-AAC validation. A short-tail and two-track input refused before Start. The failed MOV and pre-restoration receipts remain available. [Windows MOV and AAC tail evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-regular-windows-iso-to-mov-fixed-and-variable-cadence)
+
 # 📘 Session checkpoint — November 29, 2026 — regular Windows ISO-to-MKV
 
 A broader holdout uncovered a QuickTime source verifier diagnostic. A source-only correction preserved strict stderr checks. Four normal-service saves proved both 30/60 fps source types and matching decoded audio. Three early refusals exercised additional AAC, variable cadence, and unsupported native edits. One successful saved file retained its separate failed harness verdict. [Windows ISO-to-MKV evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-the-regular-windows-one-aac-mp4-and-mov-route)

@@ -59,7 +59,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v6:2026-11-29:iso-matroska';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v7:2026-11-29:iso-mov';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -74,6 +74,14 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
     'ea6b3830-ecc6-47db-8477-e2408d13341e:mp4-cfr30-no-reorder',
     'dedaf6c7-e0cd-405d-b6d2-e091db156fe4:mov-cfr60-no-reorder',
     '8160474f-87c3-4af9-a4bf-b90b89c36613:mov-cfr30-reorder']),
+}), Object.freeze({
+  // Windows regular 9.1 CFR and VFR probes cover both containers. The
+  // native AAC preflight and collector require exact whole source units.
+  ...REMUX_POLICIES[5], id: 'full-remux-isobmff-mov-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
+  evidenceIds: Object.freeze(['97a7b393-ec54-4646-a7ee-2126c4847401:mov-cfr30',
+    '5cb9ce1f-a64a-4484-acc2-7a3795052d41:mp4-cfr60',
+    'b1dd8580-bc6b-4e45-87a3-90e48983d7b2:mp4-vfr',
+    '21cd1c10-ba7d-4bf4-81bc-95c04bb9389e:mov-vfr']),
 }), Object.freeze({
   // Regular Windows service lab SHA-256: 4981224cecee9cc093fa95b35554f28f13946d7f01a6c99c5b9c1f6b8cab460b
   id: 'full-remux-mp3-mp4-windows-9.1-v1', inputFamily: 'mp3', target: 'mp4',

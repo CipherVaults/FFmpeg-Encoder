@@ -42,7 +42,7 @@ function remuxEditInterval(record, stream) {
 }
 
 async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxRecords, exact = false, signal, onProgress,
-  sourceMode = false, target = 'mp4', timeoutMs = 120000 } = {}) {
+  sourceMode = false, target = 'mp4', timeoutMs = 120000, wholeAacClock = false } = {}) {
   const deadline = Date.now() + timeoutMs;
   // Keep source-derived time budgets proportional. A fixed upper limit here
   // would turn a long source's larger allowance into a length refusal.
@@ -93,6 +93,8 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
       'Movie playback must use rate 1.0, volume 1.0 and an identity matrix; Remux cannot normalise these controls.', controlCode);
     const traks = movieBoxes.filter(b => b.type === 'trak'); need(traks.length === trackIds.size, 'Native edit-list track set differs from the output.');
     const fragmented = sourceMode && (movieBoxes.some(b => b.type === 'mvex') || top.some(b => b.type === 'moof'));
+    if (wholeAacClock) need(!movieBoxes.some(b => b.type === 'mvex') && !top.some(b => b.type === 'moof'),
+      'This MOV copy route needs complete AAC timing in the ordinary native track table.', editCode);
     const initialTiming = new Map();
     const result = [], seen = new Set(); let maximumTrackEnd = 0n;
     for (const trak of traks) {
@@ -162,6 +164,9 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
       const ms = await boxes(mdia.body, mdia.end, 3), mdhd = one(ms, 'mdhd'), minf = one(ms, 'minf');
       const h = await read(mdhd.body, Math.min(40, mdhd.end - mdhd.body)); need([0, 1].includes(h[0])&&mdhd.end-mdhd.body===(h[0]?36:24), 'Invalid native media header extent.', 'REMUX_NATIVE_MDHD_HEADER');
       const mediaScale = BigInt(h.readUInt32BE(h[0] ? 20 : 12)); need(mediaScale > 0n, 'Native media timescale must be positive.');
+      const wholeAac = wholeAacClock && kind === 'audio';
+      if (wholeAac) need(stream.codec_name === 'aac' && stream.sample_rate === '48000' && mediaScale === 48000n,
+        'This MOV copy route requires an exact native 48 kHz AAC clock.', editCode);
       need(h.length >= (h[0] ? 36 : 24), 'Truncated native media duration.');
       const mediaHeaderDuration = h[0] ? h.readBigUInt64BE(24) : BigInt(h.readUInt32BE(16));
       const mediaBoxes = await boxes(minf.body, minf.end, 4), stbl = one(mediaBoxes, 'stbl');
@@ -184,7 +189,10 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
           const amount = Math.min(512, count - i), chunk = await read(box.body + 8 + i * 8, amount * 8);
           for (let j = 0; j < amount; j++) {
             const n = chunk.readUInt32BE(j * 8), value = composition && version ? chunk.readInt32BE(j * 8 + 4) : chunk.readUInt32BE(j * 8 + 4);
-            need(n > 0 && (covered += n) <= sampleCount && (composition || value > 0), 'Invalid native timing run/count.'); yield { n: BigInt(n), value: BigInt(value) };
+            need(n > 0 && (covered += n) <= sampleCount && (composition || value > 0), 'Invalid native timing run/count.');
+            if (wholeAac && !composition) need(value === 1024,
+              'This MOV copy route needs complete 1,024-sample AAC packets. The source timing has a shortened or extended packet.', editCode);
+            yield { n: BigInt(n), value: BigInt(value) };
           } i += amount;
         }
         need(covered === sampleCount, 'Native timing table does not cover every sample.');
@@ -239,6 +247,9 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
         entries.push({ duration: version ? b.readBigUInt64BE() : BigInt(b.readUInt32BE()), mediaTime: version ? b.readBigInt64BE(8) : BigInt(b.readInt32BE(4)) });
       }
       let trackEnd;
+      if (wholeAac) need(entries.length === 1 && minimum === 0n && clock > 1024n && entries[0].mediaTime === 1024n
+        && entries[0].duration * mediaScale === (clock - 1024n) * movieScale,
+      'This MOV copy route needs one exact AAC priming edit with no partial terminal packet.', editCode);
       if (sourceMode) {
         need(entries.length < 2 || entries[0].mediaTime === -1n,
           'Consecutive media edits require exact accounting for demuxer-repeated preroll; this edit layout is not verified.', 'REMUX_SOURCE_EDIT_PREROLL_UNVERIFIED');
@@ -305,13 +316,14 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
     return receipt;
   } finally { await handle.close(); }
 }
-async function observeRemuxSourcePlayback({ file, probe, identity, selectedIndexes = probe.streams.map(s => s.index), target = 'mp4', maxRecords, signal, timeoutMs, onProgress }) {
+async function observeRemuxSourcePlayback({ file, probe, identity, selectedIndexes = probe.streams.map(s => s.index), target = 'mp4', maxRecords, signal, timeoutMs, onProgress, wholeAacClock = false }) {
   try {
     const stat = await fs.lstat(file, { bigint: true });
     need(identity && file === identity.canonicalPath && FIELDS.filter(k => k !== 'nlink').every(k => String(stat[k]) === identity[k]),
       'The ISO source changed before playback inspection.', 'REMUX_SOURCE_PLAYBACK_UNVERIFIED');
     return await observeRemuxEditLists({ fileReceipt: { path: file, bytes: Number(stat.size), identity: stamp(stat) }, outputProbe: probe,
-      intervals: probe.streams.map(s => ({ outputIndex: s.index, selected: selectedIndexes.includes(s.index) })), maxRecords, sourceMode: true, target, signal, timeoutMs, onProgress });
+      intervals: probe.streams.map(s => ({ outputIndex: s.index, selected: selectedIndexes.includes(s.index) })), maxRecords, sourceMode: true,
+      target, signal, timeoutMs, onProgress, wholeAacClock });
   } catch (error) {
     if (error.code === 'CANCELLED' || /^REMUX_NATIVE_(?:MVHD|TKHD|MDHD)_HEADER$/.test(error.code||'') || /^REMUX_SOURCE_/.test(error.code || '') || ['REMUX_TRACK_GEOMETRY_UNSUPPORTED','REMUX_TRACK_APERTURE_UNSUPPORTED','REMUX_SOUND_BALANCE_UNSUPPORTED','REMUX_SAMPLE_TABLE_UNVERIFIED'].includes(error.code)) throw error;
     throw new ToolError('REMUX_SOURCE_PLAYBACK_UNVERIFIED', 'The source native playback controls could not be verified: ' + error.message);

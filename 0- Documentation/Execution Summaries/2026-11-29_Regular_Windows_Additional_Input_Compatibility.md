@@ -109,3 +109,42 @@ Keep both outcomes specific to their source timing. The next current policy must
 | --- | --- | --- |
 | A, withheld after last AAC packet duration mismatch | `f8dfb76b` | `d59b10dbb08350f770610253b4d23c6b6ccc6d9299242a04909e36db1f00bc44` |
 | C, zero-tail prospective service copy | `957783ca` | `b515f6bc5a8a1766caaba58bcf84b58db8186e28ba2c3c8f6e1208807d64ee17` |
+
+## Restore the short AAC terminal timing in a controlled copy
+
+The pinned regular 9.1 runtime wrote the same bytes in three stream-copy command controls, using an exact 48 kHz movie clock, an explicit full extent, or an explicit final bitstream-filter duration. All carried 300 video and 470 AAC packet payloads, PTS and DTS unchanged, and decoded to the same 480,000 stereo sample frames. All three wrote a 1,024-sample terminal entry where the original writes 768. The 10-second edit stayed intact. The baseline native sample table normalized the final duration, and the media header grew by 256 ticks. [FFmpeg timestamp filter syntax](https://ffmpeg.org/ffmpeg-bitstream-filters.html#setts)
+
+A controlled native restoration wrote a new disposable file. Its flat MP4 layout had one unchanged media-data box before the final movie box. The restoration changed only the AAC timing run table, the AAC media duration and enclosing size declarations. The complete native playback reader accepted the restored file. All 300 video and 470 AAC packet payload hashes, side-data descriptors, timestamps and durations matched. The final AAC duration was 768 and the decoded PCM matched on all 480,000 stereo sample frames. The source and unmodified baseline identities stayed fixed. Original command results and two setup failures remain retained. This is a laboratory write with zero application Starts. A production stage restoration would need its own design review, ownership and interruption tests, independent native validation and ordinary publication qualification.
+
+| Held receipt | Run | SHA-256 |
+| --- | --- | --- |
+| Three FFmpeg command controls | `6c529766` | `b054d43e2c1f1b65cd1c520f5b5abaaf483d1e130c02ec9e430858646b0b3dc8` |
+| First native-layout setup refusal | `5742e78c` | `23402198372f9c3cfc8a9b157fccc29205a5989477327e81881b96c2299a7b3e` |
+| Baseline native playback refusal | `377c2c39` | `fae345b5b557109b6662adb521184b74a54602f2883c686964ca7027d2443b96` |
+| Exact controlled restoration | `451e67bc` | `3cf7c37219666c51161d864d4da703b1b98aece003e6248871fb7a16df919762` |
+
+## Qualify regular Windows ISO-to-MOV fixed and variable cadence
+
+The regular Windows 9.1 catalog v7 adds the reviewed H.264 and one stereo AAC-LC source envelope for MOV. The measured 30/60 fps constant and genuine variable inputs keep complete video cadence. The native admission requires a flat, 48 kHz AAC timing table with 1,024 ticks in every timing run and one exact priming edit. Before saving, the verified AAC configuration must also describe 1,024-sample access units, and both PCM sample counts must agree with their respective native edits. The verified packet, timestamp, MOV representation and publication checks still apply.
+
+First attempts B, C, V and M withheld their stages when the strict PCM sink reported a dropped QuickTime vendor tag. The controlled wrapper corrected that raw verifier command. The production collector retains the tag in a regular Windows 9.1 QuickTime-source or MOV-stage AAC PCM sink only when the corresponding operation applies. Its strict diagnostics continue to reject other warnings or incomplete capture. Each of the earlier failed receipts remains failed.
+
+The exact default service then saved four owned files with matching source and staged PCM, complete native edit and MOV track proofs, and a checked saved-file hash. Each published file disclosed the known descriptive encoder tag difference. An independent readback joined both pinned binaries, 121 module seals, each source and output, 88 evidence artifacts, the native track headers and edit lists, and all final journal identities. All measured packet PTS, DTS and duration errors were zero.
+
+| Input | Verified frame cadence | Complete video units | Matching decoded stereo sample frames |
+| --- | --- | ---: | ---: |
+| B · MOV 720p30 | Fixed | 240 | 384,000 |
+| C · MP4 720p60 | Fixed | 1,920 | 1,536,000 |
+| V · MP4 | Variable | 320 | 384,000 |
+| M · MOV | Variable | 320 | 384,000 |
+
+The A short-tail source and a distinct two-AAC input refused before Start. Each refused selection produced no file and no extra invocation. All 66 children across positives and refusals closed and all leases released. The earlier unguarded A MOV stage with a changed last duration remains withheld. Current Linux source and package hashes were verified. The historical Remux catalog and frozen HDR evidence remain separate. The targeted local suite passed 195 checks, with five additional native timing, source closure and package checks. Timed data, partial AAC tails and wider audio shapes remain outside these MOV results.
+
+| Final held receipt | Run | SHA-256 |
+| --- | --- | --- |
+| B | `c30d8193` | `ed8f0563589a7c166e9d5c4263e7769177c0520df7e03b7c8519dfe9c3925e34` |
+| C | `ad380733` | `d7cac77c7f55703828d805e68dd814bd38023d5b5d3b2089308f87502715a94a` |
+| V | `11879dad` | `77b20b4cf8af631bbf5bd4ec4fcb5a7614b26a7cf5271e5d5ffa68d025769a01` |
+| M | `15780a89` | `8d6fcdbf09ae64e5db200918f9add6916b12058615c1eec521d05fa25a369f9e` |
+| A | `c0ef7c3a` | `2d5187741f83ef002be8b1127b829ebfcbc88d8aec74c3f77a8aa122e93b8797` |
+| Two-AAC Prepare refusal | `be5a2df4` | `885284b8b8decffa64e1e10f1e4757f6bc195384096397e66cfe5d84b986e991` |

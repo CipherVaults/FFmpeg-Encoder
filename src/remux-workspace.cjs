@@ -187,6 +187,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     if (assessment.inputFamily === 'isobmff') {
       const budget = deriveRemuxAssessmentBudget(assessment, identity.size, operationPlan.verificationMethod).budget;
       const playback = await observeRemuxSourcePlayback({ file, probe: source, identity, signal, target: assessment.target,
+        wholeAacClock: this.runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.target === 'mov',
         selectedIndexes: assessment.expectedOutput.streams.map(stream => stream.inputIndex), ...budget });
       if (operationPlan.sourceEnvelope === WINDOWS_TWO_AAC) {
         await observeTwoAacNative({ file, probe: source, identity, playback, signal, ...budget });

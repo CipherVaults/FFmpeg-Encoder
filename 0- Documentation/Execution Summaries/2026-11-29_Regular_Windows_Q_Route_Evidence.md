@@ -11,7 +11,7 @@ The six Remux and seven specialized Encode cells in the Goal trace to the histor
 | ISO BMFF to MP4 | Two exact AAC tracks in normal service `7f033563` on mixed and twin holdouts. | The historic single-AAC path needs a disjoint regular policy and exact proof. |
 | Matroska to Matroska | H.264 with two flat chapters `b0f690f2` and H.264 with one plain SubRip track `133545fc`. | The old rich case with audio, ASS and font attachment retains its earlier scope. |
 | Matroska to MP4 | A measured exact AAC sample clock and an explicit 64 ms earlier option in `66eaf0ec`. Ahmed requires a per-file decision before audio is shifted. | Generic video-only and audio-omission coverage still needs its own evidence. |
-| ISO BMFF to MOV | The current regular policy has no applicable route. | Requalify the finite CFR and VFR cells with the current runtime, including refusal where clocks cannot be carried. |
+| ISO BMFF to MOV | Regular Windows policy v7 proved 30/60 fps and genuine variable cadence with exact full-unit 48 kHz AAC clocks, four default saves and two pre-Start refusals. [MOV evidence](2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-regular-windows-iso-to-mov-fixed-and-variable-cadence) | Partial AAC tails, additional audio layouts, timed data and other out-of-envelope clock shapes remain open. |
 
 Standalone MP3 to MP4 is an additional finite 9.1 path. Both `c54ffba8` and `ef8f6ade` confirm exact compressed audio and protected lifecycle for their scoped inputs. Keep the Apple compatibility wording. [Current MP3 service record](2026-11-21_Regular_Windows_MP3_Normal_Service.md)
 

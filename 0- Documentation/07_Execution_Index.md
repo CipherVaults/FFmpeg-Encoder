@@ -1,3 +1,5 @@
+- **November 29, 2026 — Regular Windows MOV and short AAC tail experiment.** Four default MOV saves, two early refusals, the retained timing and verifier failures, and an independent disposable MP4 native restoration. [Windows MOV and AAC tail evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-regular-windows-iso-to-mov-fixed-and-variable-cadence)
+
 - **November 29, 2026 — Regular Windows ISO-to-MKV.** Four default-service saves, three refusal cases, and separate saved-output readback with reviewed QuickTime audio validation. [Windows ISO-to-MKV evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-the-regular-windows-one-aac-mp4-and-mov-route)
 
 - **November 29, 2026 — Additional input compatibility.** Four owner sources, six downloaded fixtures, the aligned lossless MP4 control and the withheld one-AAC Remux stage with exact independent audio readback. [Input compatibility evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)

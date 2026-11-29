@@ -1020,6 +1020,7 @@ async function collectRemuxEvidence(options) {
     'Only the main-owned packet verifier may use two children.', 'REMUX_EVIDENCE_RUNNER');
   const started = Date.now();
   const source = getRemuxAssessmentSource(assessment);
+  const regularIsoMov = runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.inputFamily === 'isobmff' && assessment.target === 'mov';
   // Legacy callers approve complete acquisition with the fixed configuration;
   // actual ceilings come only from this genuine assessment and current files.
   let budget = boundedBudget(options.budget, deriveRemuxAssessmentBudget(assessment, source.format.size || '1', verificationMethod).budget);
@@ -1600,6 +1601,9 @@ async function collectRemuxEvidence(options) {
         if (windowsTwoAac && mapping.codecType === 'audio') {
           need(admitted.samples === 1024, 'The two-track MP4 route requires 1024-sample AAC initialization.', 'REMUX_AAC_CONFIG');
         }
+        if (regularIsoMov && mapping.codecType === 'audio') {
+          need(admitted.samples === 1024, 'The regular MOV route requires 1024-sample AAC initialization.', 'REMUX_AAC_CONFIG');
+        }
         codecAdmission[side].set(index, admitted);
         const collected = collections[side].get(index);
         if (mapping.codecType === 'video') {
@@ -1839,11 +1843,11 @@ async function collectRemuxEvidence(options) {
             budget.maxDurationSeconds * Number(stream.sample_rate) * stream.channels * representation.bytesPerSample);
           need(Number.isSafeInteger(maximum) && maximum > 0, 'Complete PCM file budget is exhausted.', 'REMUX_EVIDENCE_LIMIT');
           const pcmArgs = ffmpegArgs(file, stream.index); pcmArgs.splice(pcmArgs.indexOf('-i'), 0, '-reinit_filter', '0');
-          // Keep the generated counter and QuickTime vendor tag in their
-          // respective raw PCM sinks so both decodes still need clean stderr.
+          // Keep the generated counter or vendor tag only inside the raw
+          // verification sinks. Both decodes still need clean stderr.
           if (runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.inputFamily === 'isobmff'
-            && outputFamily === 'matroska' && stream.codec_name === 'aac') {
-            if (side === 'output') pcmArgs.push('-keep_metadata', 'DURATION');
+            && (outputFamily === 'matroska' || regularIsoMov) && stream.codec_name === 'aac') {
+            if (side === 'output') pcmArgs.push('-keep_metadata', regularIsoMov ? 'vendor_id' : 'DURATION');
             else if (source.format.tags?.major_brand === 'qt  ') pcmArgs.push('-keep_metadata', 'vendor_id');
           }
           const pcm = await invoke(side + '-' + stream.index + '-native-audio', ffmpeg, [...pcmArgs, '-vn', '-sn', '-dn',
@@ -2043,11 +2047,13 @@ async function collectRemuxEvidence(options) {
       }
     }
     const sourcePlayback = assessment.inputFamily === 'isobmff' ? await observeRemuxSourcePlayback({ file: sourcePath, probe: source, target: assessment.target,
+      wholeAacClock: regularIsoMov,
       identity: { canonicalPath: sourcePath, ...stamp(sourceBefore) }, selectedIndexes: mappings.map(m => m.inputIndex),
       maxRecords: budget.maxRecords, timeoutMs: budget.timeoutMs, signal, onProgress: value => progress('source-playback-controls', value.completed, value.total) }) : null;
     if (sourcePlayback) receipt.sourcePlayback = sourcePlayback;
     if (['mp4', 'mov'].includes(assessment.target)) {
       receipt.nativeEditLists = await observeRemuxEditLists({ outputProbe, signal, maxRecords: budget.maxRecords, exact: transport || windowsTwoAac,
+        wholeAacClock: regularIsoMov,
         fileReceipt: { path: outputPath, sha256: essence.outputFileSha256, bytes: Number(outputBefore.size), identity: stamp(outputBefore) },
         intervals: mappings.map(m => ({ outputIndex: m.outputIndex,
           ...remuxEditInterval(collections.source.get(m.inputIndex).record, source.streams.find(s => s.index === m.inputIndex)),
@@ -2060,6 +2066,17 @@ async function collectRemuxEvidence(options) {
         const after = await observeTwoAacNative({ file: outputPath, probe: output, identity: stamp(outputBefore),
           playback: receipt.nativeEditLists, signal, ...budget });
         receipt.windowsTwoAac = { complete: true, source: before, output: after };
+      }
+      if (regularIsoMov) {
+        const audio = mappings.find(mapping => mapping.codecType === 'audio');
+        need(audio, 'The regular MOV route requires an AAC edit witness.', 'REMUX_PACKET_PCM');
+        for (const [side, index, playback] of [['source', audio.inputIndex, sourcePlayback],
+          ['output', audio.outputIndex, receipt.nativeEditLists]]) {
+          const track = playback.tracks.find(entry => entry.outputIndex === index);
+          const pcm = collections[side].get(index)?.record.pcm;
+          need(track && pcm?.samples === String(BigInt(track.mediaDuration) - 1024n),
+            'The exact decoded AAC count differs from the native MOV edit.', 'REMUX_PACKET_PCM');
+        }
       }
       await paths();
     }

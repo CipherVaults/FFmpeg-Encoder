@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { runTool } = require('../src/process-runner.cjs');
 const { ffmpeg } = require('../src/candidate-runtime.cjs').resolveCandidateRuntime({ root: path.resolve(__dirname, '..') });
-const { observeRemuxEditLists } = require('../src/remux-edit-lists.cjs');
+const { observeRemuxEditLists, observeRemuxSourcePlayback } = require('../src/remux-edit-lists.cjs');
 const { atom, timedFixture, writeFixture } = require('./helpers/mov-fixture.cjs');
 const q = (n, d = 1) => ({ numerator: String(n), denominator: String(d) });
 const tracks = [{ id: 1, scale: 90000, pts: [132000, 135000], durations: [3000, 3000] },
@@ -57,6 +57,21 @@ test('native-file edit mutants refuse video/audio rate2, fractions, added/remove
   for (const [name, track, change, code] of cases) await t.test(name, async t => {
     await assert.rejects(inspect(t, transform(original, 'elst', track, change)), { code });
   });
+});
+
+test('regular MOV AAC timing admits complete units and refuses a native short tail before Ready', async t => {
+  const video = { id: 1, scale: 60000, pts: [0, 2000, 3000], durations: [2000, 1000, 2000] };
+  const audio = { id: 2, scale: 48000, pts: [0, 1024, 2048], durations: [1024, 1024, 1024], mediaTime: 1024, span: 2048 };
+  const short = { ...audio, durations: [1024, 1024, 768], span: 1792 };
+  const exactProbe = { streams: [probe.streams[0], { ...probe.streams[1], sample_rate: '48000' }] };
+  async function observe(track, wholeAacClock) {
+    const file = await writeFixture(t, timedFixture([video, track]));
+    return observeRemuxSourcePlayback({ file: file.path, identity: { canonicalPath: file.path, ...file.identity },
+      probe: exactProbe, target: 'mov', maxRecords: 100, wholeAacClock });
+  }
+  assert.equal((await observe(audio, true)).complete, true);
+  assert.equal((await observe(short, false)).complete, true);
+  await assert.rejects(observe(short, true), { code: 'REMUX_SOURCE_EDIT_UNSUPPORTED' });
 });
 
 test('native versions 0/1 describe the same exact edits', async t => {

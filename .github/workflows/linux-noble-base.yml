@@ -8,6 +8,9 @@ on:
       - 'scripts/ubuntu-lock/base_inventory.py'
       - 'scripts/ubuntu-lock/test_base_inventory.py'
       - 'scripts/ubuntu-lock/resolver.py'
+      - 'scripts/ubuntu-lock/signed_index.py'
+      - 'scripts/ubuntu-lock/test_signed_index.py'
+      - 'scripts/ubuntu-lock/resolve-hosted-noble.py'
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
     name: Verify signed Noble Base and read package status
     if: github.repository == 'CipherVaults/FFmpeg-Encoder'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Check out the exact integration revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -29,7 +32,7 @@ jobs:
           persist-credentials: false
       - name: Test the bounded archive reader
         working-directory: scripts/ubuntu-lock
-        run: python3 -B -m unittest -v test_base_inventory
+        run: /usr/bin/python3 -B -m unittest -v test_base_inventory test_resolver test_signed_index
       - name: Verify the signed upstream archive and package-status member
         run: |
           set -euo pipefail
@@ -70,7 +73,7 @@ jobs:
           fetch "$release/$name" "$name" 30028293 "$archive_sha"
           echo "Detached signature verified for $signer"
 
-          python3 -IB - "$scratch/$name" "$archive_sha" <<'PY'
+          /usr/bin/python3 -IB - "$scratch/$name" "$archive_sha" "$scratch/base.status" <<'PY'
           import pathlib
           import sys
 
@@ -80,7 +83,7 @@ jobs:
 
           archive = {"bytes": 30028293, "sha256": sys.argv[2]}
           paragraphs = base_inventory.load_paragraphs(module_dir / "resolver.py")
-          inventory, _ = base_inventory.inspect_unverified(sys.argv[1], archive, paragraphs)
+          inventory, status = base_inventory.inspect_unverified(sys.argv[1], archive, paragraphs)
           if (inventory["statusBytes"], inventory["statusSha256"], len(inventory["packages"])) != (
               86835, "5579ea756917a8f07dcc675f85ae1073db61977f1d91353e617f9acdab4a7340", 91
           ):
@@ -89,4 +92,7 @@ jobs:
           print("Package status SHA-256:", inventory["statusSha256"])
           print("Installed package tuples:", len(inventory["packages"]))
           print("Archive headers checked:", inventory["members"])
+          with pathlib.Path(sys.argv[3]).open("xb") as file:
+              file.write(status)
           PY
+          LC_ALL=C /usr/bin/python3 -EsB scripts/ubuntu-lock/resolve-hosted-noble.py "$scratch"

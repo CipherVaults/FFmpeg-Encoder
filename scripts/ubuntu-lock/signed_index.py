@@ -68,8 +68,9 @@ def release_checks(raw,suite):
   if line=='SHA256:':active=True;continue
   if active:
    if not line.startswith(' '):break
-   m=re.fullmatch(r' ([a-f0-9]{64}) +([1-9][0-9]*) +([^\s]+)',line);assert m,'INDEX_RELEASE_ROW'
+   m=re.fullmatch(r' ([a-f0-9]{64}) +(0|[1-9][0-9]*) +([^\s]+)',line);assert m,'INDEX_RELEASE_ROW'
    digest,size,name=m.groups();assert name not in checks,'INDEX_DUPLICATE_PATH'
+   assert size!='0' or digest==sha(b''),'INDEX_EMPTY_DIGEST'
    checks[name]=(digest,int(size))
  return checks
 def associate(changes,root,end,run,paragraphs,check_time,fetch_index=fetch):

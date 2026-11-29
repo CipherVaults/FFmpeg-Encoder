@@ -23,6 +23,13 @@ class Tests(unittest.TestCase):
     if expiry:raise AssertionError('expired')
    result=m.associate(changes or [{'package':'locales','proposedVersion':'2.39-0ubuntu8.12','proposedArchitecture':'all'}],root,1,run,r.paragraphs,check,lambda u,c,*_:data[u])
    return result,calls
+ def test_exact_empty_release_index(self):
+  prefix=b'-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nSuite: noble\nCodename: noble\nSHA256:\n '
+  leaf=b'    0 main/debian-installer/binary-amd64/Packages\n-----BEGIN PGP SIGNATURE-----\nINERT'
+  raw=prefix+m.sha(b'').encode()+leaf
+  self.assertEqual(m.release_checks(raw,'noble')['main/debian-installer/binary-amd64/Packages'],(m.sha(b''),0))
+  with self.assertRaisesRegex(AssertionError,'INDEX_EMPTY_DIGEST'):
+   m.release_checks(prefix+b'a'*64+leaf,'noble')
  def test_all_origins_and_exact_tuple(self):
   out,calls=self.exercise();self.assertTrue(out['complete']);self.assertFalse(out['ready']);self.assertEqual(len(out['records'][0]['origins']),6);self.assertEqual(len(calls),3)
  def test_wrong_arch_missing_not_substituted(self):

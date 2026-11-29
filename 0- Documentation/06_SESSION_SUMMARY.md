@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — input compatibility and the Notion roadmap
+
+Four owner files and six public test clips exposed separate color, timecode and route limits. The aligned direct MP4 control preserved 100 frames and 191 AAC packets. The one-AAC app pilot was withheld and its saved audio readback matched. The Project Hub now opens on current status and links, the dated archive preserves the earlier feed, and the Human Roadmap opens with its full original milestone table and refreshed statuses. The Feature Board records active qualification and the approved later-version direction. [Input compatibility evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)
+
 # 📘 Session checkpoint — November 29, 2026 — both normal Windows Full UHD reductions
 
 The regular Windows 9.1 service published both the 1440p and 1080p outputs from the same sealed 125-second project fixture. Both retained all 3,750 video frames and exact full PCM. Each accepted one Start and closed all 19 children with protected publication and released lease. The earlier setup refusal still records zero Starts. The current coverage map preserves the distinction between the historical 9.0.2 cells and current 9.1 policies. [Resize evidence](Execution%20Summaries/2026-11-21_Regular_Windows_CPU_Resize_Default_Service.md#verify-both-full-uhd-reductions-in-the-regular-service) · [Route reconciliation](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md)

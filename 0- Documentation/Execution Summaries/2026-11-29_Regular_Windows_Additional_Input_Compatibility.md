@@ -1,0 +1,52 @@
+# Additional input compatibility on regular Windows 9.1
+
+The receipt binds application source `3fcf436db8676f82ce30681f312769ce4f49dae0` and the rebuilt Windows FFmpeg/FFprobe 9.1 pair `faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590`. Owner-original identities were read before and after testing. Direct controls used fresh project-owned scratch. The originals and private capture logs remain outside Git.
+
+## Reproduce the normal Prepare refusals
+
+Three owner-supplied MP4 files carried 8-bit H.264 at 25 fps with one AAC-LC 48 kHz stereo track. The stream headers and all 803 decoded frames from successful inspection windows lacked transfer, matrix, primaries and range labels. Both CPU Encode profiles refused at color admission. MP4 Remux lacked a single-AAC route on the current pair, and the MKV and MOV targets lacked applicable current policies. The 852×480 sample has an exact 640:639 sample aspect ratio and 16:9 display aspect ratio.
+
+A separate MP4 carried AV1 with coherent limited-range BT.709, one AAC-LC stereo track, and a QuickTime timecode track linked to the video. The H.265 CPU Slow CRF 25 lane reached the per-file omission choice. The historical policy has no active match on the current runtime and source. All Remux targets refused the linked timecode. The controlled all-track MP4 copy refused at header write because the timecode track appeared as unregistered codec data. The refusal and empty scratch stage are retained. The earlier HEVC Resolve export had a separate native BT.709 witness and an explicit A/V-only scratch workaround. [Resolve evidence](2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md)
+
+## Test the public fixture matrix
+
+All six downloaded fixtures were pinned by byte count and SHA-256. The five discovered by Prepare shared the absent-transfer Encode refusal despite 411 successfully sampled decoded frames. Probe results and actual Prepare outcomes determined the table.
+
+| Fixture | Actual Remux boundary |
+| --- | --- |
+| H.264 multitrack MKV | MKV rejected the attached picture. MP4 and MOV rejected the Opus and SubRip tracks. [Sample source](https://99helpers.com/file-types/mkv) |
+| ProRes Proxy MOV | Linked timecode blocked every target. MP4 also refused ProRes and 24-bit PCM. [Sample source](https://99helpers.com/file-types/mov) |
+| AV1 and AAC MP4 | MKV lacked a current policy, MP4 required its qualified two-AAC shape, and MOV rejected AV1. [Sample source](https://freetoolsforweb.com/sample-files/videos/mp4) |
+| VP9 and Opus WebM | The current Matroska policy covers a different track layout. MP4 and MOV refused these codecs. [Publisher manifest](https://loremfile.dev/webm/index.json) |
+| Video-only H.264 MP4 with variable-frame-rate intent | MP4 required its qualified two-AAC shape. MKV and MOV lacked applicable policies. Full cadence measurement remains open. [Pinned fixture notes](https://raw.githubusercontent.com/abrignoni/frame-counts-galore/e984c7e214dd6a3ee9eca186b476c901ed4f6cdf/test_videos/README.md) |
+| MPEG-2 and AC-3 VOB | Normal discovery excluded the extension. A bounded standalone probe identified both streams. [Sample source](https://formatplease.com/blog/vob-vs-mpg-vs-mp4) |
+
+The official optional DVB PQ asset returned an HTML notice. Its failed acquisition receipt remains distinct from the six acquired media files. The input diagnostic sessions closed 16 owner-source and 13 public-fixture probe children. Both completed without application Starts.
+
+## Verify one source without assuming a color standard
+
+In a bounded direct lossless H.264 MP4 Encode from the original, all 100 presentation frames matched the source's decoded SHA-256, timestamps and durations. All 191 AAC packet payloads, PTS, DTS and durations matched their source prefix. Geometry and all four unspecified color fields matched. The test used both a 100-frame limit and a 4.08-second audio/video bound. The earlier frame-limit-only trial read ahead and retained audio beyond the sample. Both trials remain recorded. The bounded positive is a command-line control. Full original duration and application admission are open.
+
+The earlier short MP4 stream copy preserved all 188 AAC packet payloads and every measured audio/video packet clock. Its video packet byte check failed because FFmpeg converted Annex B framing to length-prefixed AVC. An independent exact-position comparison found the same ordered NAL payloads in all 100 video packets, with a precisely bounded first-packet framing and terminal-zero change. The source's native AVC configuration box was empty. The output represented both copies of the same SPS/PPS in AVC configuration arrays. This is distinct from whole-file packet identity. The cut left an existing B-frame presentation gap, which the successor lossless Encode reflected in the preceding frame duration.
+
+A separate whole-file synthetic MP4 to Matroska lossless control preserved the anamorphic geometry. The readback reported limited range on the Matroska output while the MP4 input reported unspecified range. Its initial readback stopped at a raw sink metadata diagnostic. The successor isolated that diagnostic and retained the independent range-field mismatch. Both observations need reconciliation before an Encode policy can preserve unspecified signaling in the ordinary Matroska output.
+
+## Locate the next one-AAC Remux gate
+
+The constructor-only Windows 9.1 pilot took a known BT.709 H.264 plus one AAC-LC MP4 through real Prepare and Start to a withheld Matroska stage. All 16 children closed, and the media lease was released. The service correctly withheld publication when the raw PCM validation sink emitted a `DURATION` tag diagnostic. The failed service result stays failed.
+
+An independent isolated readback of the same stage retained the tag only in the diagnostic sink. It emitted a clean witness and reproduced the previous sink's decoded hash and byte count. Source and staged output matched exactly over 480,000 decoded stereo sample frames and 3,840,000 PCM bytes. The readback gives a narrowly scoped change to test. In a fresh prospective service run, bind the sink option to the verified runtime and role, require complete clean diagnostics and the full independent A/V proof, then test the negative boundaries. The active Remux catalog has no new route.
+
+## Retained receipt digests
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Owner Prepare diagnosis | `9090e4cbcd80bc8f30b432345bd69921939fa0c645f72a0ff222cb723dd6faa0` |
+| Public asset custody | `9c9c584d93bf4a2024fcd42bb5b3e2f73f0d3ebc18356cb361a40cb4268dca2e` |
+| Public Prepare matrix | `bd06ffd24addb2985a1c19d0c3e3d4cd57ea77e3e973e154ca88f5f07cf03d1e` |
+| Initial short direct controls | `d8b3fb40bac28250837e533066b609ea9b1b7f444682eb95dbca636af1f332cd` |
+| Direct Encode with unbounded audio tail | `cd8cb369b445aa6d22facb31bc16cacf460dfd14e04a9bf35e217086831339fef` |
+| Aligned direct lossless control | `1efde9379ac3554457f3fc207621daf67f462f4d72818c0a64290b48f5c32d64` |
+| Withheld one-AAC service stage | `9df2419c0455de7b19323319dd376bfb1f79a0baf290ddccab5848fccd6b12a0` |
+| Independent PCM and first synthetic readback | `b32f7830626ddab0cf9a68acfe393e31dc92213b2f9e3fe88b924122768f99a1` |
+| Synthetic geometry and range readback | `6aa4cdc8114181be814fe011a251487d945c68e9c3f3ba070fd4b126a891e30d` |

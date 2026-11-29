@@ -96,6 +96,14 @@ class ResourceTests(unittest.TestCase):
    if response.done:raise AssertionError('expired')
   with patch.object(m.urllib.request,'build_opener',return_value=SimpleNamespace(open=lambda *a,**k:response)),patch.object(m.time,'monotonic',return_value=0):
    with self.assertRaisesRegex(AssertionError,'expired'):m.fetch(response.url,10,1,check)
+ def test_decode_all_concatenated_index_streams(self):
+  first=lzma.compress(b'first');second=lzma.compress(b'second')
+  self.assertEqual(m.decode_index(first+b'\0'*4+second+b'\0'*8,1,lambda _:None),(b'firstsecond',2))
+  for tail,reason in ((b'\0'+second,'INDEX_XZ_PADDING'),(b'other','INDEX_XZ_HEADER'),(second[:-4],'INDEX_EXPANSION')):
+   with self.subTest(reason=reason),self.assertRaisesRegex(AssertionError,reason):
+    m.decode_index(first+tail,1,lambda _:None)
+  with patch.object(m,'DECODE_CAP',10),self.assertRaisesRegex(AssertionError,'INDEX_EXPANSION'):
+   m.decode_index(first+second,1,lambda _:None)
  def test_actual_xz_dictionary_limit(self):
   packed=lzma.compress(b'x',filters=[{'id':lzma.FILTER_LZMA2,'dict_size':128*1024**2}])
   with self.assertRaises(lzma.LZMAError):

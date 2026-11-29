@@ -7,7 +7,6 @@ import base64
 import hashlib
 import io
 import json
-import lzma
 import os
 import pathlib
 import re
@@ -176,10 +175,10 @@ def bind_archives(indexes, wanted, end):
         seen = set()
         expanded = 0
         wanted_packages = {key[0].encode("ascii") for key in wanted}
-        decoder = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=signed_index.DECODER_MEMORY)
-        data = decoder.decompress(path.read_bytes(), max_length=signed_index.DECODE_CAP + 1)
-        require(len(data) <= signed_index.DECODE_CAP and decoder.eof and not decoder.unused_data,
-                "Invalid or oversized Packages index")
+        def check_time(deadline):
+            require(time.monotonic() < deadline, "Package index deadline exceeded")
+        data, streams = signed_index.decode_index(path.read_bytes(), end, check_time)
+        print(f"Read {suite}/{component} index with {streams} XZ streams", flush=True)
         with io.BytesIO(data) as stream:
             while first := stream.readline(2**20):
                 require(first.endswith(b"\n"), "Invalid Packages record")

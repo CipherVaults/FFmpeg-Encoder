@@ -73,6 +73,27 @@ def release_checks(raw,suite):
    assert size!='0' or digest==sha(b''),'INDEX_EMPTY_DIGEST'
    checks[name]=(digest,int(size))
  return checks
+def decode_index(compressed, end, check_time):
+ """Read every standalone XZ stream within one cumulative expansion bound."""
+ assert 0<len(compressed)<=INDEX_CAP,'INDEX_BOUND'
+ decoded=[];expanded=0;stream_count=0
+ while compressed:
+  check_time(end)
+  assert compressed.startswith(b'\xfd7zXZ\x00'),'INDEX_XZ_HEADER'
+  decoder=lzma.LZMADecompressor(format=lzma.FORMAT_XZ,memlimit=DECODER_MEMORY)
+  part=decoder.decompress(compressed,max_length=DECODE_CAP-expanded+1)
+  expanded+=len(part)
+  assert expanded<=DECODE_CAP and decoder.eof,'INDEX_EXPANSION'
+  trailing=decoder.unused_data
+  used=len(compressed)-len(trailing)
+  assert used>0 and used%4==0,'INDEX_XZ_STREAM_ALIGNMENT'
+  compressed=trailing.lstrip(b'\x00')
+  assert (len(trailing)-len(compressed))%4==0,'INDEX_XZ_PADDING'
+  decoded.append(part);stream_count+=1
+ check_time(end)
+ return b''.join(decoded),stream_count
+
+
 def associate(changes,root,end,run,paragraphs,check_time,fetch_index=fetch):
  """Main-only adapters: run retains existing bounded gpgv ownership; no supplied auth boolean."""
  assert 1<=len(changes)<=32
@@ -93,8 +114,7 @@ def associate(changes,root,end,run,paragraphs,check_time,fetch_index=fetch):
    compressed=fetch_index('https://'+host+'/ubuntu/dists/'+suite+'/'+relative,size,end,check_time);total+=len(compressed)
    unchanged_releases(snapshots)
    check_time(end);assert len(compressed)==size and sha(compressed)==digest,'INDEX_IDENTITY'
-   decoder=lzma.LZMADecompressor(format=lzma.FORMAT_XZ,memlimit=DECODER_MEMORY);plain=decoder.decompress(compressed,max_length=DECODE_CAP+1)
-   assert len(plain)<=DECODE_CAP and decoder.eof and not decoder.unused_data,'INDEX_EXPANSION'
+   plain,_=decode_index(compressed,end,check_time)
    seen=set()
    for row in paragraphs(plain.decode('utf-8')):
     key=(row.get('Package'),row.get('Version'),row.get('Architecture'))

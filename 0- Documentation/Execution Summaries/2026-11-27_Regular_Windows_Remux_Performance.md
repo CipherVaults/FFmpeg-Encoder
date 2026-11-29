@@ -689,3 +689,29 @@ These results keep the existing production path in place. Both alternatives lack
 | Synchronized capture `8b156913-4c55-47f7-8ab3-d9b0d4417eb6` | `326407a826abb49b6b09c823d95a04b56d69a65a1420904910fadefe2e17c603` |
 | In-memory control `679e244f-503e-4e67-93e9-7c75cd928d2c` | `75e3c869ebde75362b3d3ae242e9a96491f6b472631bcded9c6bd08aa0000ac7` |
 | One-chunk capture overlap `f4e344d1-b0c1-4c77-b9c3-20731ae792cc` | `ac8ea9f0e6b4b0e4a2b65e68e99d0fa45ae8c94d12cbb3ecd22de9a7456c1753` |
+
+## Compare concurrent source proof and independent output drain
+
+The Windows 9.1 Prepare comparison used the same two sealed synthetic sources and complete current transport integrity and native PES checks. The alternate ran hashless FFprobe metadata and a separate FFmpeg two-pipe stream copy concurrently. Node reproduced the actual SHA-256 of each projected packet. The split used verified reference packet lengths and joined the fresh metadata and the new digest before feeding the current native reader. All 4,614 packet records per source, ordered clocks, stream records and both AVC clip hashes matched. The independent audit joined the eight arms to the archived normal-service source records and rehashed all four fresh metadata captures.
+
+| Timed Prepare scope | High median | Low median |
+| --- | ---: | ---: |
+| Current hashed probe and native PES | 653.647 ms | 363.281 ms |
+| Concurrent metadata and separate raw hashes | 915.780 ms | 509.599 ms |
+
+The split increased the size-dependent spread by 115.816 ms. A complete run closed 22 children with at most two live. Its first setup retained one untimed closed reference child after presenting an unnormalized probe to the budget check. The corrected run used the current normalized probe and source-size representation. Both leases released. The diagnostic used an already-verified packet map and never exercised fresh map discovery or a product Start.
+
+A separate output experiment kept both pinned commands and the exact held MP4 sample comparison. The alternate drained FFprobe stdout into the existing capped capture buffer while a single consumer completed the held proof. It joined that consumer before returning and retained the full exact captures. Peak waiting capture was 1,231,441 bytes. Both modes produced the same native payload bytes and all packet and clip proof. All 16 children closed, with at most two live. Header replay was scoped to the previously captured exact bytes. Native inventory, endpoint decoding, the late seal, held-handle close and capture persistence were outside the timing.
+
+| Timed output scope | High median | Low median |
+| --- | ---: | ---: |
+| Current awaited output callback | 505.975 ms | 265.475 ms |
+| Independent bounded drain | 486.263 ms | 248.934 ms |
+
+The output experiment reduced the spread by 3.172 ms. The current product paths remain in place. The last complete matched result still measures 8.868 s/GB against 6 s/GB, with 274.407 ms remaining at the current input spread. Both experiments were read-only with zero Starts.
+
+| Local report | SHA-256 |
+| --- | --- |
+| Retained setup refusal `live-source-split-1795920203800-152006` | `697afd059e6c88354aa22f5b67df7f7cbf975f2b2bb40721fa23d02cc0273372` |
+| Live Prepare comparison `live-source-split-1795920240241-873327` | `60a7831c07e08a60989c2283465ffb44e71403891ac2d6da320f035c9605a03d` |
+| Stock output drain `live-stock-output-drain-1795920431206-190789` | `bd8046b3e6f815c7dadae7375ba50d9fb20e9d3be4f183aed330d192565abc50` |

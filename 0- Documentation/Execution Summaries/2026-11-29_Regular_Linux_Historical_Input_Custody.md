@@ -123,3 +123,38 @@ Two independent exact-context replays verified the two Chromium patches that cha
 | Both PGO inputs `b369c433-7bbe-4ee4-acaf-9fb778e37725` | `aca68df5301df2339c5ac3c831f6caa1d5d9e65de58da4e383a0b1725326bf0e` |
 | Sysroot and Clang `5af1894d-fca7-4299-9dcb-f3772602cfd8` | `31d6e0e9033faff3e2ae9eac7657f3bf8cf6b6a88120d4b17a1165effd8c46c1` |
 | PGO configuration replay `aed94af3-4c39-400b-af78-bba09876a22a` | `9143a6ac8aa2242d17543e7c67bb7cbb60da84b8ff84c04d6c9d46e3fec21456` |
+
+## Anchor Chromium and the release build tools
+
+The exact raw Chromium commit `2c592105bbcd9490a9894df48d0fe59b2c512651` was rehashed as a Git object and binds root tree `c91b573dac0b8675109dcedb2f84ce6e9019c9fb`. Independent Gitiles and mirror representations reproduced all 93 immediate entries and the exact 3,368-byte raw tree. The root `.gn`, `BUILD.gn` and `LICENSE` complete three retained blob bodies. This root structure anchors the remaining recursive source intake. [Official commit](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651) · [Official mirror tree](https://api.github.com/repos/chromium/chromium/git/trees/c91b573dac0b8675109dcedb2f84ce6e9019c9fb)
+
+The exact GN and Ninja Linux amd64 CIPD archives resolve from the Chromium DEPS tags. The CIPD immutable instance IDs encode their ZIP SHA-256 values. Both official packages matched the exact sizes and independent local rehashes before any extraction. [Chromium DEPS](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/DEPS) · [CIPD format](https://chromium.googlesource.com/infra/luci/luci-go/+/1c44a7efacd12da44544b94a1e0394c4e299f2e0/cipd/api/cipd/v1/repo.proto)
+
+| Retained CIPD archive | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [GN](https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/7iT3d95EdMdSpYrUmMzjso6j92ctDaMuUkyedp_Gx_kC) | 3,491,278 | `ee24f777de4474c752a58ad498cce3b28ea3f7672d0da32e524c9e769fc6c7f9` |
+| [Ninja](https://chrome-infra-packages.appspot.com/dl/infra/3pp/tools/ninja/linux-amd64/+/Px8cwPaaG8_fZ_tsK8dBmx3YEruNDnmvqb-oo1U7UIIC) | 182,403 | `3f1f1cc0f69a1bcfdf67fb6c2bc7419b1dd812bb8d0e79afa9bfa8a3553b5082` |
+
+Electron's build-tools source pin `5a3a3bf9ad0bea0bd7cf24121b9b636d6cb5c9ea` and its 103-path tree `1f47d73e7c3e4e5959e13213b628fbc94c7831c9` passed strict object verification. The first intake preserved the fetched objects after a manifest-name mismatch between the npm installer and Git source. The first readback compared access time and stopped after reading the receipt. The corrected readback used stable identity and content fields and sealed the original objects without a second source fetch. The installer package version and the realized depot_tools revision remain historical custody gaps. [Release install action](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/.github/actions/install-build-tools/action.yml) · [Pinned build-tools](https://github.com/electron/build-tools/tree/5a3a3bf9ad0bea0bd7cf24121b9b636d6cb5c9ea)
+
+The actual Electron v44.7.0 Linux publication workflow restored a custom Siso binary from cache, retrieved the run artifact and set `SISO_PATH` in its x64 job. Retained source anchors include exact Chromium build commit `7bc9a0bfe050ef97e1712ff61c6f11952799e951`, both Go module files, declared Go 1.26.5 and the three exact Electron patches. The historical cache key was independently reproduced. The public artifact listing no longer exposes that Siso payload. The exact historic binary and its build provenance remain open. Ninja custody covers its Chromium pin, and the release selected Siso. Complete recursive inputs, trusted realized build settings and native Linux qualification remain open. [Historical upstream workflow run](https://github.com/electron/electron/actions/runs/37652152287) · [Siso source](https://chromium.googlesource.com/build/+/7bc9a0bfe050ef97e1712ff61c6f11952799e951/siso/)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Chromium root and CIPD archives `60c151fd-a474-4ee7-bce2-9dc76a99d0a4` | `f87c0eb03c1b18de50aae3c463e4cf2a136c2c6d0e0456fe325d71e1d93a83de` |
+| Retained first build-tools intake `bbe54040-33cb-4642-a212-03f29178c30a` | `81f86f3a6b35b94625b8edccac05c595125a3b23cb4cd54e260bd9e6060ecd76` |
+| Retained access-time readback refusal `03bac814-5497-42ae-80c0-e3db006c5136` | `99a6954fc389b8e03aec80f558e11b1911dfd76e8be8731925614bfcdc8c235f` |
+| Exact build-tools readback `b7c46b21-9b44-4be9-97fe-f3f69cb16d5f` | `88f971ff41c1c2d454c5d8b9658bdbff36ccb27a40b776fb459059c2fd6731db` |
+| Exact Siso source pins and historic runtime selection `63ce8314-8d65-40b7-8a87-a5afcb508d3c` | `0b51d2797e54773d277396f93c718d55767ae73f1a6fd5fe0616d4c317540695` |
+
+### Reproduce the custom Siso source
+
+The exact Chromium build repository is now held with its 2,131-path base tree. An independent in-memory comparison applied all ten diff sections in the three Electron patches. One `siso/hashfs/state.go` hunk from the first patch has an older declared blob ID. Its complete context occurs once, three lines later in the pinned base. The replay produced exact state blob `7d3c2e326d51a6ced99321acddbce9f263003234`.
+
+A fresh isolated checkout then applied the actual upstream `git am --3way` sequence. Its final 2,134-path tree `3d763942d25bc23d3b6e67542900be3ea091c790` and Siso subtree `0fd20d0fba9af076dac47a2bc888be8f4442e558` matched the independent reconstruction. Strict object verification passed. The first checkout stopped before applying patches at Windows' long-path limit. Repository-local long-path support allowed the fresh successor to reproduce the exact source. Go and module inputs, clean native compilation and historical cache binary identity remain separate.
+
+| Local record | SHA-256 |
+| --- | --- |
+| Complete Chromium build source `7132fe25-b6d7-4c59-8940-b05581f3794e` | `dcc480582bbd69ccaf17d82a5c8ccf70a73c9899b04f503bf7406713e3d81a96` |
+| Retained Windows checkout refusal `0e750c60-25c1-4cbb-b0e3-e30502773092` | `e95619009981a42755af3325ebf85c85f8d43177ed54294dda630361dfe4dca4` |
+| Actual Siso replay `0b0abbf3-6403-4542-88ad-03a26c17f710` | `197bf84519ec935a9fade1f3e94c5609fd534ee11d19ef182f77fb141e376f8a` |

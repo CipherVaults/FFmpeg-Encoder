@@ -20,3 +20,24 @@ The retrieved FFmpeg 9.0.2 source and detached signature matched their pinned by
 | Verified detached FFmpeg signature | 0f13736f829120de635e12193363f757874c8640014905b1dbc12ee757b5ff5e |
 
 The 19 historical generated build and configuration materials and three static archives belong to a separate inventory. Current native qualification requires the approved isolated Linux x64 host, signed clean-base toolchain and dependency closure, the matched current engine and Electron package, and native workflow evidence. Corresponding source and notices must match the final built candidate. No archive extraction, executable or package run, native host qualification or distribution followed from this recovery. [Historical source-delivery study](../../linux-blue/release-inputs-2026-11-19/source-delivery-studies-093.md) · [Regular package gate](2026-11-21_Regular_v0.7_Safe_Stop.md#remaining-lanes-and-authority)
+
+
+## Verify the exact upstream Electron input
+
+The official Electron 44.7.0 Linux x64 release archive and its published checksum match the recorded inputs. An independent reader checked exact single-link file identities, byte counts and SHA-256 before and after holding the file. All 71 Electron members named in the existing inert plan also matched. The member reader streamed 296,196,690 uncompressed bytes directly from the archive and wrote no extracted files. This includes the Electron executable, its separate Chromium `libffmpeg.so`, `LICENSE` and `LICENSES.chromium.html`. [Official release assets](https://github.com/electron/electron/releases/expanded_assets/v44.7.0) · [Pinned acquisition](../../linux-blue/runtime-recovery-2026-11-19/electron-acquisition.json)
+
+| Retrieved file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `electron-v44.7.0-linux-x64.zip` | 122,998,223 | 3ae7d5bdad61c664486c6ab61361dd084d064c8c08af8d13a687096e18ce555a |
+| `SHASUMS256.txt` | 6,740 | ae1159fdb6d008ca267c267edb6dd82ded692529c9a930386452511aaaddb7b1 |
+
+The official unsigned annotated tag `794670e0659c5818dd56b6211be64e5f409ca91a` resolves to Electron commit `61f55c4ce540416b3e43f75f6c0f125d22e5e908`. The fixed DEPS names Chromium `152.0.7977.130`, Node `v24.21.0` and nan `675cefebca42410733da8a454c8d9391fcebfbc2`. The Chromium version resolves to `2c592105bbcd9490a9894df48d0fe59b2c512651`. Its raw DEPS also matched the recorded digest and pins the separate FFmpeg fork to `2b68d2babae73714846961fb0ee47e3b3d2e39a9`. The matching upstream README, FFmpeg patch series, listed patch and common GN source are retained. [Electron commit DEPS](https://raw.githubusercontent.com/electron/electron/61f55c4ce540416b3e43f75f6c0f125d22e5e908/DEPS) · [Chromium version reference](https://chromium.googlesource.com/chromium/src/+/152.0.7977.130) · [Chromium FFmpeg fork README](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/2b68d2babae73714846961fb0ee47e3b3d2e39a9/README.chromium)
+
+The first common GN check expected declarations or imports. The file assigns values directly. An independent official Git contents read confirmed the same 4,609 bytes at the fixed commit and their recorded SHA-256. These reference files describe common inputs. Actual Linux release arguments, full transitive source and toolchain closure, named native executor and final package tests remain open. [Fixed common GN source](https://raw.githubusercontent.com/electron/electron/61f55c4ce540416b3e43f75f6c0f125d22e5e908/build/args/all.gn)
+
+| Record | SHA-256 |
+| --- | --- |
+| ZIP and checksum intake `f340564c-4598-4561-aff5-b4e2ca2db67b` | 9e97307c1f727c8cf82bef15a57cfca1b5cba1e41b3c68538c33fda66a945c16 |
+| Planned member streaming readback | 254eddbc93ea51392beb13b1953086a2925ddf5595ebf0e6a9a6138f8ced855d |
+| Pinned source reference intake `c9e61b3d-7c40-438e-946b-e8f26c823fc1` | acb1ce6218d517847c9b95a0d73d47bdc846d9650f9f710626655e76a618e922 |
+| Independent common GN blob readback | 0321d5403fc36ffd95652dc668ddf0aea2f9318db2b2573b34ea1028f687e67a |

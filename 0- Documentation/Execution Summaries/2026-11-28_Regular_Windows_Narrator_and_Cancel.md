@@ -165,3 +165,15 @@ The same production Remux evidence store and real F: volume were measured with a
 The store finalized without violations and both leases closed. The owned short source rehashed. There were zero GUI launches, media tool calls and Starts. This gives the native pre-link test a longer ordinary storage phase. Fresh native observation and one click still have to fit before the link, and the receipt must prove the same job retained a validated stage without a destination. Source-assessment Cancel has a separate window.
 
 Direct report `r-native-storage-directory-feasibility-7cba9af1-fbb2-45d6-81d0-a7a8289d15b9` SHA-256 `acf63ba14af3ac2bdd9ed4f15fe85e79de5d538c44f3e3b21e31023f679c0158`.
+
+
+## Rehearse fresh native observation before Start
+
+A single actual Windows workbench launched at `299ca09019dd5c0129a48d06b365697389988754` with a fresh F: profile, one SHA-bound short TS and the same 3,800-directory population. Sky targeted the one returned workbench window. The cold native capture took 2.155 s and the next action cell began at 11.183 s. That action refused because its accessibility-only capture lacked input geometry. A fresh warm capture including the screenshot took 0.343 s, with the next cell beginning at 9.783 s. The screenshot also showed an unrelated foreground dialog. It was left untouched.
+
+The complete fresh observation and follow-up cadence exceeds the measured 1.936 s pre-link minimum even before a successful native click. No Remux Start or Cancel was issued. The owned app exited 0 via the harness close, the source and populated profile were retained, the destination stayed empty, the process census was empty, and neither lease remained. The measured native pre-link case remains open, as does the distinct shorter source-assessment case.
+
+| Rehearsal `03748535-ed88-46e0-ad35-919fc7a0046a` | SHA-256 |
+| --- | --- |
+| Native host and cleanup report | 12610f25bf2ab3738c59a6a82afe40175d2c2152e6c6be4575e47da05c4c3b4e |
+| Fresh observation timing | d6401d14f3e14845b4e0f2341ff69f856ccd9ad4474e6c8284f8eb6f88e40a81 |

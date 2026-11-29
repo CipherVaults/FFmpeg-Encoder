@@ -622,3 +622,17 @@ The matched sample-reader windows already cover all 107,213,605 high and 13,564,
 | Shared packet and evidence suite | 102 passed | 671ce7af5ee837c30223ca3734dad9ae405df226d20609ff471784cbf8b0702c |
 | Linux source and inert proposal on Windows | 3 passed | a9fbaae7b5f9c4daa5dd18db3dd09e16f5926f46e18657a2877714c393a1ae20 |
 | Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
+
+
+## Compare the late seal and native edit reads
+
+The two individually sealed F: outputs from the current matched run were read four times apiece. Each observation performed a complete stable file SHA-256 with 1 MiB reads and the exact native edit-list validator. The high file took 103 complete read calls and the low file 13. Each sparse native edit observation read 10,628 metadata bytes. All observed identity, file digest, edit rows and track digests matched the earlier results. Parameters joined the exact archived independent metadata and source intervals. The test launched no media tools, admitted no Start and left the owned outputs unchanged.
+
+| Exact retained output | Serial durations | Concurrent durations |
+| --- | ---: | ---: |
+| 13,564,603 bytes | 15.339–16.312 ms | 12.627–12.651 ms |
+| 107,213,605 bytes | 79.525–83.254 ms | 73.240–75.447 ms |
+
+Overlapping the complete reads supports only a small scheduling gain on these warm samples. The separate full-byte late seal remains a material product check. The product retains the existing serial reads for this measured saving. Compare larger source and output packet critical paths against the unchanged 6 s/GB target.
+
+Direct report `seal-edit-timing-c5eefc70-bafd-4c34-8f4b-3e268c28ffd7` SHA-256 `cd4d27342ce2fa15513069ff6797b4b53064ad5e822b2c4104d02f0c028e76b0`.

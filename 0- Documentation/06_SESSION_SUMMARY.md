@@ -1,3 +1,11 @@
+# 📘 Session checkpoint — November 29, 2026 — exact Linux Electron input
+
+The previously pinned upstream Linux Electron archive was retrieved and rehashed with its official checksum. Its 71 planned files, including both notice files and the separate Chromium media library, matched the existing byte pins. Tagged and immutable source references are now held. Linux host, build and package qualification remain open. [Electron source and archive custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-exact-upstream-electron-input)
+
+# 📘 Session checkpoint — November 29, 2026 — native rehearsal and full seal timing
+
+One current Windows app launch measured the fresh capture and follow-up dispatch cadence on the F: directory-shaped profile. The measured cells were slower than the known pre-link window and the owned app closed with no job or destination. The separate read-only seal timing preserved both complete observations and exposed only a small scheduling gain. [Native rehearsal](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#rehearse-fresh-native-observation-before-start) · [Late seal comparison](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-the-late-seal-and-native-edit-reads)
+
 # 📘 Session checkpoint — November 29, 2026 — direct AVC, pre-link timing and Linux input custody
 
 Windows Prepare hashes native non-key AVC packets without rebuilding their canonical bytes and keeps full header checks. Current seek passed all six targets. Full service was 3.080 and 3.928 s and the combined rate still missed. The independent F: storage study measured a longer directory-shaped pre-link interval. All 23 archived Linux inputs were rehashed, including the verified FFmpeg release signature. [Windows timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#hash-native-annex-b-without-rebuilding-the-packet) · [Directory-shaped pre-link timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-a-directory-shaped-pre-link-window) · [Linux custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md)

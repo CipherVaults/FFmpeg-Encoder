@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Linux build-tool and Clang source custody
+
+The GN, depot_tools, Ninja and LLVM pinned source trees passed custody verification. Held GN and Ninja packages rehashed. The exact GN VSA verified cryptographically at its published level. The Chromium Clang recipe, companion build log and five fixed input generations now have sealed evidence. The exact historical downloaded dependencies, unchanged Chromium bodies and realized Electron build still need evidence. Native Linux and the controlled Windows Cancel remain open. [Build-tool evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-pinned-build-tools-llvm-source-and-clang-build-inputs)
+
 # 📘 Session checkpoint — November 29, 2026 — completed Chromium patch overlay
 
 The verified official mirror completed the source intake after transport timeouts and throttling. A fresh Git readback matched all 798 exact preimages. Independent cached-index and raw-byte replays agreed on 272 patches, 2,192 hunks and the full 497,370-path manifest. Both reported zero offsets. Untouched source bodies, the realized Electron build, and native and packaged qualification still need evidence. The immediately preceding hosted Windows and Ubuntu matrix is green. [Chromium overlay](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#complete-the-pinned-chromium-patch-replay) · [Hosted matrix](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46236906269)

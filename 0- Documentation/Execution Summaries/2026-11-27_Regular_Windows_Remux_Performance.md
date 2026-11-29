@@ -833,3 +833,25 @@ All nine comparisons, three per tier, matched the normalized probe and both raw 
 A separate read-only replay kept the exact nine stdout files with their digests and lengths. All three captured triples independently reproduced the normalized and raw header comparisons. All nine children closed, with zero Starts and released lease. Its report SHA-256 is `03ef228b6795b59e51c75808e9fe17ff5b4a2fdee1b658a6933d025184db4072`.
 
 The stock raw-header probe can overlap native inventory in live service. These isolated child lifetimes do not establish the actual elapsed improvement. The next product experiment must bind the combined capture to the same held stage, keep complete diagnostics and exact native codec and packet checks, and compare publication, refusals and complete service timing. The measured 16.529 s/GB remains above 6 s/GB.
+
+## Compare the combined probe in the live service
+
+The prospective Windows 9.1 implementation put one complete staged metadata and raw header capture through the owned runner. It bound the capture to the actual sealed file with a held read handle and allowed one use. The collector retained the complete stdout and checked the raw codec configuration hashes after native inventory. Packet, coded header, decoded endpoint, output seal and publication checks still ran. Seven focused controls covered a replayed token, stage changes, dirty diagnostics, native refusal priority, evidence storage failure, cancellation and physical child accounting. All 228 affected tests passed on the final prototype with log SHA-256 `2ab26857379b71b02b34a825b8dcdebbb6d12e273dc75740031594a0208684c3`.
+
+The first normal video-only harness `35894b4f` remains failed. It treated streamed stdout as the old buffered probe and stopped after one accepted Start and seven closed children. Its temporary output remained unverified. The corrected short harness completed video-only `2e95a5a7` and offset A/V `c50593a1`, with twelve exact seek joins and both mid-GOP refusals. Independent receipt readback verified one combined call and both raw configuration hashes per applicable track. Those short proofs exercised the prototype before the final failure-order correction. The following live comparison exercised the final prototype. The initial nine-job wide prototype report, SHA-256 `d89ce35ee490a79aad914e699f596df19db1de1ff162f713a61829e5ee6e9879`, completed all jobs and remained `measured-target-miss` at 4.243 seconds fixed and 14.842 s/GB.
+
+The matched comparison reused those three exact owned 60-second 1080p sources, 14,331,992, 106,187,288 and 287,544,872 bytes, on F:. The stock snapshot was verified against commit `ba12b889`. Each arm ran three size-balanced passes with fresh service state. The sequence used stock first, combined first, then stock first. Both implementations retained complete source and output packet digests, exact stream clocks, native sample map and protected publication checks. All 18 jobs published with identical complete proof transcripts within each input tier. The stock arm used 99 tool children and the combined arm 90. All 189 closed, with peak concurrency two, six closed diagnostic owners and released shared lease.
+
+| Full service excluding the copy child | Stock | Combined |
+| --- | ---: | ---: |
+| Low source median | 4.596 s | 4.805 s |
+| Middle source median | 5.655 s | 5.676 s |
+| High source median | 8.684 s | 8.636 s |
+| Endpoint fit fixed term | 4.381 s | 4.604 s |
+| Endpoint fit rate | 14.964 s/GB | 14.024 s/GB |
+| Three-tier regression fixed term | 4.243 s | 4.421 s |
+| Three-tier regression rate | 15.207 s/GB | 14.346 s/GB |
+
+The combined path was slower on all three paired low-size jobs, by 66 to 232 ms. Full wall time improved in four of nine pairs. The combined path reduced the fitted slope while raising the fixed term. The same host, repeated source cache, arm order and growing scratch inventory limit extrapolation. Both arms exceeded the unchanged 3-second fixed and 6 s/GB requirements. The earlier 16.529 s/GB observation remains as a separate wide run.
+
+Keep the stock two-call service path. The tested eight-file prototype is saved as a reversible patch with SHA-256 `b655b7890fda12f38d1f8464c36f00ca294670a60d850d3dc21c83bf9c9e5b9a`. The reverse operation restored the clean stock tree, and a fresh apply check verifies the saved patch. Preserve both original wide reports, all failed receipts and the matched report `6b99ff63-d5f8-48e4-b36c-1a61448e64a7`, SHA-256 `1a0c69cb1d58b09b7e3fb497b5a110b9f7f602eba15d7d32236b1319fd8ce6dd`. Retain the performance gate and pursue improvements against complete current service timing.

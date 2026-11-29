@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — matched live Windows transport verification
+
+Built and tested a same-stage combined FFprobe capture, then compared it with the existing service on three byte-identical source tiers. All eighteen normal saves and complete packet proofs matched. The combined path used nine fewer children, but increased the fitted fixed time and was slower in all three low-size pairs. The exact prototype is preserved and the integration service uses the stock path. The two timing targets remain open. [Matched service timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-the-combined-probe-in-the-live-service)
+
 # 📘 Session checkpoint — November 29, 2026 — combined transport output metadata diagnostic
 
 Compared two existing stage probes with one combined capture on three sealed Windows Wide Remux outputs. All nine comparisons matched. A separate pass retained nine complete stdout captures for independent replay. The isolated child timing supplies a service prototype candidate. Live service and the 6 s/GB target remain unchanged. [Timing evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-one-sealed-stage-probe-with-the-two-current-probes)

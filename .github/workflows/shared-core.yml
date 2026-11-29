@@ -58,6 +58,12 @@ jobs:
         run: >-
           node --test --test-name-pattern='^(invocation and disposition retain|History removes a stale preview)'
           tests/encoder-service.test.cjs tests/ui-workbench.test.cjs
+      - name: Check owned failure diagnostics and private state redaction
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test
+          --test-name-pattern='^(SEC-F[12]:|capability failure remains diagnosable|inspection failure keeps its bounded child diagnostic|Help and exported incidents)'
+          tests/diagnostics-service.test.cjs
       - name: Check in-memory AVC packet proofs
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
@@ -77,6 +83,12 @@ jobs:
           node --test
           --test-name-pattern='^(fixed plan includes|plan rejects path escape|physical relocated app|Linux candidate basename|actual current package plan|actual builder accepts)'
           tests/linux-inert-package.test.cjs
+      - name: Check Windows package source and runtime pins
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Windows'
+        run: >-
+          node --test
+          --test-name-pattern='^(the fixed Windows manifest|a changed manifest|build selection preserves|build source receipts|production ASAR readback)'
+          tests/regular-windows-runtime.test.cjs tests/candidate-runtime.test.cjs tests/packaging.test.cjs
       - name: Check Windows storage admission
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Windows'
         run: node --test tests/storage-eligibility.test.cjs

@@ -593,3 +593,32 @@ Four new timing outputs on F: verified and stayed protected. Their independent o
 | Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |
 
 The new generated fixture combines a split packet, a fully contained packet in the same follow-up chunk, and additional fully contained packets. Each synthetic native chunk is overwritten after the verified sink returns. The complete ordered source packet and endpoint evidence matches the independent baseline. Static Linux input or source pin work establishes no native package or release claim.
+
+
+## Hash native Annex B without rebuilding the packet
+
+Windows source `d47ca2528fd1271f0653f5bbc6b124e9b2ac77f1` uses the same complete checked NAL sequence for native non-key AVC. It hashes the four-byte big-endian lengths and NAL bodies in order and charges the same full canonical length before checking headers. The same per-NAL parsing and digest checks run while the native buffer remains held. Key packets keep the canonical buffer, late bounds and owned endpoint clips. Binary fallback, audio and output paths keep their prior checks.
+
+The direct equivalence fixture includes mixed Annex B prefixes, trailing zeros, AUD, SPS, PPS, SEI, filler and coded pictures. Both paths produce identical canonical lengths, packet hashes, ordered NAL records and header results. Over-budget input refuses before unsupported NAL syntax. The direct packet entry refuses an incomplete pending AVCC packet. Existing native versus fallback tests retain complete ordered evidence and matching endpoint clips.
+
+| Exact source | Prior same-source repeat | Current full without copy | Envelope | Current post-copy |
+| --- | ---: | ---: | ---: | ---: |
+| 14,335,940 bytes | 3.216 s | 3.080 s | 3.086 s | 1.916 s |
+| 110,020,420 bytes | 4.049 s | 3.928 s | 3.660 s | 2.228 s |
+
+The low full-service point was 6.039 ms inside its envelope. The high point was 268.369 ms over. The fit is 2.952848 s fixed plus 8.867836 s/GB, leaving 274.407 ms at the exact 95,684,480-byte spread. The fixed estimate passed and the rate missed. Both points were faster than the preceding repeat, while the rate rose from 8.698070 s/GB because the low point improved more. The separate raw post-copy fit was 1.869255 s fixed and 3.260717 s/GB. The timing run retains its measured-target-miss verdict and exit 2. One current full pair cannot isolate the change's contribution.
+
+Both exact F: timing outputs rehashed against the complete essence and edit-list seals. The low 13,564,603-byte file SHA-256 is `db0b3e0dcebe538e1f11dfd6e7ad4d3bfc6c178aaaf87de1ad667929b354ebaf`. The high 107,213,605-byte file SHA-256 is `395604a8c19134d35dcbe26d3042d80f051cb2d35d8fa72faa033b900202075b`. Streams, exact clocks, native sample counts, both endpoint clips and underlying artifact hashes matched the earlier proof. All 22 invocations closed and the lease released.
+
+The separate normal seek rechecked 240 independent linear source and output rows and all six first-frame hashes and exact timestamps. The cut refused with `REMUX_TS_HEAD_NOT_KEYFRAME` before another child, Start or output. All 20 invocations closed. Earlier comparison rows retain their own scope.
+
+The matched sample-reader windows already cover all 107,213,605 high and 13,564,603 low output bytes. Reusing a seal from those bytes would remove a duplicate size-dependent read but would move the complete observation before endpoint proof. Keep the current late full-byte seal and unchanged path/handle checks. A subsequent change may overlap independent stamped native metadata work after the endpoint boundary, with seal-first failure precedence.
+
+| Evidence | Run or result | SHA-256 |
+| --- | --- | --- |
+| Matched normal timing | 2ff2693e-782f-476e-ac91-a7e17aeabff7 | 63c8d2b64e8485e2d4b492eb1b6bfd52a15afafc73cea76a0605b6869aa34329 |
+| Exact normal-service seek | 819c3bd0-85cd-4d13-9530-1e2ab65119d9 | 878e07c7fc6b2e67770b2143327c2bd4ef6e65950d5b136b513624541a92f4fe |
+| Transport suite | 89 passed | 18dd02ecddfda99ec4cdd017aa117ac4f1ea05aa6b5d2c27b9302cac832e6c2b |
+| Shared packet and evidence suite | 102 passed | 671ce7af5ee837c30223ca3734dad9ae405df226d20609ff471784cbf8b0702c |
+| Linux source and inert proposal on Windows | 3 passed | a9fbaae7b5f9c4daa5dd18db3dd09e16f5926f46e18657a2877714c393a1ae20 |
+| Source-pin readback | 169 active and 199 inert | 73e244bef1e69c65a4ca67904d7084a3f3c353ca4738d7a93895c0a06793476a |

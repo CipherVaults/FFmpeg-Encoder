@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — direct AVC, pre-link timing and Linux input custody
+
+Windows Prepare hashes native non-key AVC packets without rebuilding their canonical bytes and keeps full header checks. Current seek passed all six targets. Full service was 3.080 and 3.928 s and the combined rate still missed. The independent F: storage study measured a longer directory-shaped pre-link interval. All 23 archived Linux inputs were rehashed, including the verified FFmpeg release signature. [Windows timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#hash-native-annex-b-without-rebuilding-the-packet) · [Directory-shaped pre-link timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-a-directory-shaped-pre-link-window) · [Linux custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md)
+
 # 📘 Session checkpoint — November 29, 2026 — contiguous native PES packets
 
 The native Prepare sink checks fully contained packets in their held PES buffer, with the same independent packet hash and an owned copy for fragments. The mixed-fragment test and all six exact seeks passed. Direct matched sink timing improved, but both normal performance runs still missed the full threshold. [Contiguous PES evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#verify-contiguous-native-pes-without-copying)

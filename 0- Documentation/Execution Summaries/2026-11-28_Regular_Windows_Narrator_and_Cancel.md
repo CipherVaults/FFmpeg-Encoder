@@ -149,3 +149,19 @@ This supports testing a populated profile for the existing pre-link storage phas
 | 3200638f-d121-4b98-ba5c-9fd619cd5f6d | Setup refused extra workflow request fields before scratch creation, lease released | b79f01278930506774c133afbb740cb692c871783f3b0299e9e35c516b4edb2c |
 
 The successful setup passes the Remux assessment's exact seven selection fields. It preserves the failed initial setup and did not weaken request validation.
+
+
+## Measure a directory-shaped pre-link window
+
+The same production Remux evidence store and real F: volume were measured with a new, isolated retained directory inventory. Its normal bounded walk visits the directory entries serially. The test used one genuine 575,905,792-byte reservation. The namespace was stable during every observation. The product used its existing limits, with 3,805 of 4,096 entries used at the largest measured shape.
+
+| Empty retained directories | Five production storage walks |
+| ---: | ---: |
+| 0 | 4.760–5.142 ms |
+| 1,000 | 530.314–559.378 ms |
+| 2,500 | 1,279.522–1,288.489 ms |
+| 3,800 | 1,936.312–1,990.889 ms |
+
+The store finalized without violations and both leases closed. The owned short source rehashed. There were zero GUI launches, media tool calls and Starts. This gives the native pre-link test a longer ordinary storage phase. Fresh native observation and one click still have to fit before the link, and the receipt must prove the same job retained a validated stage without a destination. Source-assessment Cancel has a separate window.
+
+Direct report `r-native-storage-directory-feasibility-7cba9af1-fbb2-45d6-81d0-a7a8289d15b9` SHA-256 `acf63ba14af3ac2bdd9ed4f15fe85e79de5d538c44f3e3b21e31023f679c0158`.

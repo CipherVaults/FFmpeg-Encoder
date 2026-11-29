@@ -1,3 +1,7 @@
+- **November 29, 2026 — [Direct AVC packet checks](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#hash-native-annex-b-without-rebuilding-the-packet).** Fresh exact seek pass, two protected outputs and the current rate miss.
+
+- **November 29, 2026 — [Directory-shaped pre-link timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-a-directory-shaped-pre-link-window) and [Linux input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md).** Production storage observation without a GUI attempt, and exact byte custody of all 23 historical Linux inputs.
+
 - **November 29, 2026 — [Contiguous PES evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#verify-contiguous-native-pes-without-copying).** Complete owned packet proof, six exact seek targets, an isolated alternating sink comparison, and two retained full-service timing misses.
 
 - **November 29, 2026 — [Pre-link storage timing](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#measure-the-real-pre-link-storage-walk).** Real F: accounting with a genuine Remux reserve and an inert retained population. The direct test ran with zero app launches and Starts.

@@ -74,17 +74,17 @@ test('complete source records accumulated CFR phase drift even when local jitter
   assert.ok(video.maximumNominalCadenceErrorUs <= 1000); assert.ok(video.maximumNominalDurationErrorUs <= 1000);
   assert.equal(video.maximumNominalPhaseErrorUs, 40000);
 });
-async function fixture(t, { mode = 'precision-flac', overrides = {}, mutateProbe } = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ffet-operation-evidence-'));
+async function fixture(t, { mode = 'precision-flac', overrides = {}, mutateProbe,
+  settings = { profileId: 'h265-cpu', preset: 'slow', quality: 25 }, runtimeIdentity = 'a'.repeat(64) } = {}) {
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ffet-operation-evidence-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const sourcePath = path.join(root, 'source.bin'), outputPath = path.join(root, 'output.bin'), stageDirectory = path.join(root, 'stage');
   await fs.mkdir(stageDirectory); await fs.writeFile(sourcePath, 'untouched source'); await fs.writeFile(outputPath, 'completed output');
   const sourceProbe = probe(); mutateProbe?.(sourceProbe);
-  const settings = { profileId: 'h265-cpu', preset: 'slow', quality: 25 };
   const plan = buildEncodeOperation({ input: sourcePath, output: outputPath, settings,
     inspection: { probe: sourceProbe, color: classifyColor(sourceProbe), duration: Number(sourceProbe.format.duration), evidence: {}, summary: {} },
     request: resolveFileRequest({ fileId: 'fixture', identityRevision: 1, draftRevision: 1, operation: 'encode',
-      overrides: { range: { startUs: 100000, endUs: 300000 }, audioPolicy: mode, ...overrides } }), runtimeIdentity: 'a'.repeat(64) });
+      overrides: { range: { startUs: 100000, endUs: 300000 }, audioPolicy: mode, ...overrides } }), runtimeIdentity });
   const outputProbe = structuredClone(sourceProbe); outputProbe.format.format_name = 'matroska,webm'; outputProbe.format.duration = '.2';
   outputProbe.streams[0].codec_name = 'hevc'; outputProbe.streams[0].duration = '.2'; outputProbe.streams[0].duration_ts = 200;
   outputProbe.streams[1].index = 1; outputProbe.streams[1].codec_name = mode === 'precision-flac' ? 'flac' : 'aac'; outputProbe.streams[1].time_base = '1/1000';
@@ -114,10 +114,46 @@ async function fixture(t, { mode = 'precision-flac', overrides = {}, mutateProbe
   };
   const options = { plan, sourceProbe, outputProbe, sourcePath, outputPath, stageDirectory, ffmpeg: path.join(root, 'ffmpeg.exe'), ffprobe: path.join(root, 'ffprobe.exe'),
     run, signal: undefined, budget: { sourceDecode: 'complete', timeoutMs: 60000, maxFrameBytes: 1048576, maxPcmBytes: 1048576, maxRecords: 10000, maxSpoolBytes: 1048576 },
-    timingQualification: { evidenceId: 'pure-fixture-only', runtimeIdentity: 'a'.repeat(64), videoDurationUs: 0, audioTimelineUs: 0,
+    timingQualification: { evidenceId: 'pure-fixture-only', runtimeIdentity, videoDurationUs: 0, audioTimelineUs: 0,
       aac: mode === 'precision-aac' ? { alignment: 'decoded-after-signalled-skip', encoderDelaySamples: 0, discardPaddingSamples: 0 } : null } };
   return { options, data, root };
 }
+test('Windows NVIDIA AAC refuses even one source sample of gap or overlap outside the selected range', async t => {
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const { WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, EXPLICIT_AAC_DISCARD_ALIGNMENT }
+    = require('../src/operation-aac-discard-clock.cjs');
+  const { options, data } = await fixture(t, {
+    mode: 'precision-aac', settings: WINDOWS_NVENC_AAC_SETTINGS, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    overrides: { range: { startUs: 0, endUs: 500000 } },
+    mutateProbe(p) {
+      Object.assign(p.streams[0], { time_base: '1/15360', duration: '10', duration_ts: 153600,
+        avg_frame_rate: '30/1', r_frame_rate: '30/1', chroma_location: 'left' });
+      Object.assign(p.streams[1], { codec_name: 'aac', profile: 'LC', sample_fmt: 'fltp', duration: '10', duration_ts: 480000 });
+      p.format.duration = '10';
+    },
+  });
+  Object.assign(options, { sourcePolicy: { id: WINDOWS_NVENC_AAC_FAMILY, rate: 30, maximumExtentUs: 31000000 },
+    containerClockPolicy: WINDOWS_NVENC_AAC_CLOCK });
+  Object.assign(options.timingQualification, { videoDurationUs: 1067, audioTimelineUs: 1042,
+    aac: { alignment: EXPLICIT_AAC_DISCARD_ALIGNMENT, encoderDelaySamples: 1024, discardPaddingSamples: null } });
+  Object.assign(options.outputProbe.streams[0], { time_base: '1/1000', duration: '.5', duration_ts: 500 });
+  const src = options.sourceProbe.streams[0], out = options.outputProbe.streams[0];
+  data.sourceFrames[0] = frames(src, Array.from({ length: 300 }, (_, i) => i * 512))
+    .map(frame => ({ ...frame, duration: 512, sample_aspect_ratio: '1:1', chroma_location: 'left' }));
+  const outputTimes = Array.from({ length: 16 }, (_, i) => Math.round(i * 1000 / 30));
+  data.outputFrames[0] = frames(out, outputTimes.slice(0, -1))
+    .map((frame, i) => ({ ...frame, duration: outputTimes[i + 1] - outputTimes[i] }));
+  data.packetRowsByIndex = { 0: data.outputFrames[0].map(({ pts, duration }) => line('packet', { stream_index: 0, pts, duration })) };
+  const audio = options.sourceProbe.streams[1];
+  for (const tick of [-1, 1]) {
+    data.sourceFrames[2] = frames(audio, Array.from({ length: 469 }, (_, i) => i * 1024 + (i === 30 ? tick : 0)), true)
+      .map((frame, i) => ({ ...frame, nb_samples: i === 468 ? 768 : 1024 }));
+    await assert.rejects(collectOperationEvidence(options), { code: 'OPERATION_EVIDENCE_AAC_GAPS_UNQUALIFIED' });
+  }
+  assert(!data.calls.some(({ args }) => args.includes(options.outputPath) && args.includes('-select_streams')
+    && args[args.indexOf('-select_streams') + 1] === '1'));
+});
+
 const qualification = { evidenceId: 'pure-fixture-only', runtimeIdentity: 'a'.repeat(64), containerDuration: 'end-timestamp',
   tolerances: { videoTimestampUs: 0, audioTimestampUs: 0, avSyncUs: 0, durationUs: 0, sampleCount: 0 } };
 

@@ -4,7 +4,7 @@
 // Demuxed packet PTS have CodecDelay removed; the stored container endpoint
 // includes it. This does not replace decoded timing/content validation, grant
 // publication, or make a lossy AAC sample-count difference lossless.
-const { EXPLICIT_AAC_DISCARD_CLOCK, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
+const { EXPLICIT_AAC_DISCARD_CLOCK, isExplicitAacDiscardClock, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
 const REPRESENTATION = 'matroska-packet-end-plus-codec-delay';
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER), US = 1000000n;
 const VIDEO_KEYS = ['sourceFrameCount', 'outputFrameCount', 'firstSourcePtsUs', 'lastSourcePtsUs', 'lastSourceDurationUs',
@@ -99,7 +99,7 @@ function checkedAudio(value, mapping, policy, explicitDiscard) {
 
 function validateContainerClock(clock, options) {
   inert(clock); inert(options);
-  const explicitDiscard = clock.representation === EXPLICIT_AAC_DISCARD_CLOCK;
+  const explicitDiscard = isExplicitAacDiscardClock(clock.representation);
   record(clock, ['representation', 'streams', ...(explicitDiscard ? ['nativeDurationTicks', 'discardPaddingNs'] : [])]);
   need(explicitDiscard || clock.representation === REPRESENTATION, 'Unknown or unqualified container clock representation.');
   record(options, ['mappings', 'video', 'audio', 'audioPolicies', 'audioOrigin', 'videoToleranceUs', 'audioToleranceUs']);
@@ -119,7 +119,7 @@ function validateContainerClock(clock, options) {
   const policies = list(options.audioPolicies, 1), policy = policies[0];
   record(policy, POLICY_KEYS, ['index', 'mode', 'sampleRate', 'channels', 'channelLayout']);
   integer(policy.index, 'Audio policy index', 0, 1023);
-  const measuredTuple = explicitDiscard ? isWindowsAacTuple(policy.sampleRate, policy.channels, policy.channelLayout)
+  const measuredTuple = clock.representation === EXPLICIT_AAC_DISCARD_CLOCK ? isWindowsAacTuple(policy.sampleRate, policy.channels, policy.channelLayout)
     : policy.sampleRate === 48000 && policy.channels === 2 && policy.channelLayout === 'stereo';
   need(policy.index === audioMapping.inputIndex && policy.mode === 'precision-aac' && measuredTuple,
     'This clock requires its exact mapped precision AAC tuple.');

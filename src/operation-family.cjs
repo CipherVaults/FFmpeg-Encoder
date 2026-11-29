@@ -6,6 +6,7 @@
 // Metadata admits collection only; complete decoded source evidence is required
 // before publication. This module reads no files and launches no processes.
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { validateSettings, selectVideo } = require('./media.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
@@ -14,7 +15,8 @@ const { assertEncodeOperationPlan, describeEncodeOperationSource, describeEncode
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
+  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, isExplicitAacDiscardClock,
+  isWindowsAacTuple, isWindowsNvencAacSource } = require('./operation-aac-discard-clock.cjs');
 
 const { UHD_FULL_FAMILY_ID: UHD_FULL, UHD_FULL_RESOURCE_POLICY, deriveCfrUhdFullFlacResources, FAMILY_ID: PROPORTIONAL, RESOURCE_POLICY, deriveCfrFlacResources,
   RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_1440_RESOURCE_POLICY, deriveCfrResize1440FlacResources,
@@ -62,7 +64,7 @@ const FAMILY = 'short-sdr-range-v1', MAX_EXTENT_US = 120000000, MAX_BYTES = 512 
 // were measured on a 10 s and a 31 s file, so video, audio, container and the
 // decoded source must all last 10 to 31 s, and audio must end within one AAC
 // frame of the video (as measured). No budget raised.
-const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
+const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
 const AAC_FRAME = Object.freeze({ n: 1024n, d: 48000n });
 const AMBIGUOUS = 'OPERATION_FAMILY_AMBIGUOUS';
 const INVALID = 'INVALID_OPERATION_QUALIFICATION', REQUIRED = 'OPERATION_QUALIFICATION_REQUIRED', STALE = 'OPERATION_QUALIFICATION_STALE';
@@ -115,13 +117,20 @@ function settings(value) {
   need(result.quality === 25 && (result.profileId === 'h265-cpu' && result.preset === 'slow'
     || result.profileId === 'h265-nvidia' && result.preset === 'p5'), 'Only the exact measured CPU slow CRF 25 or NVIDIA p5 CQ 25 HEVC tuple belongs to this family.'); return result;
 }
-function environment(value, config, runtimeIdentity) {
+function environment(value, config, runtimeIdentity, catalog = false) {
   if (config.profileId === 'h265-cpu') { need(value === null || value === undefined, 'A CPU family has a null device environment.'); return null; }
   record(value, ['adapterIdentity', 'driverVersion', 'runtimeVersion']);
-  need(typeof value.adapterIdentity === 'string' && GPU.test(value.adapterIdentity)
+  const regularWindows = runtimeIdentity === REGULAR_WINDOWS_PAIR;
+  const rawAdapter = typeof value.adapterIdentity === 'string' && GPU.test(value.adapterIdentity);
+  const adapterCommitment = typeof value.adapterIdentity === 'string' && /^sha256:[a-f0-9]{64}$/.test(value.adapterIdentity);
+  const version = regularWindows ? '9.1' : '9.0.2';
+  need((regularWindows && catalog ? adapterCommitment : rawAdapter)
     && typeof value.driverVersion === 'string' && /^\d{1,4}\.\d{1,6}(?:\.\d{1,6}){0,2}$/.test(value.driverVersion)
-    && value.runtimeVersion === `FFmpeg9.0.2:${runtimeIdentity}`, 'A NVIDIA family needs the exact observed UUID, driver and pinned pair runtime.');
-  return { adapterIdentity: value.adapterIdentity, driverVersion: value.driverVersion, runtimeVersion: value.runtimeVersion };
+    && value.runtimeVersion === `FFmpeg${version}:${runtimeIdentity}`, 'A NVIDIA family needs the exact observed adapter, driver and pinned pair runtime.');
+  const adapterIdentity = regularWindows && rawAdapter
+    ? 'sha256:' + createHash('sha256').update('ffmpeg-encoder-nvenc-adapter-v1:' + value.adapterIdentity.toLowerCase()).digest('hex')
+    : value.adapterIdentity;
+  return { adapterIdentity, driverVersion: value.driverVersion, runtimeVersion: value.runtimeVersion };
 }
 function budget(value) {
   const keys = ['sourceDecode', 'timeoutMs', 'maxFrameBytes', 'maxPcmBytes', 'maxRecords', 'maxSpoolBytes']; record(value, keys);
@@ -132,7 +141,8 @@ function budget(value) {
 function qualification(value, runtimeIdentity) {
   record(value, ['evidenceId', 'runtimeIdentity', 'containerDuration', 'tolerances']);
   const evidenceId = identity(value.evidenceId, 'Endpoint evidence');
-  need(value.runtimeIdentity === runtimeIdentity && ['span', 'end-timestamp', 'matroska-packet-end-plus-codec-delay', 'matroska-copy-end-plus-codec-delay', EXPLICIT_AAC_DISCARD_CLOCK].includes(value.containerDuration), 'Endpoint qualification must bind this exact runtime.');
+  need(value.runtimeIdentity === runtimeIdentity && (['span', 'end-timestamp', 'matroska-packet-end-plus-codec-delay', 'matroska-copy-end-plus-codec-delay'].includes(value.containerDuration)
+    || isExplicitAacDiscardClock(value.containerDuration)), 'Endpoint qualification must bind this exact runtime.');
   const keys = ['videoTimestampUs', 'audioTimestampUs', 'avSyncUs', 'durationUs', 'sampleCount']; record(value.tolerances, keys);
   return { evidenceId, runtimeIdentity, containerDuration: value.containerDuration,
     tolerances: Object.fromEntries(keys.map(key => [key, integer(value.tolerances[key], key, 0, key === 'sampleCount' ? 1048576 : 1000000)])) };
@@ -169,7 +179,9 @@ function family(value) {
   const runtimeIdentity = digest(value.runtimeIdentity, 'Paired runtime'), config = settings(value.settings);
   need(config.profileId !== 'h265-cpu' || value.environment === null, 'The trusted CPU family must explicitly store a null environment.');
   if (proportional) need(config.profileId === 'h265-cpu', 'The proportional family is CPU-only.');
-  const explicitDiscard = value.id === WINDOWS_AAC_FAMILY;
+  const windowsPcmAac = value.id === WINDOWS_AAC_FAMILY;
+  const windowsNvencAac = value.id === WINDOWS_NVENC_AAC_FAMILY;
+  const explicitDiscard = windowsPcmAac || windowsNvencAac;
   const subRip = value.id === WINDOWS_SUBRIP_FAMILY;
   const endpoint = qualification(value.qualification, runtimeIdentity);
   const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac || subRip, explicitDiscard);
@@ -177,15 +189,16 @@ function family(value) {
     && endpoint.containerDuration === 'end-timestamp' && Object.values(endpoint.tolerances).every(value=>value===0)
     && timing.videoDurationUs === 0 && timing.audioTimelineUs === 0,
   'SubRip Time Range requires the measured Windows CPU pair and exact clocks and decoded samples.');
-  need((endpoint.containerDuration === EXPLICIT_AAC_DISCARD_CLOCK) === explicitDiscard,
-    'Only the measured Windows AAC range family uses its explicit-discard clock.');
+  need(explicitDiscard ? endpoint.containerDuration === (windowsNvencAac ? WINDOWS_NVENC_AAC_CLOCK : EXPLICIT_AAC_DISCARD_CLOCK)
+    : !isExplicitAacDiscardClock(endpoint.containerDuration), 'Each measured Windows AAC family requires its own explicit-discard clock.');
   if (explicitDiscard) {
-    need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === 'h265-cpu' && endpoint.tolerances.sampleCount === 0,
-      'The Windows AAC range family requires the exact regular Windows CPU pair and sample counts.');
-    for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs: 1046, avSyncUs: 2113, durationUs: 1088 })) {
+    need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === (windowsNvencAac ? 'h265-nvidia' : 'h265-cpu')
+      && endpoint.tolerances.sampleCount === 0, 'The Windows AAC range family requires its exact backend, runtime and sample counts.');
+    const audioTimestampUs = windowsNvencAac ? 1042 : 1046;
+    for (const [key, maximum] of Object.entries({ videoTimestampUs: 1067, audioTimestampUs, avSyncUs: 1067 + audioTimestampUs, durationUs: 1088 })) {
       need(endpoint.tolerances[key] <= maximum, `The Windows AAC ${key} exceeds the measured clock bound.`);
     }
-    need(timing.videoDurationUs <= 1067 && timing.audioTimelineUs <= 1046,
+    need(timing.videoDurationUs <= 1067 && timing.audioTimelineUs <= audioTimestampUs,
       'The Windows AAC interior bounds follow the measured storage and source ticks.');
   }
   // The packet clock is the precision-AAC model; the copy clock belongs only to copied audio.
@@ -206,7 +219,7 @@ function family(value) {
       'The precision-FLAC interior timing tolerances exceed the frozen AAC range ceilings.');
   }
   need([endpoint.evidenceId, timing.evidenceId].every(id => evidenceIds.includes(id)), 'Both measured qualifications must belong to retained family provenance.');
-  return freeze({ id: value.id, evidenceIds, runtimeIdentity, environment: environment(value.environment, config, runtimeIdentity), settings: config,
+  return freeze({ id: value.id, evidenceIds, runtimeIdentity, environment: environment(value.environment, config, runtimeIdentity, true), settings: config,
     qualification: endpoint, timingQualification: timing, ...(proportional ? { resourcePolicy: resourcePolicy(value.id) }
       : { budget: budget(value.budget), executionBudgetMs: integer(value.executionBudgetMs, 'Execution budget', 1, 1800000) }) });
 }
@@ -307,8 +320,9 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null) 
   // Refuse unsupported audio before side-data or clock diagnostics. Codec
   // selection remains per family; this common shape grants no applicability.
   const explicitDiscard = familyId === WINDOWS_AAC_FAMILY;
-  const sourceAudioSupported = explicitDiscard
-    ? isWindowsAacTuple(audio.sample_rate, audio.channels, audio.channel_layout)
+  const windowsNvencAac = familyId === WINDOWS_NVENC_AAC_FAMILY;
+  const sourceAudioSupported = windowsNvencAac ? isWindowsNvencAacSource(audio)
+    : explicitDiscard ? isWindowsAacTuple(audio.sample_rate, audio.channels, audio.channel_layout)
       && audio.codec_name === 'pcm_s16le' && audio.sample_fmt === 's16'
     : String(audio.sample_rate) === '48000' && audio.channels === 2 && audio.channel_layout === 'stereo'
       && (audio.codec_name === 'aac' && audio.profile === 'LC' && audio.sample_fmt === 'fltp'
@@ -339,6 +353,14 @@ function sourceFacts(probe, actualBytes, proportional = false, familyId = null) 
       && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n && compare(audioTimeline.timeBase, rat(1n, audioRate)) === 0n
       && [videoTimeline.duration, audioTimeline.duration, containerExtent].every(value => compare(value, rat(3n)) === 0n)
       && reportedBytes <= 8n * 1024n * 1024n, 'The measured Windows AAC source is a three-second 720p30 QuickTime PCM input.');
+  }
+  if (windowsNvencAac) {
+    need(video.width === 1920 && video.height === 1080 && rate === 30 && ['isom', 'qt  '].includes(probe.format.tags?.major_brand)
+      && compare(videoTimeline.timeBase, rat(1n, 15360n)) === 0n
+      && compare(videoTimeline.duration, rat(10n)) >= 0n && compare(videoTimeline.duration, rat(31n)) <= 0n
+      && compare(audioTimeline.duration, videoTimeline.duration) === 0n
+      && compare(containerExtent, videoTimeline.duration) === 0n,
+    'Windows NVIDIA precision AAC needs the measured 1080p30 MP4 or MOV clocks and matching 10 to 31 second source extents.');
   }
   return { rate, width: video.width, videoIndex: video.index, audioIndex: audio.index, sourceAudio: audio,
     majorBrand: probe.format.tags?.major_brand, videoTick: videoTimeline.timeBase,
@@ -420,15 +442,28 @@ function windowsAacRangeScope(request, facts, contract) {
     && isWindowsAacTuple(stream.sampleRate, stream.channels, stream.channelLayout)
     && stream.bitrateOrigin === 'layout-policy' && stream.bitrateKbps === (stream.channels === 1 ? 128 : 320),
   'Windows precision AAC needs exactly one measured rate, layout and default bitrate.');
-  const tick = time => Math.ceil(time * stream.sampleRate / 1000000);
-  const terminal = (tick(range.resolved.endUs) - tick(range.resolved.startUs)) % 1024;
-  need(terminal === 0 || 2000 * terminal >= stream.sampleRate,
-    'The last AAC frame needs a positive duration on the verified one-millisecond Matroska clock.');
+  requirePositiveAacTail(range, stream.sampleRate);
   return Object.fromEntries(['range', 'resolution', 'target', 'hdrPolicy', 'audioPolicy', 'aacBitrateKbps', 'omissionRequestIds']
     .map(key => [key, structuredClone(request[key])]));
 }
+function requirePositiveAacTail(range, rate) {
+  const tick = time => Math.ceil(time * rate / 1000000);
+  const terminal = (tick(range.resolved.endUs) - tick(range.resolved.startUs)) % 1024;
+  need(terminal === 0 || 2000 * terminal >= rate,
+    'The last AAC frame needs a positive duration on the verified one-millisecond Matroska clock.');
+}
+
 function requestScope(request, facts, contract, id = FAMILY) {
   if (id === WINDOWS_AAC_FAMILY) return windowsAacRangeScope(request, facts, contract);
+  if (id === WINDOWS_NVENC_AAC_FAMILY) {
+    const scoped = rangeScope(request, facts, contract);
+    const range = contract?.range || resolveTimeRange(facts.videoEvidence, request.range);
+    need(['source', '720'].includes(request.resolution) && range.resolved.endUs <= extentUs(facts.extents.video)
+      && range.resolved.endUs - range.resolved.startUs <= 3000000,
+    'Windows NVIDIA precision AAC needs Keep Source or 720p and a selected interval of at most 3 seconds inside the measured source.');
+    requirePositiveAacTail(range, 48000);
+    return scoped;
+  }
   const audio = facts.sourceAudio, proportional = proportionalId(id), fullCopy = id === FULL_COPY_PROPORTIONAL, flac = id === FLAC || proportionalFlacId(id);
   if (proportional) {
     need(facts.rate === 30 && (id === UHD_FULL ? facts.width === 3840 && ['1440','1080','720'].includes(request.resolution) : id === RESIZE_1440_PROPORTIONAL ? facts.width === 2560 && request.resolution === '720' : id === RESIZE_PROPORTIONAL || fullCopy
@@ -483,11 +518,15 @@ function forFamily(base, familyId) {
       state: { ...base.state, familyId, request, resourcePolicy: resourcePolicy(familyId), sourceExtentUs, selectedExtentUs,
         inputBudget: base.state.budget, inputExecutionBudgetMs: base.state.executionBudgetMs, ...derived } };
   }
-  return { plan: base.plan, facts: base.facts, sourcePolicy: { ...base.sourcePolicy, id: familyId }, state: { ...base.state, familyId, request } };
+  const maximumExtentUs = familyId === WINDOWS_NVENC_AAC_FAMILY ? 31000000 : base.sourcePolicy.maximumExtentUs;
+  return { plan: base.plan, facts: base.facts, sourcePolicy: { ...base.sourcePolicy, id: familyId, maximumExtentUs },
+    state: { ...base.state, familyId, request } };
 }
 // The refusal that names the family the request was aimed at (whole file or range).
 function preferredReason(reasons, request) {
-  if (request?.audioPolicy === 'precision-aac' && reasons.has(WINDOWS_AAC_FAMILY)) return reasons.get(WINDOWS_AAC_FAMILY);
+  if (request?.audioPolicy === 'precision-aac') {
+    for (const id of [WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY]) if (reasons.has(id)) return reasons.get(id);
+  }
   return reasons.get(request?.audioPolicy === 'precision-flac' ? FLAC : request?.range === null ? FULL : FAMILY) || reasons.values().next().value || null;
 }
 function checked(code, action) {
@@ -645,7 +684,8 @@ class OperationFamilySelector {
         return true;
       }
       const explicitDiscard = selected.state.familyId === WINDOWS_AAC_FAMILY;
-      const seconds = explicitDiscard ? 3n : full ? FULL_MAX_SECONDS : 120n;
+      const windowsNvencAac = selected.state.familyId === WINDOWS_NVENC_AAC_FAMILY;
+      const seconds = explicitDiscard ? 3n : full || windowsNvencAac ? FULL_MAX_SECONDS : 120n;
       const limit = proportional ? rat(BigInt(selected.state.sourceExtentUs), 1000000n) : rat(seconds);
       const countLimit = rate => (limit.n * rate + limit.d - 1n) / limit.d;
       record(video, ['frames', 'firstTime', 'endTime', 'maximumNominalCadenceErrorUs', 'maximumNominalDurationErrorUs', 'maximumNominalPhaseErrorUs', 'properties']);
@@ -674,6 +714,9 @@ class OperationFamilySelector {
       need(compare(absolute(minus(audioEnd, rat(samples, audioRate))), facts.audioTick) <= 0n, 'Complete source samples and decoded audio extent disagree beyond one observed audio tick.');
       if (explicitDiscard) need(video.frames === 90 && samples === 3n * audioRate && compare(end, limit) === 0n
         && compare(audioEnd, limit) === 0n, 'The complete Windows AAC source must match the measured three-second clocks.');
+      if (windowsNvencAac) need(compare(end, facts.extents.video) === 0n && compare(end, rat(BigInt(video.frames), 30n)) === 0n
+        && compare(audioEnd, facts.extents.audio) === 0n && compare(audioEnd, rat(samples, audioRate)) === 0n,
+      'Complete NVIDIA source frame and sample counts must cover the exact reported source extents.');
       // Metadata admitted the whole-file job; the decoded source must keep the same measured shape.
       if (full || selected.state.familyId === FULL_COPY_PROPORTIONAL) fullExtents(end, audioEnd, 'decoded', selected.state.familyId === FULL_COPY_PROPORTIONAL);
       // Closed-factory Full-copy synthetic contract intentionally admits NO

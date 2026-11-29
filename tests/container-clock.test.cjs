@@ -8,7 +8,7 @@ const { validateContainerClock } = require('../src/container-clock.cjs');
 // calibration6cedbad8, retained-aac-container.json, casesA/B. No private artifact
 // dependency, media access, decode, executable, network or qualification grant.
 const clone = value => structuredClone(value);
-const { EXPLICIT_AAC_DISCARD_CLOCK } = require('../src/operation-aac-discard-clock.cjs');
+const { EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_AAC_CLOCK } = require('../src/operation-aac-discard-clock.cjs');
 const MODE = 'matroska-packet-end-plus-codec-delay';
 const mappings = [{ inputIndex: 0, outputIndex: 0, codecType: 'video', codecName: 'hevc' },
   { inputIndex: 1, outputIndex: 1, codecType: 'audio', codecName: 'aac' }];
@@ -216,4 +216,57 @@ test('Windows AAC validates the retained samples after native terminal discard w
     mutate(broken);
     invalid(() => validate(broken));
   }
+});
+
+test('Windows NVIDIA AAC binds the stereo clock and exact retained samples separately from PCM', () => {
+  const f = fixture('A');
+  Object.assign(f.clock, { representation: WINDOWS_NVENC_AAC_CLOCK, nativeDurationTicks: 521, discardPaddingNs: 12000000 });
+  const audio = f.options.audio[0];
+  Object.assign(audio, { outputSampleCount: audio.sourceSampleCount, lastOutputEndUs: 500000, discardPaddingSamples: 576 });
+  assert.deepEqual(validate(f), { maximumStoredEndUs: 521000 });
+  for (const mutate of [
+    row => { row.clock.representation = EXPLICIT_AAC_DISCARD_CLOCK; },
+    row => { row.options.audioPolicies[0].channels = 1; row.options.audioPolicies[0].channelLayout = 'mono'; row.options.audioPolicies[0].bitrateKbps = 128; },
+    row => { row.options.audio[0].outputSampleCount--; },
+    row => { row.clock.discardPaddingNs++; },
+    row => { row.clock.nativeDurationTicks = 4001; },
+  ]) {
+    const broken = clone(f);
+    mutate(broken);
+    invalid(() => validate(broken));
+  }
+});
+
+test('Windows NVIDIA AAC checks the physical terminal block duration against independently observed packets', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { element, uint, streamingFile } = require('./helpers/ebml-fixture.cjs');
+  const { observeExplicitAacClock } = require('../src/operation-aac-discard-clock.cjs');
+  const { readFileStamp } = require('../src/source-identity.cjs');
+  const parent = await fs.realpath(os.tmpdir());
+  const home = await fs.mkdtemp(path.join(parent, 'ffmpeg-nvenc-clock-'));
+  const file = path.join(home, 'terminal.mkv');
+  t.after(async () => { await fs.unlink(file); await fs.rmdir(home); });
+  const number = (id, n) => element(id, uint(n));
+  const master = (id, rows) => element(id, Buffer.concat(rows));
+  const track = (numberId, type, extras) => master(0xae, [number(0xd7, numberId), number(0x83, type), ...extras]);
+  const duration = Buffer.alloc(8);
+  duration.writeDoubleBE(22);
+  const header = master(0x1549a966, [number(0x2ad7b1, 1000000), element(0x4489, duration)]);
+  const entries = master(0x1654ae6b, [track(1, 1, []), track(2, 2,
+    [element(0x86, Buffer.from('A_AAC')), number(0x56aa, 21333333)])]);
+  const block = master(0xa0, [element(0xa1, Buffer.from([0x82, 0, 21, 0x00, 2])),
+    number(0x9b, 2), number(0x75a2, 20666667)]);
+  const cluster = master(0x1f43b675, [number(0xe7, 0), element(0xa3, Buffer.from([0x82, 0, 0, 0x80, 1])), block]);
+  await fs.writeFile(file, streamingFile([header, entries, cluster], false), { flag: 'wx' });
+  const observation = {
+    file, identity: await readFileStamp(file), sampleRate: 48000, phaseSamples: 0, selectedSamples: 32,
+    packets: [{ pts: -21n, duration: 21n, skip: 1024n, discard: 0n, signalled: true },
+      { pts: 0n, duration: 1n, skip: 0n, discard: 992n, signalled: true }],
+    decodedFrames: [{ pts: 0n, samples: 32n }], budget: { maxRecords: 512, timeoutMs: 5000 },
+  };
+  assert.equal((await observeExplicitAacClock(observation)).durationTicks, 22);
+  await assert.rejects(observeExplicitAacClock({ ...observation, requireNativeTerminalDuration: true }),
+    { code: 'OPERATION_EVIDENCE_AAC_DISCARD', message: /terminal native block/ });
 });

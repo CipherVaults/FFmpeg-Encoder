@@ -69,6 +69,79 @@ test('empty catalogs refuse changed operations while genuine ordinary compatibil
   rejects(() => ordinary.selector.select({ plan: clone(ordinary.plan) }), 'INVALID_ENCODE_OPERATION');
 });
 
+test('regular Windows NVIDIA AAC binds a fresh adapter and validates the complete original AAC clock', () => {
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const { WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT } = require('../src/operation-aac-discard-clock.cjs');
+  const live = { ...DEVICE, driverVersion: '621.40', runtimeVersion: `FFmpeg9.1:${REGULAR_WINDOWS_PAIR}` };
+  const adapterCommitment = 'sha256:' + createHash('sha256')
+    .update('ffmpeg-encoder-nvenc-adapter-v1:' + live.adapterIdentity.toLowerCase()).digest('hex');
+  const retained = family(NVIDIA);
+  Object.assign(retained, { id: WINDOWS_NVENC_AAC_FAMILY, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    environment: { ...live, adapterIdentity: adapterCommitment } });
+  Object.assign(retained.qualification, { runtimeIdentity: REGULAR_WINDOWS_PAIR, containerDuration: WINDOWS_NVENC_AAC_CLOCK });
+  retained.qualification.tolerances.sampleCount = 0;
+  Object.assign(retained.timingQualification, { runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    aac: { alignment: EXPLICIT_AAC_DISCARD_ALIGNMENT, encoderDelaySamples: 1024, discardPaddingSamples: null } });
+  const selector = new OperationFamilySelector({ families: [retained], policyIdentity: POLICY });
+
+  function input({ duration = 10, width = 1920, rate = 30, range = { startUs: 0, endUs: 500000 },
+    resolution = 'source', mutate } = {}) {
+    const source = probe({ duration, width, rate, absent: true });
+    source.format.tags = { major_brand: duration === 31 ? 'qt  ' : 'isom' };
+    Object.assign(source.streams[0], { time_base: '1/15360', duration_ts: duration * 15360 });
+    mutate?.(source);
+    const inspection = { probe: source, duration, color: classifyColor(source) };
+    const request = resolveFileRequest({ fileId: 'synthetic-nvenc-aac', identityRevision: 1, draftRevision: 1, operation: 'encode',
+      overrides: { target: 'matroska', range, resolution, audioPolicy: 'precision-aac' } });
+    const orientation = selector.orientationQualification({ inspection, request, runtimeIdentity: REGULAR_WINDOWS_PAIR, settings: NVIDIA });
+    const identity = { ...SOURCE, canonicalPath: path.resolve('synthetic-nvenc-aac', 'source.mp4') };
+    const plan = buildEncodeOperation({ input: identity.canonicalPath, output: path.resolve('synthetic-nvenc-aac', 'output.mkv'),
+      inspection, settings: NVIDIA, request, runtimeIdentity: REGULAR_WINDOWS_PAIR, ...orientation });
+    const bindings = { plan, settings: NVIDIA, sourceIdentity: identity, sourceProbeFingerprint: fingerprintEncodeSource(source),
+      runtimeIdentity: REGULAR_WINDOWS_PAIR, environment: live, budget: BUDGET, executionBudgetMs: 60000 };
+    return { source, plan, bindings, orientation, policy: WINDOWS_NVENC_AAC_FAMILY };
+  }
+
+  for (const h of [input(), input({ duration: 31, range: { startUs: 1013000, endUs: 2787000 }, resolution: '720' })]) {
+    const token = selector.select(h.bindings), current = selector.requireCurrent(token, h.bindings);
+    assert.deepEqual(current.sourcePolicy, { id: WINDOWS_NVENC_AAC_FAMILY, rate: 30, maximumExtentUs: 31000000 });
+    assert.equal(current.qualification.containerDuration, WINDOWS_NVENC_AAC_CLOCK);
+    assert(!JSON.stringify(current).includes(live.adapterIdentity));
+    assert(!JSON.stringify(current).includes(adapterCommitment));
+    if (h.source.format.tags.major_brand === 'qt  ') assert.ok(h.orientation.identityOrientationQualification);
+    const complete = { ...receipt(h), runtimeIdentity: REGULAR_WINDOWS_PAIR };
+    assert(selector.verifyCollectedSource(token, complete));
+    for (const invalidReceipt of [
+      row => { row.completeSource.audio[0].gaps = 1; },
+      row => { row.completeSource.audio[0].sampleCount = String(Number(row.completeSource.audio[0].sampleCount) - 1); },
+      row => { row.completeSource.video.frames--; row.completeSource.video.properties.framesChecked--; },
+    ]) {
+      const changed = clone(complete); invalidReceipt(changed);
+      badSource(() => selector.verifyCollectedSource(token, changed));
+    }
+    for (const change of [{ driverVersion: '621.41' },
+      { runtimeVersion: `FFmpeg9.0.2:${REGULAR_WINDOWS_PAIR}` },
+      { adapterIdentity: 'GPU-11234567-89ab-cdef-0123-456789abcdef' },
+      { adapterIdentity: adapterCommitment }]) {
+      const rebound = { ...h.bindings, environment: { ...live, ...change } };
+      required(() => selector.select(rebound));
+      stale(() => selector.requireCurrent(token, rebound));
+    }
+  }
+
+  for (const outside of [
+    input({ duration: 9 }), input({ duration: 32 }), input({ width: 1280 }),
+    input({ rate: 60 }), input({ range: { startUs: 0, endUs: 3100000 } }),
+    input({ mutate: source => { source.format.tags.major_brand = 'mp42'; } }),
+    input({ mutate: source => { source.streams[1].duration_ts--; } }),
+  ]) required(() => selector.select(outside.bindings));
+  const wrong = clone(retained);
+  wrong.environment = live;
+  invalid(() => new OperationFamilySelector({ families: [wrong], policyIdentity: POLICY }));
+});
+
 test('the finite720p/1080p30/60CPU/NVIDIA tuples admit collection with immutable retained policy', () => {
   for (const width of [1280, 1920]) for (const rate of [30, 60]) for (const config of [CPU, NVIDIA]) {
     for (const resolution of width === 1920 ? ['source', '720'] : ['source']) {

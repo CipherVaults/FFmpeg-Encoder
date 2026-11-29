@@ -121,16 +121,16 @@ const SOURCE_PINS = {
     "sha256": "d7784aeae2535d49a8619ded8aee8ccbcfd3fd41662493952018c9d91e7c0be0"
   },
   "src/container-clock.cjs": {
-    "bytes": 14696,
-    "sha256": "b945f2c3c9c5082705f16b573fece0890e9b339a80a9458ad512dde0e2c01690"
+    "bytes": 14755,
+    "sha256": "f778611fc638d2eec061c7439bcfeb5a84ad2ccd3593632409d156112eea136d"
   },
   "src/diagnostics.cjs": {
     "bytes": 48267,
     "sha256": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901"
   },
   "src/encode-operation.cjs": {
-    "bytes": 66885,
-    "sha256": "93406063b80e133b1ca80a02a351545aaa435ea9121b8c352197ea08f3cada92"
+    "bytes": 67414,
+    "sha256": "96a7e74576bcc4385e99b3c97d0a754bff0ff79c9e183d9ee7648fb05631fe8c"
   },
   "src/encode-preservation-catalog.cjs": {
     "bytes": 4821,
@@ -153,8 +153,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 182818,
-    "sha256": "3d9924d2d94241017c8a0b04e3334fc619acc513bc2495cab0850141894f50d7"
+    "bytes": 182869,
+    "sha256": "e5f30cd07a06914ce64127b88b1811cb59bc6392ff41fd73ac214157438ec597"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -277,8 +277,8 @@ const SOURCE_PINS = {
     "sha256": "032d30b043934cfbb6e5063f799128ddabd6aef2aa7a6a3ec1c851153823caa7"
   },
   "src/operation-aac-discard-clock.cjs": {
-    "bytes": 5563,
-    "sha256": "3ac98fbdc72e31ae78d12a441cfaeb96eabf592bdf0a873ecd06ad4137be215b"
+    "bytes": 6655,
+    "sha256": "64d6d4b52a828935acfc0731a9f62f1da1e971aa039c7cedf71294b8b37c8cfd"
   },
   "src/operation-catalog.cjs": {
     "bytes": 14470,
@@ -289,20 +289,20 @@ const SOURCE_PINS = {
     "sha256": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d"
   },
   "src/operation-controls.cjs": {
-    "bytes": 9248,
-    "sha256": "9d22df18afd26d86a83f512fb9927c4a86017eef085c23b784a5e82ed8a93a2d"
+    "bytes": 10791,
+    "sha256": "e4fbc0be200245597a257c8fbfaec95e4096423de2f7f979d4e130bd6c976ab5"
   },
   "src/operation-draft.cjs": {
     "bytes": 9030,
     "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
   },
   "src/operation-evidence.cjs": {
-    "bytes": 58128,
-    "sha256": "61c380dde8816d9aa126241098bf4e17fb245bfb82bb5850672e3751ea878e32"
+    "bytes": 59496,
+    "sha256": "85f4899324f197157951d093d718a7f74b93c742728ebc1416cacbcf77905d03"
   },
   "src/operation-family.cjs": {
-    "bytes": 64011,
-    "sha256": "a371ffc3eaf39844af3a915ce3377c5b69a42baa3f556b82a8953bfabed1af63"
+    "bytes": 67091,
+    "sha256": "ae1b68043616808de6e8cc114d778e878868baa28ca55c971c1c3b5aaa31bbf7"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — regular Windows NVIDIA precision AAC
+
+Added the device-bound v4 short AAC-input cell after the two original prospective results. Four regular Windows 9.1 holdouts matched exact selected audio, including the 3-second and zero-discard boundaries. Out-of-envelope ranges were refused before Start. Keep the legacy failure and independent clock evidence. [Regular Windows NVIDIA AAC evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#qualify-short-nvidia-precision-aac-in-the-regular-service)
+
 # 📘 Session checkpoint — November 29, 2026 — populated-profile Remux accounting
 
 Used the exact parent and reviewed batch implementation on three F: test populations. Every store observation and ledger total matched. A nested membership-control failure in the initial review led to ordered depth rechecks and a targeted regression, and a separate failure fixture verified awaited iterator closure. Both regular Windows TS saves on a 1,000-folder profile retained the original proof. Fresh-profile throughput qualification remains open. [Retained-profile timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#batch-validated-remux-storage-accounting)

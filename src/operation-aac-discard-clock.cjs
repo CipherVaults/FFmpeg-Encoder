@@ -5,12 +5,23 @@ const { readNativeMetadata } = require('./remux-native-reader.cjs');
 
 const WINDOWS_AAC_FAMILY = 'windows-pcm-aac-range-v1';
 const EXPLICIT_AAC_DISCARD_CLOCK = 'matroska-explicit-aac-discard-v1';
+const WINDOWS_NVENC_AAC_FAMILY = 'windows-nvenc-aac-range-v1';
+const WINDOWS_NVENC_AAC_CLOCK = 'matroska-nvenc-explicit-aac-discard-v1';
+const WINDOWS_NVENC_AAC_SETTINGS = Object.freeze({ profileId: 'h265-nvidia', preset: 'p5', quality: 25 });
 const EXPLICIT_AAC_DISCARD_ALIGNMENT = 'decoded-after-signalled-skip-and-terminal-discard';
 const AAC_UNIT = 1024n;
 
 function isWindowsAacTuple(rate, channels, layout) {
   return (Number(rate) === 44100 && channels === 2 && layout === 'stereo')
     || (Number(rate) === 48000 && channels === 1 && layout === 'mono');
+}
+function isExplicitAacDiscardClock(representation) {
+  return representation === EXPLICIT_AAC_DISCARD_CLOCK || representation === WINDOWS_NVENC_AAC_CLOCK;
+}
+function isWindowsNvencAacSource(stream) {
+  return stream?.codec_name === 'aac' && stream.profile === 'LC' && stream.sample_fmt === 'fltp'
+    && stream.sample_rate === '48000' && stream.channels === 2 && stream.channel_layout === 'stereo'
+    && stream.time_base === '1/48000';
 }
 function requireClock(valid, reason) {
   if (!valid) throw new ToolError('OPERATION_EVIDENCE_AAC_DISCARD', reason);
@@ -22,7 +33,7 @@ function nearest(numerator, denominator) {
 }
 
 async function observeExplicitAacClock({ file, identity, sampleRate, phaseSamples, selectedSamples, decodedFrames, packets,
-  budget, signal }) {
+  budget, signal, requireNativeTerminalDuration = false }) {
   const rate = BigInt(sampleRate), phase = BigInt(phaseSamples), selected = BigInt(selectedSamples);
   requireClock((rate === 44100n || rate === 48000n) && (phase === 0n || phase === 1n)
     && selected > 0n && selected <= rate * 3n, 'The explicit AAC clock needs the measured sample rate and short selected source.');
@@ -74,6 +85,10 @@ async function observeExplicitAacClock({ file, identity, sampleRate, phaseSample
       requireClock(physical.length === packets.length && physical.every((block, index) =>
         !block.lacing && BigInt(block.pts) === packets[index].pts + codecDelayTicks),
       'The physical Matroska AAC block clock differs from the complete observed packet clock.');
+      if (requireNativeTerminalDuration && tail > 0n) {
+        requireClock(physical.at(-1).duration === String(packets.at(-1).duration),
+          'The terminal native block must declare its independently observed duration.');
+      }
       const stored = await bytes(meta.nodes, 'Duration');
       requireClock(stored.length === 4 || stored.length === 8, 'Native Matroska duration has an unsupported representation.');
       const durationTicks = stored.length === 4 ? stored.readFloatBE() : stored.readDoubleBE();
@@ -83,4 +98,5 @@ async function observeExplicitAacClock({ file, identity, sampleRate, phaseSample
 }
 
 module.exports = { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  isWindowsAacTuple, observeExplicitAacClock };
+  WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
+  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock };

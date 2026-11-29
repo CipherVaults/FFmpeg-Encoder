@@ -53,6 +53,11 @@ jobs:
         run: >-
           node --test --test-name-pattern='^(Q06 subtitle cue|fixture prospectus pins)'
           tests/ui-workbench.test.cjs tests/remux-long-smoke.test.cjs
+      - name: Check regular Windows NVIDIA AAC family binding
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test --test-name-pattern='Windows NVIDIA AAC'
+          tests/operation-family.test.cjs tests/container-clock.test.cjs tests/operation-evidence.test.cjs
       - name: Check Noble engine loader receipt contracts
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: node --test tests/noble-engine-loader.test.cjs

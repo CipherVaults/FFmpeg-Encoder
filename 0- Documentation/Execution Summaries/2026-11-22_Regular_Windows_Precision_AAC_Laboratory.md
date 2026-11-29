@@ -123,3 +123,43 @@ Both raw encoders closed and retained sealed output. The legacy collector stoppe
 The pre-catalog campaign `1d343096` kept 26 closed media children and five separately counted device checks, plus the main runtime observations. Its report SHA-256 is `13be16cd282879709714c7d6ac97bb261188341511f0235ea4e0d74f7374ce73`. The held-stage read-only successor `b0440cff` had four closed FFprobe children and report SHA-256 `6e2919c7ec772bd9d54d5cbfe364fda36095ee964e72afe56c99a5bc9507c617`. Both leases released and neither run accepted an application Start or published an output. An independent audit rehashed both sources, both stages, all four PCM captures, and the current 122 module pins. The stages and both receipts remain in their own F: test directories.
 
 The 9.1 source needs its own measured AAC-from-AAC contract. Keep the legacy zero-discard clock and the existing CPU PCM source tuples. The family selector still expects a 9.0.2 label for NVIDIA, while the live observer reports 9.1 for this exact pair. Bind any prospective family to the exact current device and runtime, require complete AAC source continuity and exact selected versus decoded counts, and join the explicit native timing to the current validation. Complete prospective and normal-service checks are still required before any default eligibility. The other historical source shapes and specialized NVIDIA cells retain separate qualification requirements.
+
+## Qualify short NVIDIA Precision AAC in the regular service
+
+November 29, 2026 Cairo. Current Windows Encode catalog v4 adds a distinct NVIDIA source family and explicit native discard clock for the verified Windows 9.1 pair. The cell binds driver 621.40 and a SHA-256 commitment to the observed adapter. Main derives the commitment from a fresh observation at selection and separately rechecks the paired runtime and live device at Start, on owned child boundaries and before publication. The raw adapter identifier stays out of the catalog, selection results and shared records. The reported profile was measured by the regular capability provider on the same hardware.
+
+The cell covers HEVC NVIDIA p5/CQ 25 and the measured 1080p30 SDR H.264 High MP4 and MOV shape. It requires one original 48 kHz AAC-LC stereo stream with the measured audio and video ticks, exact matching 10–31 second source extents, and a 0.5–3 second range to source resolution or 720p Matroska using layout-default Precision AAC at 320 kb/s. Main checks the complete frame and audio timeline, exact adjacent source audio samples, selected count, priming, packet and frame clocks, and physical terminal discard including the native last-block duration when discard is present. The separate CPU PCM clock and the legacy implicit-tail clock retain their earlier criteria. There is no change to the established Encode defaults or recipes.
+
+| Service case | Requested range | Matched video frames | Selected and decoded samples per channel | Terminal discard |
+| --- | --- | ---: | ---: | ---: |
+| E, prospective 1080p → 720p | 1.013–2.787 s | 53 | 85,152 | 864 samples |
+| A, prospective Keep Source | 0–0.500 s | 15 | 24,000 | 576 samples |
+| E, first default holdout 1080p → 720p | 1.113721–2.643531 s | 46 | 73,431 | 297 samples |
+| A, first default holdout Keep Source | 0.225–0.890 s | 20 | 31,920 | 848 samples |
+| E, final default 3-second boundary 1080p → 720p | 10–13 s | 90 | 144,000 | 384 samples |
+| A, final default zero-tail boundary Keep Source | 0.500–1.524 s | 31 | 49,152 | 0 samples |
+
+Each run first refused a 3.001-second draft and rejected its Start with an empty destination. The two valid jobs then published through the regular service and matched independent PCM signal, counts and video decode. The final default held bytes matched all 122 module pins. The actual ordinary service factory received only runtime and state folder for both default campaigns. The earlier injected run supplied the full endpoint and interior evidence used by the final catalog, together with separate native discard corroboration. Each controlled run closed 84 tracked runtime children and six separately logged read-only calls. The diagnostics completed and all shared leases released. The first pre-catalog legacy refusal remains FAILED.
+
+| Windows 9.1 service receipt | Factory | Receipt SHA-256 |
+| --- | --- | --- |
+| `f09bcc65` | Prospective cell | `790abfed7736b00a87d06a41733beea5c8f57f3677950fa91b8d5ed70a692a85` |
+| `e3204718` | First default holdouts | `22e78dcdb8d3ab6b7f7d8a53a71d2655ed2d8d2ef2e68eafff5b1339735b4de5` |
+| `87b831d1` | Final default bounds | `38375cf0c5dde9a8e3883691413cdbd66fa4e8f9309d0889765f5fc9530e4088` |
+
+All 283 final affected local tests passed. The new controls reject wrong live adapter or driver, a mismatched clock, a one-sample source gap or overlap, and a wrong physical terminal-block duration. Three Linux current-source and inert package checks also passed with the 97 historical pins preserved. The local log SHA-256 is `b3fcab81e493e7fc3ee03d6e47a32abc4cb58b9a0efd29cb141d19503893aa2d`.
+
+Current production support is the short 1080p30 9.1 cell. B, C, D and D-keep have independent native source custody and exact selection arithmetic. Their original ranges are 7.987, 30, 29.987 and 29.987 seconds. Each exceeds the 3-second selected-audio and 4-second stored-duration limits of the short cell. Those longer shapes, the other specialized cells, and a different driver or GPU still need their own evidence before default admission.
+
+## Measure the original longer Q2a windows on Windows 9.1
+
+The isolated pre-catalog laboratory `c36e2e55` measured the four remaining original Q2a cases on the same verified NVIDIA pair and device. Three private trial module copies admitted at most 30 seconds of selected AAC and at most 31,000 stored Matroska ticks while preserving the same source clock checks, exact output sample count, native block validation and endpoint tolerances. The production short-family limits remain unchanged.
+
+| Laboratory shape | Selected interval | Pictures | Exact selected and decoded samples per channel | Terminal discard | Physical Matroska duration |
+| --- | --- | ---: | ---: | ---: | ---: |
+| B, 8 s 720p30 QuickTime Keep Source | 0–7.987 s | 240 | 383,376 | 624 samples | 8,008 ms |
+| C, 32 s 720p60 MP4 Keep Source | 2–32 s | 1,800 | 1,440,000 | 768 samples | 30,021 ms |
+| D, 120 s 1080p60 QuickTime to 720p | 90.013–120 s | 1,799 | 1,439,376 | 368 samples | 30,008 ms |
+| D-keep, same 120 s source at source resolution | 90.013–120 s | 1,799 | 1,439,376 | 368 samples | 30,008 ms |
+
+All four had complete source and output timing, matching independent signal measurements, native AAC clock and output validation. Independent readback rehashed 28 owned files, including the four source/stage pairs, eight PCM files and 12 collection spools. All 58 tracked media calls and nine device query calls closed. The lease released with zero application Starts or publications. Report SHA-256 `4f3525af8a2b497a281d8852b9bea8242df8bf4d7485f204a4a333d687b693b4`. These are pre-catalog results. The next check is a distinct original-shape family through prospective and normal service.

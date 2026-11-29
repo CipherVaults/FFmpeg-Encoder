@@ -10,13 +10,14 @@ const { buildOperationContract, resolveFileRequest } = require('./operation-cont
 const { classifyMarker } = require('./provenance.cjs');
 const { FORMATS, assertTelemetryBinding, assertCollectedTelemetry } = require('./operation-telemetry.cjs');
 const { validateContainerClock } = require('./container-clock.cjs');
-const { EXPLICIT_AAC_DISCARD_CLOCK } = require('./operation-aac-discard-clock.cjs');
+const { WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
+  isExplicitAacDiscardClock, isWindowsNvencAacSource } = require('./operation-aac-discard-clock.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
 const { readFileStamp } = require('./source-identity.cjs');
 const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
 const PACKET_CLOCK = 'matroska-packet-end-plus-codec-delay';
-const usesPacketClock = value => value === PACKET_CLOCK || value === EXPLICIT_AAC_DISCARD_CLOCK;
+const usesPacketClock = value => value === PACKET_CLOCK || isExplicitAacDiscardClock(value);
 // Record 47 Q2b: Matroska stores a copied AAC stream's end plus its own codec
 // delay, so the whole-file copy clock is the decoded end plus the observed delay.
 const COPY_CLOCK = 'matroska-copy-end-plus-codec-delay';
@@ -394,7 +395,7 @@ function finite(value, label, { integer = false, minimum = -Number.MAX_SAFE_INTE
 function qualifier(value, plan) {
   record(value, ['evidenceId', 'runtimeIdentity', 'containerDuration', 'tolerances'], ['evidenceId', 'runtimeIdentity', 'containerDuration', 'tolerances'], 'Measured qualification');
   if (typeof value.evidenceId !== 'string' || !/^[A-Za-z0-9._:+-]{1,256}$/.test(value.evidenceId)
-      || value.runtimeIdentity !== plan.runtimeIdentity || !['span', 'end-timestamp', PACKET_CLOCK, EXPLICIT_AAC_DISCARD_CLOCK, COPY_CLOCK].includes(value.containerDuration)) fail('INVALID_OPERATION_VALIDATION', 'Measured qualification must identify matching runtime evidence and duration representation.');
+      || value.runtimeIdentity !== plan.runtimeIdentity || !(['span', 'end-timestamp', COPY_CLOCK].includes(value.containerDuration) || usesPacketClock(value.containerDuration))) fail('INVALID_OPERATION_VALIDATION', 'Measured qualification must identify matching runtime evidence and duration representation.');
   const keys = ['videoTimestampUs', 'audioTimestampUs', 'avSyncUs', 'durationUs', 'sampleCount'];
   record(value.tolerances, keys, keys, 'Measured tolerances');
   for (const key of keys) finite(value.tolerances[key], key, { minimum: 0, maximum: key === 'sampleCount' ? 1048576 : 1000000, integer: true });
@@ -553,9 +554,14 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
     let qualified = null, decoded = null;
     if (!plan.compatibilityPath) {
       qualified = qualifier(options.qualification, plan);
-      if (qualified.containerDuration === EXPLICIT_AAC_DISCARD_CLOCK
+      if (isExplicitAacDiscardClock(qualified.containerDuration)
           && (plan.runtimeIdentity !== REGULAR_WINDOWS_PAIR || qualified.tolerances.sampleCount !== 0)) {
         fail('INVALID_OPERATION_VALIDATION', 'The explicit-discard clock needs the rebuilt Windows pair and exact sample count.');
+      }
+      if (qualified.containerDuration === WINDOWS_NVENC_AAC_CLOCK
+          && (Object.entries(WINDOWS_NVENC_AAC_SETTINGS).some(([key, value]) => state.settings[key] !== value)
+            || !isWindowsNvencAacSource(input.streams.find(stream => stream.index === plan.expectedOutput.streams[1]?.inputIndex)))) {
+        fail('INVALID_OPERATION_VALIDATION', 'The NVIDIA discard clock requires its original AAC input and exact encoder settings.');
       }
       if (usesPacketClock(qualified.containerDuration) && (plan.contract.audio.streams.length !== 1
           || plan.contract.audio.streams[0].mode !== 'precision-aac')) {

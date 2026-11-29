@@ -7,9 +7,10 @@ const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
-const { describeEncodeSubRipRange } = require('./encode-operation.cjs');
+const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
-  isWindowsAacTuple, observeExplicitAacClock } = require('./operation-aac-discard-clock.cjs');
+  WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_SETTINGS,
+  isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock } = require('./operation-aac-discard-clock.cjs');
 const { assertProportionalCollectionSelection, verifyProportionalCollectedSource } = require('./operation-family.cjs');
 const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL } = require('./operation-resource-budget.cjs');
 
@@ -228,15 +229,18 @@ async function collectOperationEvidence(options) {
     ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
-  const explicitDiscard = options.containerClockPolicy === EXPLICIT_AAC_DISCARD_CLOCK;
-  need((sourcePolicy?.id === WINDOWS_AAC_FAMILY) === explicitDiscard,
-    'Only the Windows PCM-to-AAC family can collect explicit terminal discard.');
+  const explicitDiscard = isExplicitAacDiscardClock(options.containerClockPolicy);
+  const windowsNvencAac = options.containerClockPolicy === WINDOWS_NVENC_AAC_CLOCK;
+  need((sourcePolicy?.id === WINDOWS_AAC_FAMILY) === (options.containerClockPolicy === EXPLICIT_AAC_DISCARD_CLOCK)
+    && (sourcePolicy?.id === WINDOWS_NVENC_AAC_FAMILY) === windowsNvencAac,
+  'Only the measured Windows AAC source families can collect their explicit discard clock.');
   const collectionBinding = () => assertProportionalCollectionSelection(familySelection, { plan, sourcePath, sourceProbe: sourceProbe, budget, timingQualification, sourcePolicy: sourcePolicy });
   const approvedSource = own(options, 'familySelection') ? collectionBinding() : null;
   if (sourceProperties) {
     exact(sourcePolicy, ['id', 'rate', 'maximumExtentUs'], 'Decoded source policy');
     // Record 47 Q2b: the whole-file copied-audio family uses the same SDR source checks at 30 fps only.
-    need((approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
+    need((windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000)
+      || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
       || sourcePolicy.id === WINDOWS_SUBRIP_FAMILY && sourcePolicy.rate===25 && plan.runtimeIdentity===REGULAR_WINDOWS_PAIR && describeEncodeSubRipRange(plan))
       && sourcePolicy.maximumExtentUs === 120000000), 'Only bounded legacy policies or a privately bound proportional FLAC policy or Full-copy policy are implemented.');
@@ -281,6 +285,12 @@ async function collectOperationEvidence(options) {
   }
   if (explicitDiscard) need(timingQualification.aac !== null && plan.contract.range.kind === 'range' && source.streams.length === 2,
     'The measured Windows AAC collector requires a two-stream range with explicit decoder alignment.');
+  if (windowsNvencAac) {
+    assertEncodeOperationPlan(plan, { settings: WINDOWS_NVENC_AAC_SETTINGS,
+      sourceProbeFingerprint: fingerprintEncodeSource(sourceProbe), sourcePath });
+    need(isWindowsNvencAacSource(source.streams.find(stream => stream.codec_type === 'audio')),
+      'The NVIDIA discard clock requires the measured original AAC input.');
+  }
   if (packetClock) need(output.format.format_name === 'matroska,webm' && output.streams.length === 2
     && output.streams.every(stream => stream.time_base === '1/1000'),
   'The qualified stored-clock representation requires the exact observed1/1000 Matroska output clock.');
@@ -448,6 +458,8 @@ async function collectOperationEvidence(options) {
       await invoke(`source-audio-${mapping.inputIndex}-frames`, ffprobe, frameArgs(sourcePath, sa.index), lineSink(async line => {
         const frame = checkFrame(line, sa), end = add(frame.time, { n: frame.samples, d: frame.rate });
         need(!priorEnd || cmp(sub(frame.time, priorEnd), mul(base(sa.time_base), -1n)) >= 0n, 'Source audio decoded frames overlap beyond their observed timestamp tick.');
+        if (windowsNvencAac && priorEnd) need(cmp(frame.time, priorEnd) === 0n,
+          'The complete NVIDIA AAC input must be sample-contiguous.', 'OPERATION_EVIDENCE_AAC_GAPS_UNQUALIFIED');
         if (priorEnd && cmp(sub(frame.time, priorEnd), base(sa.time_base)) > 0n) completeAudioGaps++;
         completeAudioFirst ||= frame.time; priorEnd = end;
         const clamp = n => n < 0n ? 0n : n > frame.samples ? frame.samples : n;
@@ -532,14 +544,19 @@ async function collectOperationEvidence(options) {
       if (explicitDiscard) {
         const sampleRate = Number(sa.sample_rate);
         const phase = mul(sub(selectedFirst, effectiveAudioOrigin), BigInt(sampleRate));
-        need(mode === 'precision-aac' && sa.codec_name === 'pcm_s16le' && sa.sample_fmt === 's16'
-          && isWindowsAacTuple(sampleRate, sa.channels, sa.channel_layout) && oa.codec_name === 'aac' && oa.profile === 'LC'
+        const completeInput = windowsNvencAac
+          ? totalSamples === int(String(sa.duration_ts), 'Complete NVIDIA AAC source extent', 1n)
+            && cmp(priorEnd, { n: totalSamples, d: BigInt(sampleRate) }) === 0n
+          : sa.codec_name === 'pcm_s16le' && sa.sample_fmt === 's16'
+            && isWindowsAacTuple(sampleRate, sa.channels, sa.channel_layout) && totalSamples === BigInt(sampleRate * 3);
+        need(mode === 'precision-aac' && completeInput && oa.codec_name === 'aac' && oa.profile === 'LC'
           && String(oa.initial_padding) === '1024' && evidence.encoderDelaySamples === 1024
-          && completeAudioGaps === 0 && completeAudioFirst.n === 0n && totalSamples === BigInt(sampleRate * 3)
+          && completeAudioGaps === 0 && completeAudioFirst.n === 0n
           && selectedSamples === decodedSamples && phase.n % phase.d === 0n,
-        'The measured Windows AAC route needs exact PCM membership, layout and decoded sample count.');
+        'The measured Windows AAC route needs complete input membership and exact decoded sample counts.');
         const native = await observeExplicitAacClock({ file: outputPath, identity: stamps(outputBefore), sampleRate,
-          phaseSamples: phase.n / phase.d, selectedSamples, packets: explicitPackets, decodedFrames, budget, signal });
+          phaseSamples: phase.n / phase.d, selectedSamples, packets: explicitPackets, decodedFrames, budget, signal,
+          requireNativeTerminalDuration: windowsNvencAac });
         let pcmBytes = 0;
         const pcmHash = createHash('sha256');
         const expectedBytes = numeric(decodedSamples * BigInt(sa.channels * 2));

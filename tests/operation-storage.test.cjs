@@ -71,7 +71,7 @@ test('remux coalescing retains free-space and per-reservation guards on every ob
   await assert.rejects(store.observeGrowth(reservation), e => e.code === 'OPERATION_STORAGE_LIMIT' && e.accounting.violations.includes('job-reservation'));
 });
 
-test('only genuine remux observations batch file checks, cap eight and drain every pending check on listing failure (mutants killed)', async t => {
+test('only genuine remux observations batch entry checks, cap eight and drain every issued check on failure (mutants killed)', async t => {
   async function exercise(api, remux, listingFailure = false, fileFailure = null) {
     const h = await fixture(t), cache = new Map(), reads = new Map(), issued = [];
     let scanning = false, target, names, rootNames, running = 0, peak = 0;
@@ -125,11 +125,93 @@ test('only genuine remux observations batch file checks, cap eight and drain eve
   const filename = require.resolve('../src/operation-storage.cjs'), raw = require('node:fs').readFileSync(filename, 'utf8'), Module = require('node:module');
   function variant(before, after) { assert.equal(raw.split(before).length, 2); const m = new Module(filename, module); m.filename = filename;
     m.paths = Module._nodeModulePaths(path.dirname(filename)); m._compile(raw.replace(before, after), filename); return m.exports; }
-  await assert.rejects(exercise(variant('pending.length >= 8', 'pending.length >= 9'), true), { code: 'ERR_ASSERTION' });
-  await assert.rejects(exercise(variant('walk(item.remux)', 'walk(true)'), false), { code: 'ERR_ASSERTION' });
-  await assert.rejects(exercise(variant('try { await drain(); } catch (error) { listingFailure ||= error; }',
-    '/* mutant omits final drain */'), true, true), { code: 'ERR_ASSERTION' });
+  await assert.rejects(exercise(variant('WALK_BATCH = 8', 'WALK_BATCH = 9'), true), { code: 'ERR_ASSERTION' });
+  await assert.rejects(exercise(variant('current = await walk(item.remux);\n        // The ledger', 'current = await walk(true);\n        // The ledger'), false), { code: 'ERR_ASSERTION' });
+  await assert.rejects(exercise(variant('Promise.allSettled(batch.map(action))',
+    "Promise.all(batch.map(async row => ({ status: 'fulfilled', value: await action(row) })))"),
+    true, false, 'EIO'), { code: 'ERR_ASSERTION' });
 });
+test('Remux completes descendant rechecks before verifying its parent membership', async t => {
+  const h = await fixture(t);
+  let scanning = false, changed = false, parentObservedAfterChange;
+  let descendants = 0, parentChecks = 0, parent, descendant;
+  const io = { ...fs, statfs: hugeSpace, async lstat(file, options) {
+    if (scanning && file === descendant && ++descendants === 3) {
+      // Park the first final child observation until a concurrent parent
+      // would have taken its stamp, then insert a direct sibling.
+      await new Promise(resolve => setImmediate(resolve));
+      await fs.writeFile(path.join(parent, 'late-evidence.txt'), Buffer.alloc(127), { flag: 'wx' });
+      changed = true;
+    }
+    if (scanning && file === parent && ++parentChecks === 3) parentObservedAfterChange = changed;
+    const stat = await fs.lstat(file, options);
+    if (scanning && file === parent && changed) stat.mtimeNs += 1n;
+    return stat;
+  } };
+  const store = await h.open({ io }), { probe, assessment } = longStorageAssessment(2);
+  const forecastBytes = deriveRemuxBudget(normalizeProbe(probe), '1024').budget.maxSpoolBytes;
+  const reservation = await store.admit({ forecastBytes, remuxAllowance: createRemuxStorageAllowance(assessment, '1024') });
+  parent = path.join(reservation.directory, 'parent');
+  descendant = path.join(parent, 'descendant');
+  await fs.mkdir(parent);
+  await fs.mkdir(descendant);
+  const before = await store.observeGrowth(reservation);
+  scanning = true;
+  const after = await store.observeGrowth(reservation);
+  scanning = false;
+  assert.equal(parentObservedAfterChange, true);
+  assert.equal(after.observationAttempts, 2);
+  assert.equal(after.jobs[0].actualBytes, before.jobs[0].actualBytes + 127);
+  assert.equal(after.entries, before.entries + 1);
+});
+
+test('failed Remux listing drains a concurrent directory iterator before close releases the lease', { timeout: 10000 }, async t => {
+  const h = await fixture(t);
+  let startListing, releaseListing, failListing, holds = 0, slow, peer, watching = false;
+  const started = new Promise(resolve => { startListing = resolve; });
+  const released = new Promise(resolve => { releaseListing = resolve; });
+  const failureIssued = new Promise(resolve => { failListing = resolve; });
+  t.signal.addEventListener('abort', () => {
+    startListing();
+    failListing();
+    releaseListing();
+  }, { once: true });
+  const io = { ...fs, statfs: hugeSpace, async opendir(file) {
+    if (watching && file === slow) return { async *[Symbol.asyncIterator]() {
+      holds++;
+      startListing();
+      try { await released; }
+      finally { holds--; }
+    } };
+    if (watching && file === peer) {
+      await started;
+      failListing();
+      throw Object.assign(Error('injected sibling listing failure'), { code: 'EIO' });
+    }
+    return fs.opendir(file);
+  } };
+  const store = await h.open({ io }), { probe, assessment } = longStorageAssessment(2);
+  const forecastBytes = deriveRemuxBudget(normalizeProbe(probe), '1024').budget.maxSpoolBytes;
+  const reservation = await store.admit({ forecastBytes, remuxAllowance: createRemuxStorageAllowance(assessment, '1024') });
+  slow = path.join(reservation.directory, 'delayed-directory');
+  peer = path.join(reservation.directory, 'failed-directory');
+  await fs.mkdir(slow);
+  await fs.mkdir(peer);
+  watching = true;
+  const observed = assert.rejects(store.observeGrowth(reservation), { code: 'OPERATION_STORAGE_OBSERVATION' });
+  await failureIssued;
+  const closing = store.close();
+  const lease = path.join(h.root, '.storage-lease.json');
+  try {
+    assert.equal(holds, 1);
+    assert((await fs.lstat(lease)).isFile());
+  } finally { releaseListing(); }
+  await observed;
+  await closing;
+  assert.equal(holds, 0);
+  await assert.rejects(fs.lstat(lease), { code: 'ENOENT' });
+});
+
 test('only genuine remux allowances enlarge retention; ordinary admissions keep the legacy cap', async t => {
   const h = await fixture(t), { probe, assessment } = longStorageAssessment();
   const costs = deriveRemuxBudget(normalizeProbe(probe), probe.format.size);

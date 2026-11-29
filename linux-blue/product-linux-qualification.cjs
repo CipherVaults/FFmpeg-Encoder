@@ -317,8 +317,8 @@ const SOURCE_PINS = {
     "sha256": "c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c"
   },
   "src/operation-storage.cjs": {
-    "bytes": 28795,
-    "sha256": "2c22b5d11fc0b1119f64671a0517a8f4c787fa404ec6b3d0ddaf2142f1c7355b"
+    "bytes": 29159,
+    "sha256": "559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511"
   },
   "src/operation-subrip.cjs": {
     "bytes": 29296,

@@ -227,7 +227,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  const regularWindowsSourceDeltas={
    'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9010,'29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b'],
    'src/operation-telemetry.cjs': ['ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814',18261,'40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02'],
-   'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',28795,'2c22b5d11fc0b1119f64671a0517a8f4c787fa404ec6b3d0ddaf2142f1c7355b'],
+   'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',29159,'559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511'],
    'src/capabilities.cjs': ['88b697955e5f938c98455faf0f2b98e51b98295cf0237da7dab9ecd360f31aca',13289,'d7784aeae2535d49a8619ded8aee8ccbcfd3fd41662493952018c9d91e7c0be0'],
    'src/container-clock.cjs': ['b823f1e41c4cca19a0b06d82dadf1941f4e0a0326b6d16bd910691c702763857',14696,'b945f2c3c9c5082705f16b573fece0890e9b339a80a9458ad512dde0e2c01690'],
    'src/operation-evidence.cjs': ['5ec5452881d01789f7f181e4540cfcca268371f13f6abdd7f59fa9ad57e8b8d4',58128,'61c380dde8816d9aa126241098bf4e17fb245bfb82bb5850672e3751ea878e32'],

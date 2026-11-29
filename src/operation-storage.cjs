@@ -13,7 +13,7 @@ const { randomUUID } = require('node:crypto');
 const LIMITS = Object.freeze({ capBytes: 1024 * 1024 * 1024, initialReserveBytes: 32 * 1024 * 1024,
   minFreeBytes: 25 * 1024 * 1024 * 1024, metadataHeadroomBytes: 64 * 1024, maxEntries: 4096, maxDepth: 4 });
 const LEASE = '.storage-lease.json', LEDGER = '.storage-ledger.json', MAX_METADATA = 32 * 1024;
-const MAX_WALK_ATTEMPTS = 3;
+const MAX_WALK_ATTEMPTS = 3, WALK_BATCH = 8;
 const PROCESS_TOKEN = randomUUID();
 const REMUX_SANITY_BYTES = 64 * 1024 ** 4;
 const remuxAllowances = new WeakMap();
@@ -128,64 +128,79 @@ async function openEvidenceStorage(options = {}) {
     need(regular(named) && sameFile(leaseIdentity, named) && sameFile(named, await leaseHandle.stat({ bigint: true })),
       'Evidence lease identity changed; no further admission is permitted.', 'OPERATION_STORAGE_LEASE');
   }
-  async function walk(parallelFiles = false) {
+  async function walk(parallelEntries = false) {
     const identities = new Map();
     for (let attempt = 1; attempt <= MAX_WALK_ATTEMPTS; attempt++) {
       await guard(); let total = 0n, entries = 0, membershipChanged = false; const jobs = new Map();
-      async function visit(file, depth, jobId, expected = null) {
-        const before = await ordinaryDirectory(file), previous = identities.get(file);
-        need((!expected || sameObject(expected, before)) && (!previous || sameObject(previous, before)),
-          'An evidence directory changed identity while accounting.', 'OPERATION_STORAGE_OBSERVATION');
-        identities.set(file, before);
-        const listing = await io.opendir(file), pending = [];
-        async function drain() {
-          const results = await Promise.all(pending.splice(0));
-          const failed = results.find(result => result.status === 'rejected'); if (failed) throw failed.reason;
-          // All entry I/O has settled before visiting any returned directory;
-          // recursion never multiplies the global eight-observation ceiling.
-          for (const result of results) if (result.value) {
-            const { child, id, stat } = result.value; await visit(child, depth + 1, id, stat);
+      async function observe({ file, depth, jobId }, add) {
+        const classified = depth === 0 ? null : await io.lstat(file, { bigint: true });
+        if (depth === 0 || directory(classified)) {
+          need(depth <= config.maxDepth, 'Evidence walk depth limit; space is unknown.', 'OPERATION_STORAGE_OBSERVATION');
+          const before = await ordinaryDirectory(file), previous = identities.get(file);
+          need((!classified || sameObject(classified, before)) && (!previous || sameObject(previous, before)),
+            'An evidence directory changed identity while accounting.', 'OPERATION_STORAGE_OBSERVATION');
+          identities.set(file, before);
+          const listing = await io.opendir(file);
+          for await (const entry of listing) {
+            need(++entries <= config.maxEntries && safeName(entry.name),
+              'Evidence walk entry limit or unsafe name; space is unknown.', 'OPERATION_STORAGE_OBSERVATION');
+            await add({ file: path.join(file, entry.name), depth: depth + 1,
+              jobId: depth === 0 && active.has(entry.name) ? entry.name : jobId });
           }
+          return { file, before, depth };
         }
-        const observeChild = async (child, id) => {
-          const stat = await io.lstat(child, { bigint: true });
-          if (directory(stat)) {
-            need(depth + 1 <= config.maxDepth, 'Evidence walk depth limit; space is unknown.', 'OPERATION_STORAGE_OBSERVATION');
-            return { child, id, stat };
-          }
-          need(regular(stat) && canonical(await io.realpath(child)) === canonical(child),
-            'Evidence contains a link, special file or ambiguous object; preserved.', 'OPERATION_STORAGE_PATH');
-          const after = await io.lstat(child, { bigint: true });
-          need(regular(after) && sameObject(stat, after) && after.size >= stat.size,
-            'An evidence file changed identity or shrank while accounting.', 'OPERATION_STORAGE_OBSERVATION');
-          total += after.size; if (id) jobs.set(id, (jobs.get(id) || 0n) + after.size);
-          return null;
-        };
-        let listingFailure;
-        try { for await (const entry of listing) {
-          need(++entries <= config.maxEntries && safeName(entry.name), 'Evidence walk entry limit or unsafe name; space is unknown.', 'OPERATION_STORAGE_OBSERVATION');
-          const child = path.join(file, entry.name);
-          const id = depth === 0 && active.has(entry.name) ? entry.name : jobId;
-          if (!parallelFiles) {
-            const next = await observeChild(child, id); if (next) await visit(next.child, depth + 1, next.id, next.stat);
-          } else {
-            pending.push(observeChild(child, id).then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason })));
-            if (pending.length >= 8) await drain();
-          }
-        } } catch (error) { listingFailure = error; }
-        // Even an entry-limit/listing/read failure must await every already
-        // issued observation before returning or releasing the storage lease.
-        try { await drain(); } catch (error) { listingFailure ||= error; }
-        if (listingFailure) throw listingFailure;
+        need(regular(classified) && canonical(await io.realpath(file)) === canonical(file),
+          'Evidence contains a link, special file or ambiguous object; preserved.', 'OPERATION_STORAGE_PATH');
+        const after = await io.lstat(file, { bigint: true });
+        need(regular(after) && sameObject(classified, after) && after.size >= classified.size,
+          'An evidence file changed identity or shrank while accounting.', 'OPERATION_STORAGE_OBSERVATION');
+        total += after.size;
+        if (jobId) jobs.set(jobId, (jobs.get(jobId) || 0n) + after.size);
+        return null;
+      }
+
+      async function recheck({ file, before }) {
         const after = await ordinaryDirectory(file);
         need(sameObject(before, after), 'An evidence directory changed identity while accounting.', 'OPERATION_STORAGE_OBSERVATION');
-        // A collector may add an owned spool while this full scan is running.
-        // Finish checking the namespace so a later unsafe object/read/limit is
-        // never hidden by churn, then discard all counts and start afresh. Only
-        // this observed same-object mtime change permits a bounded retry.
+        // Finish observing the namespace before retrying. Only an observed
+        // same-object membership change can trigger the bounded retry.
         if (before.mtimeNs !== after.mtimeNs) membershipChanged = true;
       }
-      await visit(root, 0, null); await guard();
+
+      async function visitSerial(entry) {
+        const directoryObservation = await observe(entry, visitSerial);
+        if (directoryObservation) await recheck(directoryObservation);
+      }
+
+      async function visitBatched(entry) {
+        const queue = [entry], levels = Array.from({ length: config.maxDepth + 1 }, () => []);
+        async function drain(batch, action) {
+          // On failure, every already-issued task and directory iterator must
+          // settle before another observation or lease release.
+          const results = await Promise.allSettled(batch.map(action));
+          const failed = results.find(result => result.status === 'rejected');
+          if (failed) throw failed.reason;
+          return results.map(result => result.value);
+        }
+        for (let offset = 0; offset < queue.length;) {
+          const batch = queue.slice(offset, offset + WALK_BATCH);
+          const observations = await drain(batch, item => observe(item, child => queue.push(child)));
+          for (const result of observations) if (result) levels[result.depth].push(result);
+          offset += batch.length;
+        }
+        // Recheck parents only after every deeper observation has settled.
+        // A parent and descendant never enter the same parallel batch.
+        for (const level of levels.reverse()) {
+          for (let offset = 0; offset < level.length; offset += WALK_BATCH) {
+            await drain(level.slice(offset, offset + WALK_BATCH), recheck);
+          }
+        }
+      }
+
+      const entry = { file: root, depth: 0, jobId: null };
+      if (parallelEntries) await visitBatched(entry);
+      else await visitSerial(entry);
+      await guard();
       need(total <= BigInt(Number.MAX_SAFE_INTEGER), 'Evidence total cannot be represented exactly.', 'OPERATION_STORAGE_OBSERVATION');
       if (membershipChanged) {
         if (attempt < MAX_WALK_ATTEMPTS) continue;
@@ -304,13 +319,13 @@ async function openEvidenceStorage(options = {}) {
       need(!allowance || forecast === allowance.forecastBytes, 'Remux disk forecast must equal the source-derived allowance.');
       if (!allowance && ![...active.values()].some(item => item.remux)) retainedCapBytes = config.capBytes;
       let observed;
-      try { observed = await walk(); } catch (error) { throw attach(error); }
+      try { observed = await walk(Boolean(allowance)); } catch (error) { throw attach(error); }
       if (allowance) {
         // Never reset existing retained usage. Enlarge only for this complete
         // forecast + existing outstanding reservations + terminal metadata.
         const proposed = observed.projectedBytes + Math.max(config.initialReserveBytes, forecast) + config.metadataHeadroomBytes;
         need(Number.isSafeInteger(proposed) && proposed <= REMUX_SANITY_BYTES, 'Cumulative Remux retention exceeds its 64TiB sanity ceiling.');
-        retainedCapBytes = Math.max(retainedCapBytes, proposed); observed = await walk();
+        retainedCapBytes = Math.max(retainedCapBytes, proposed); observed = await walk(true);
       }
       enforce(observed); const reservedBytes = Math.max(config.initialReserveBytes, forecast);
       if (observed.projectedBytes + reservedBytes > (allowance ? retainedCapBytes : config.capBytes) || observed.freeBytes - observed.reservedBytes - reservedBytes - config.metadataHeadroomBytes < config.minFreeBytes) {
@@ -323,7 +338,7 @@ async function openEvidenceStorage(options = {}) {
       try {
         await writeExclusive(path.join(directoryPath, 'storage-reservation.json'), { schema: 1, id, reservedBytes, forecastBytes: forecast,
           authority: 'diagnostic-only', streamedStdoutIsDiskUsage: false });
-        const current = await walk(); await persist(current); enforce(current, item); return reservation;
+        const current = await walk(item.remux); await persist(current); enforce(current, item); return reservation;
       } catch (error) { const failure = attach(error); failure.storageReservation = reservation; throw failure; }
     }); },
     assertReservation(reservation) { return serial(async () => {
@@ -349,7 +364,7 @@ async function openEvidenceStorage(options = {}) {
       let current;
       try {
         await guard(); need(sameObject(item.identity, await ordinaryDirectory(item.directory)), 'Final reservation directory changed.', 'OPERATION_STORAGE_PATH');
-        current = await walk();
+        current = await walk(item.remux);
         let final = item.finalRecord;
         if (final) need(final.status === status, 'Final status cannot change after the retained record was written.');
         else {
@@ -359,8 +374,8 @@ async function openEvidenceStorage(options = {}) {
         }
         // Terminal metadata is allowed even after an overrun so the failure is
         // recorded honestly; it never authorizes another admission or deletion.
-        active.delete(item.id); current = await walk();
-        await persist(current, final.observation === 'unavailable' ? { ...final, reconciledObservation: current } : final); current = await walk();
+        active.delete(item.id); current = await walk(item.remux);
+        await persist(current, final.observation === 'unavailable' ? { ...final, reconciledObservation: current } : final); current = await walk(item.remux);
         item.finished = true; item.finalSnapshot = freeze({ ...current, final: { id: item.id, status, recordPersisted: true,
           violations: [...new Set([...final.violations, ...violations(current)])], retained: true }, directorySync }); return item.finalSnapshot;
       } catch (error) {

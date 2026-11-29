@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — populated-profile Remux accounting
+
+Used the exact parent and reviewed batch implementation on three F: test populations. Every store observation and ledger total matched. A nested membership-control failure in the initial review led to ordered depth rechecks and a targeted regression, and a separate failure fixture verified awaited iterator closure. Both regular Windows TS saves on a 1,000-folder profile retained the original proof. Fresh-profile throughput qualification remains open. [Retained-profile timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#batch-validated-remux-storage-accounting)
+
 # 📘 Session checkpoint — November 29, 2026 — physical NVIDIA AAC timing
 
 Measured the two anchored Q2a inputs on the RTX 5060 with driver 621.40 and the rebuilt 9.1 pair. The raw encodes and complete independent PCM checks succeeded, and the legacy policy refused their signalled terminal discard. The fresh held-stage comparison confirmed both explicit discard witnesses. The exact device and current Windows timing model now have a separate prospective path. [Physical NVIDIA evidence](Execution%20Summaries/2026-11-22_Regular_Windows_Precision_AAC_Laboratory.md#check-physical-nvidia-precision-aac-on-regular-windows-91)

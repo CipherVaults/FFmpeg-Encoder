@@ -62,6 +62,12 @@ jobs:
       - name: Check Remux cancellation during source checking and publication
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: node --test --test-name-pattern='^(controlled Remux Cancel during|controlled Remux Cancel at publication boundary:)' tests/remux-service.test.cjs
+      - name: Check bounded Remux storage accounting
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test
+          --test-name-pattern='^(only genuine remux observations batch entry checks|Remux completes descendant rechecks|failed Remux listing drains|remux coalescing retains)'
+          tests/operation-storage.test.cjs
       - name: Check History export of owned failures
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-

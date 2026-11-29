@@ -1,3 +1,5 @@
+- **November 29, 2026 — Windows Full AAC-copy prospectus.** Verified the 34-second save, all coded audio and decoded samples, and the native Matroska clock from the saved output. [34-second Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-the-34-second-windows-full-aac-copy-prospectus)
+
 - **November 29, 2026 — Observed Linux Crubit input custody.** Rehashed all 41 registry archives used in the recorded build and sealed 79 notice digests. [Crubit source and notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-observed-linux-x64-crubit-build-inputs)
 
 - **November 29, 2026 — Longer Full AAC-copy source.** Verified all 1,595 coded AAC packets, the native 256-sample tail discard and the complete decoded PCM source. Zero app Starts. [Longer Full-copy reference](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#prepare-a-longer-full-aac-copy-source)

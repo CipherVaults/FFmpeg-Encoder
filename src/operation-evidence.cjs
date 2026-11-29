@@ -11,7 +11,7 @@ const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeS
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
-const { WINDOWS_FLAC_RANGE, assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
+const { WINDOWS_FLAC_RANGE, WINDOWS_LONG_FULL_COPY, assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
 const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL,
   RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL, WINDOWS_LONG_FLAC_FAMILY_ID: WINDOWS_LONG_FLAC } = require('./operation-resource-budget.cjs');
 
@@ -230,7 +230,6 @@ async function collectOperationEvidence(options) {
     ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
-  const windowsFullCopy = sourcePolicy?.id === 'full-sdr-resize-copy-v1' && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
   const { containerClockPolicy } = options;
   const explicitDiscard = isExplicitAacDiscardClock(containerClockPolicy);
   const windowsNvencAac = isWindowsNvencAacClock(containerClockPolicy);
@@ -241,6 +240,10 @@ async function collectOperationEvidence(options) {
   'Only the measured Windows AAC source families can collect their explicit discard clock.');
   const collectionBinding = () => assertProportionalCollectionSelection(familySelection, { plan, sourcePath, sourceProbe: sourceProbe, budget, timingQualification, sourcePolicy: sourcePolicy });
   const approvedSource = own(options, 'familySelection') ? collectionBinding() : null;
+  const windowsLongFullCopy = approvedSource && sourcePolicy.id === WINDOWS_LONG_FULL_COPY
+    && sourcePolicy.rate === 30 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
+  const windowsFullCopy = windowsLongFullCopy
+    || (sourcePolicy?.id === 'full-sdr-resize-copy-v1' && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR);
   if (sourceProperties) {
     exact(sourcePolicy, ['id', 'rate', 'maximumExtentUs'], 'Decoded source policy');
     // Record 47 Q2b: the whole-file copied-audio family uses the same SDR source checks at 30 fps only.
@@ -249,7 +252,7 @@ async function collectOperationEvidence(options) {
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
     const windowsLongFlac = approvedSource && sourcePolicy.id === WINDOWS_LONG_FLAC
       && sourcePolicy.rate === 60 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-    need(measuredNvenc || windowsLongFlac
+    need(measuredNvenc || windowsLongFlac || windowsLongFullCopy
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30

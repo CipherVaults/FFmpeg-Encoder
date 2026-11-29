@@ -297,12 +297,12 @@ const SOURCE_PINS = {
     "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
   },
   "src/operation-evidence.cjs": {
-    "bytes": 60812,
-    "sha256": "46372acaee4ddbb65beac1c42f8caa19c8015d926905fae394fd4eeb40597e9d"
+    "bytes": 61062,
+    "sha256": "2cf4738d82699d6ebf1664a57987485621bfee8445fdb99d252da5d70928c65c"
   },
   "src/operation-family.cjs": {
-    "bytes": 72196,
-    "sha256": "08a3aea1ed640ced1286c369f41b96b0f4655dc51a055951136d2fcef56ed8a4"
+    "bytes": 74666,
+    "sha256": "87721a15d8c0e2d22f86971c7323ba619e5de695379c1dc930e87f0da5d2008d"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,

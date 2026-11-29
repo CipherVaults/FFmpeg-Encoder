@@ -138,6 +138,21 @@ The first preparation receipt `3d8b2eb0-30d9-42a5-8815-8fe475f559ea` stays faile
 
 The next job needs a branded Windows proportional Full-copy row disjoint from the existing through-31-second row. Use the current native AAC copy clock proof on the owned Matroska stage. Independently compare every ordered coded AAC packet and the complete decoded PCM. There has been no product Start for this source.
 
+### Verify the 34-second Windows Full AAC-copy prospectus
+
+The private Windows 9.1 CPU row applies to the measured 1080p30 `isom` MP4 to 720p HEVC Matroska request. It requires Full, slow CRF 25, one copied 48 kHz stereo AAC LC stream and exact source track extents above 31 and through 34 seconds. The existing fixed Windows CPU and NVIDIA rows still cover 10 through 31 seconds. The test uses a derived evidence budget and the existing full packet, decoded clocks and native AAC clock requirements. The regular Windows catalog remains v9. The Linux Full-copy policy retains its own identity and qualification state.
+
+One Start in the normal service flow with a private test catalog produced an 8,768,816-byte file, SHA-256 `7b06b49c669c18e8eed247d535cf0e0e3243dadb470c591b634b8cc502a4fdfe`. The service compared all 1,020 video frames and ordered AAC packet seals. All 1,632,000 decoded samples per channel were present. The video and audio comparison errors peaked at 334 µs against the existing 1,067 and 1,042 µs bounds. The native observer found the coded-default terminal duration of 34,026 ticks at 1 ms per tick. The actual service saved successfully. The test receipt stays failed because the follow-up harness expected streamed capture metadata after using a buffered FFprobe query.
+
+The independent readback used a new byte-identical copy of the saved output. All 1,595 coded AAC packet hashes, the decoder header and both padding declarations matched. Complete PCM matched the held source byte for byte, SHA-256 `b1eb146c4f6aaeaa98dfac6a40309ad01113dbb597e618f5ac2b2e125262ac66`. It checked all 1,020 output frame timestamps and their 33 ms stored durations. A separate native walk checked all 2,615 video and audio blocks. The last AAC block starts at tick 34,005, uses the coded default, and carries 5,333,333 ns of discard. The retained FFprobe duration, the physical Segment Duration and the production clock agreed. Original input, output, harness and earlier receipts remained unchanged.
+
+| Receipt | SHA-256 | Closure |
+| --- | --- | --- |
+| `6e09e269-abc5-44b9-88f2-03e65966e6ff` · Product save and stopped audit | `f413d69184916b193fb09cf86a99ff68cd81840481e584dd49d90637f745d773` | One Start, 69 session children and one version child, lease released |
+| `bacd7903-341a-409d-8f21-10ad21e5505e` · Independent saved-output comparison | `d99fb6eb9e2ccd68c4650fbe36cfb2ffe4d2fdae8a7aa8799c9fbec3127e086b` | Zero Starts, three closed children, lease released |
+
+The two private harness SHA-256 values are `e5d7028abf49d0868933401af302d392e957172c370b10a4fb464da83143cfb5` and `ab40eb7a61b9807b67a04ce0a60ba60a329e0d008684aec76fb0007ba5a8dcf8`. Physical source and evidence producers were pinned before and after the product test. The affected direct checks passed 208 cases, including the exact boundary, malformed selection and Linux-policy regression checks. Seven portable Linux package/source checks passed on the Windows host. The next step is a reviewed regular-factory row and a fresh holdout within the narrow measured envelope. Wider Full AAC copy and other backends still need qualification.
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

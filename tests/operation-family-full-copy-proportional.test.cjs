@@ -3,7 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const { OperationFamilySelector, isProportionalFamilySelection } = require('../src/operation-family.cjs');
+const { OperationFamilySelector, isProportionalFamilySelection, WINDOWS_LONG_FULL_COPY,
+  WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY, usesWindowsLongFullCopyBudget } = require('../src/operation-family.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { FULL_COPY_FAMILY_ID: FAMILY_ID, FULL_COPY_RESOURCE_POLICY: RESOURCE_POLICY, deriveCfrFullResizeCopyResources } = require('../src/operation-resource-budget.cjs');
 const { buildEncodeOperation, fingerprintEncodeSource } = require('../src/encode-operation.cjs');
 const { resolveFileRequest } = require('../src/operation-contract.cjs');
@@ -34,15 +36,16 @@ function legacy() {
   const f = descriptor(); delete f.resourcePolicy;
   return { ...f, id: 'full-sdr-resize-copy-v1', budget: { ...LEGACY_BUDGET }, executionBudgetMs: 60000 };
 }
-function fixture({ duration = 150, range = null, mutate = () => {}, resolution = '720', families = [descriptor()], legacyMode = false } = {}) {
+function fixture({ duration = 150, range = null, mutate = () => {}, resolution = '720', families = [descriptor()],
+  legacyMode = false, runtimeIdentity = RUNTIME } = {}) {
   const source = probe(duration); mutate(source);
   const identity = { canonicalPath: path.resolve('/synthetic-proportional/input.mov'), dev: '1', ino: '2', size: source.format.size,
     mtimeNs: '1000', ctimeNs: '1001', birthtimeNs: '900', sparseDigest: `sha256-sparse-v1:${'b'.repeat(64)}` };
   const request = resolveFileRequest({ fileId: 'synthetic', identityRevision: 1, draftRevision: 1, operation: 'encode',
     overrides: { range, resolution, audioPolicy: 'copy' } });
   const plan = buildEncodeOperation({ input: identity.canonicalPath, output: path.resolve('/synthetic-proportional/output.mkv'), settings,
-    inspection: { probe: source, color: classifyColor(source), duration }, request, runtimeIdentity: RUNTIME });
-  const bindings = { plan, settings, sourceIdentity: identity, sourceProbeFingerprint: fingerprintEncodeSource(source), runtimeIdentity: RUNTIME,
+    inspection: { probe: source, color: classifyColor(source), duration }, request, runtimeIdentity });
+  const bindings = { plan, settings, sourceIdentity: identity, sourceProbeFingerprint: fingerprintEncodeSource(source), runtimeIdentity,
     environment: null, budget: legacyMode ? { ...LEGACY_BUDGET } : null, executionBudgetMs: legacyMode ? 60000 : 120000 };
   const selector = new OperationFamilySelector({ families, policyIdentity: 'synthetic-proportional-policy' });
   return { source, plan, bindings, selector };
@@ -50,7 +53,7 @@ function fixture({ duration = 150, range = null, mutate = () => {}, resolution =
 const choose = h => { const token = h.selector.select(h.bindings); return { token, result: h.selector.requireCurrent(token, h.bindings) }; };
 const required = action => assert.throws(action, { code: 'OPERATION_QUALIFICATION_REQUIRED' });
 function receipt(h, duration = 150) {
-  return { schema: 1, status: 'completed', runtimeIdentity: RUNTIME, planFingerprint: h.plan.planFingerprint,
+  return { schema: 1, status: 'completed', runtimeIdentity: h.bindings.runtimeIdentity, planFingerprint: h.plan.planFingerprint,
     sourcePath: h.bindings.sourceIdentity.canonicalPath, completeSource: { video: { frames: duration * 30,
       firstTime: { n: '0', d: '1' }, endTime: { n: String(duration), d: '1' }, maximumNominalCadenceErrorUs: 0,
       maximumNominalDurationErrorUs: 0, maximumNominalPhaseErrorUs: 0,
@@ -85,6 +88,65 @@ test('legacy Full copy keeps original10–31second bounds independently',()=>{
  for(const duration of [10,31])assert.doesNotThrow(()=>choose(fixture({duration,families:[legacy()],legacyMode:true})));
  for(const duration of [1,8,32,150])assert.throws(()=>choose(fixture({duration,families:[legacy()],legacyMode:true})));
 });
+function windowsFamily(id, resourcePolicy) {
+  const measured = frozenQualifications('synthetic-windows-full-copy', REGULAR_WINDOWS_PAIR);
+  measured.qualification.tolerances.avSyncUs = 2109;
+  return {
+    id, runtimeIdentity: REGULAR_WINDOWS_PAIR, environment: null, settings,
+    ...measured, evidenceIds: [measured.qualification.evidenceId, measured.timingQualification.evidenceId],
+    ...(resourcePolicy ? { resourcePolicy } : { budget: { ...LEGACY_BUDGET }, executionBudgetMs: 60000 }),
+  };
+}
+
+test('Windows Full copy separates the exact 31-second fixed budget from the proportional 34-second case', () => {
+  const short = windowsFamily('full-sdr-resize-copy-v1');
+  const long = windowsFamily(WINDOWS_LONG_FULL_COPY, WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY);
+  const windows = options => fixture({ runtimeIdentity: REGULAR_WINDOWS_PAIR, families: [short, long], ...options });
+  const stock = windows({ duration: 31, legacyMode: true });
+  assert.equal(usesWindowsLongFullCopyBudget(stock.plan, settings), false);
+  assert.equal(choose(stock).result.sourcePolicy.id, short.id);
+
+  const isom = source => { source.format.tags.major_brand = 'isom'; };
+  const longer = windows({ duration: 34, mutate: isom });
+  assert.equal(usesWindowsLongFullCopyBudget(longer.plan, settings), true);
+  assert.equal(usesWindowsLongFullCopyBudget({ ...longer.plan }, settings), false);
+  const fabricated = { get runtimeIdentity() { assert.fail('A fabricated plan getter was read.'); } };
+  assert.equal(usesWindowsLongFullCopyBudget(fabricated, settings), false);
+  assert.equal(usesWindowsLongFullCopyBudget(longer.plan, { ...settings, quality: 26 }), false);
+  const { token, result } = choose(longer);
+  assert.equal(result.sourcePolicy.id, long.id);
+  assert.equal(result.resourcePolicy, WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY);
+  assert.equal(result.sourcePolicy.maximumExtentUs, 34000000);
+  assert.deepEqual(result.resources, deriveCfrFullResizeCopyResources({
+    sourceExtentUs: 34000000, sourceBytes: longer.bindings.sourceIdentity.size,
+  }).resources);
+
+  const collected = receipt(longer, 34);
+  collected.completeSource.video.properties.policy = long.id;
+  assert.equal(longer.selector.verifyCollectedSource(token, collected), true);
+  collected.completeSource.audio[0].sampleCount = String(34 * 48000 - 1);
+  assert.throws(() => longer.selector.verifyCollectedSource(token, collected), /exact reported source extents/);
+  required(() => longer.selector.select({ ...longer.bindings, budget: LEGACY_BUDGET }));
+
+  for (const patch of [
+    { duration: 35, mutate: isom },
+    { duration: 34 },
+    { duration: 34, mutate: source => {
+      isom(source);
+      Object.assign(source.streams[0], { time_base: '1/30000', duration_ts: 34 * 30000 });
+    } },
+  ]) {
+    const refused = windows(patch);
+    assert.equal(usesWindowsLongFullCopyBudget(refused.plan, settings), false);
+    required(() => choose(refused));
+  }
+  const huge = windows({ duration: 34, mutate: source => { isom(source); source.format.size = '9007199254740991'; } });
+  assert.throws(() => choose(huge), /exceeds the current resource capacity/);
+  assert.throws(() => windows({ duration: 34, range: { startUs: 0, endUs: 1000000 }, mutate: isom }),
+    { code: 'ENCODE_PACKET_RANGE_UNQUALIFIED' });
+  assert.throws(() => windows({ families: [{ ...long, runtimeIdentity: RUNTIME }] }), /exact Windows pair/);
+});
+
 test('absent orientation grants only the exact Full copy tuple, including long source',()=>{
  const source=probe();delete source.streams[0].side_data_list;const selector=new OperationFamilySelector({families:[descriptor()],policyIdentity:'synthetic-full-copy'});
  const request=resolveFileRequest({fileId:'synthetic',identityRevision:1,draftRevision:1,operation:'encode',overrides:{range:null,resolution:'720',audioPolicy:'copy'}});

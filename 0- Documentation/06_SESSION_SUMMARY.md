@@ -1,3 +1,9 @@
+# 📘 Session checkpoint — November 29, 2026 — Longer Windows Full AAC copy
+
+The 34-second CPU Full-copy prospectus saved as Matroska on the Windows 9.1 pair. A fresh three-child inspection of the saved bytes confirmed all video timestamps, intact AAC packets and padding, exact decoded samples, and the native terminal clock. The original failed audit receipt stays retained. F: is the standing approved test location under Milestone Q §18. [34-second Full AAC-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-the-34-second-windows-full-aac-copy-prospectus)
+
+The Linux Crubit archive review recorded 41 rehashed registry crates and 79 notice digests. The private Noble builder and separate clean target remain due. [Crubit source and notice evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-observed-linux-x64-crubit-build-inputs)
+
 # 📘 Session checkpoint — November 29, 2026 — Longer Windows Precision FLAC
 
 The 31-second CPU prospectus exposed the 128-sample FLAC telemetry rate. A fresh run passed after the resource forecast correction. The v9 factory then saved a 180-second holdout with exact selected PCM and complete clocks. A zero-Start saved-video read completed the audit after two preserved harness failures. [Longer Windows Precision FLAC](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-cpu-precision-flac-route)

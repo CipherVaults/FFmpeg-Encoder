@@ -176,3 +176,24 @@ Restoration accounts for both stages and reports actual write progress under the
 | `f427eba6` Cancel after the first 1 MiB write | Cancelled with both stage files retained and no saved destination. The three actual children closed. | `5d8a218832c3f4419119620b90cdc8c989397f1fd5ad48d691c2c90b11e3fecc` |
 
 The initial Cancel harness `9cd2b197` remains failed because the service did not return the expected retained-stage status. Both produced files were preserved. The corrected status and active cancellation passed separately in `4049e815` and on the default catalog above. All 35 final children closed and all three runs released the media lease. The affected Windows-side source checks passed 222 tests. Thirteen further source, relocation and package-input checks passed locally. The Ubuntu workflow checks the Linux-only shell and package contracts. The default results cover the measured one-AAC inputs. The remaining Q rows, Windows TS timings, native source-check Cancel, private Linux runtime and final packages keep their current gates.
+
+## Verify video-only MKV to MP4 in the regular Windows service
+
+The v9 catalog adds a separate packet-identity route for one eligible H.264 video stream and up to two explicitly omitted audio streams. The existing BT.709, pixel format, source geometry, metadata, track disposition, native inventory and timing requirements apply. The builder emits the sole video map only when every original audio track has a current omission grant. The existing held AAC clock selects its own copy route. An AAC verification refusal never substitutes omission.
+
+The Windows 9.1 default service used a new owned 25 fps CFR clip, the held current one-AAC control, and a pinned earlier variable-rate source as fresh input. The latter required current generated-source authorization. Prepare refused an incomplete omission set. The omission and shift edits worked in both orders across different files. When an omission superseded a 64 ms shift on one file, restoring its audio required a fresh shift decision. The earlier shift ID remained stale. Exact AAC copy kept its choice-free default.
+
+| Default-service fixture | Result |
+| --- | --- |
+| CFR with no input audio | Saved 50 video frames. Independent linear decode matched every frame hash and PTS from 0 to 1,960 ms. |
+| Reordered video with one AAC track | The unsupported AAC clock refused first. One current omission saved the 40 identical video frames from 0 to 1,560 ms. |
+| Earlier variable-rate video with two AAC tracks | Partial omission refused. Both current choices saved 41 identical video frames from 0 to 2,000 ms. The average-rate summary difference remained a descriptive warning. |
+| Two AAC copy controls | Both saved under the existing AAC-clock policy. One preserved original timing. The other disclosed the explicitly approved 64 ms earlier placement. |
+
+Prospective receipt `6184150d` bound the policy shape and passed all five jobs. Receipt SHA-256 `082635ea7fca704632a78dbdc5422beb3ece3e9e2a36aba6d66b038b35f7cdee`. Default receipt `b356d958` then recorded one batch Start, five successful saves and 70 closed children. Receipt SHA-256 `f958b2284b47a5d03f64cf2c3035b86be4b7eb100f2e7cbe794b7597958ba219`. Each run had a separate owned F: directory and released the common media lease. Readback rehashed all five default outputs and matched all 122 current modules. The saved proof harness SHA-256 is `6eff9e63ddc8965b9076a9ce3c1f04111cf359be47c07e9a35e12ab5e7db70ba`.
+
+The first receipt `ea6bded1` stopped before launching a media child because the proof script transcribed one fixture digest incorrectly. Both the fixed digest and the held fixture matched the earlier receipt. The distinct synthetic reordered variable-rate case in `74c7460d` produced a stage but exceeded the unchanged 2 ms packet duration threshold on the second packet. Its job remained failed and unpublished, and the stage was retained. The four separately saved outputs in that batch keep their own outcomes. That source shape needs further clock investigation.
+
+Saved packet readback matched PTS, sizes, key flags and side-data hashes for all 43 records. Eight MP4-reported packet durations increased from 40 to 80 ms. The greatest reported packet end changed from 2,000 to 2,040 ms while both container summaries reported 2,000 ms. The failure preceded compressed-payload and decoded-frame verification. The next check needs the native Matroska block duration and MP4 sample and edit tables, joined to a complete decoded presentation readback.
+
+The final affected run passed 180 Remux service, route, packet, omitted-cue and catalogue checks. Four further Linux source and package-plan checks passed. The current Linux package source inventory reflects the shared file changes while retaining the frozen historical media evidence. The older Remux catalog and all other regular Windows routes matched their previous exported policy records.

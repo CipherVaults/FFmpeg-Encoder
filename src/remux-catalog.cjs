@@ -27,7 +27,7 @@
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC } = require('./remux-windows-two-aac.cjs');
 const { WINDOWS_TIMED_MATROSKA } = require('./remux-windows-chapters.cjs');
-const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC } = require('./remux-operation.cjs');
+const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO } = require('./remux-operation.cjs');
 const runtimeIdentity = '56006c748ed2ee641597cd57e0874c11a86e52e6f634879afc503adb943f99d6';
 const REMUX_POLICIES = Object.freeze([
   { id: 'full-remux-mpegts-mp4-v1', inputFamily: 'mpegts', target: 'mp4', allowAncillary: false,
@@ -59,7 +59,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v8:2026-11-29:single-aac-mp4';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v9:2026-11-29:mkv-video-copy';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -98,6 +98,15 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   evidenceIds: Object.freeze(['fe7617d6-0113-4ab2-9e04-874c3946f56c:exact-copy',
     'fe7617d6-0113-4ab2-9e04-874c3946f56c:explicit-audio-shift',
     'fe7617d6-0113-4ab2-9e04-874c3946f56c:refusals']),
+}), Object.freeze({
+  // Video-only MP4 is a separate route. Required audio omissions are
+  // resolved for the current file before preparing the single video map.
+  id: 'full-remux-matroska-mp4-video-windows-9.1-v1', inputFamily: 'matroska', target: 'mp4',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  audio: 'explicitly-omitted-only', sourceEnvelope: WINDOWS_MKV_MP4_VIDEO, verificationMethod: 'packet-identity-v1',
+  evidenceIds: Object.freeze(['6184150d-1068-4bb0-bc5a-bc96195e0f55:video-cfr',
+    '6184150d-1068-4bb0-bc5a-bc96195e0f55:video-reordered-one-omission',
+    '6184150d-1068-4bb0-bc5a-bc96195e0f55:video-vfr-two-omissions']),
 }), Object.freeze({
   id: 'full-remux-isobmff-mp4-two-aac-windows-9.1-v1', inputFamily: 'isobmff', target: 'mp4',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,

@@ -6,7 +6,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const path = require('node:path');
 const { assessRemux, getRemuxAssessmentSource } = require('./remux-contract.cjs');
 const { remuxProbeFingerprint } = require('./remux-validation.cjs');
-const { fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget } = require('./remux-operation.cjs');
+const { fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget, hasWindowsMkvVideoShape } = require('./remux-operation.cjs');
 const { prepareTransport } = require('./remux-transport-evidence.cjs');
 const { observeRemuxSourcePlayback } = require('./remux-edit-lists.cjs');
 const { WINDOWS_TWO_AAC, observeTwoAacNative } = require('./remux-windows-two-aac.cjs');
@@ -77,14 +77,16 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     ? await prepareMp3Source(file, identity, { signal }) : undefined;
   const source = (mp3Source ? normalizeMp3RemuxProbe : normalizeProbe)(structuredClone(probe));
   let mkvAacClock, audioShift, clockRefusal;
-  const measuredAudioRoute = this.remuxOperations.allowsMkvAacClock?.(request.target)
-    && source.format.format_name === 'matroska,webm' && source.chapters.length === 0;
-  if (measuredAudioRoute && !request.omissionRequestIds.length) {
+  const chapterlessMkv = source.format.format_name === 'matroska,webm' && source.chapters.length === 0;
+  const measuredAudioRoute = chapterlessMkv && this.remuxOperations.allowsMkvAacClock?.(request.target);
+  const videoCopyRoute = chapterlessMkv && this.remuxOperations.allowsMkvVideoCopy?.(request.target);
+  const firstAudio = source.streams.find(stream => stream.codec_type === 'audio');
+  if (measuredAudioRoute && firstAudio && !request.omissionRequestIds.length) {
     try {
       mkvAacClock = await observeMkvAacClock({ file, identity, probe: source, signal });
     } catch (error) {
       if (error.code !== 'REMUX_MKV_AAC_CLOCK_UNQUALIFIED') throw error;
-      clockRefusal = { code: error.code, message: error.message, streamIndex: 1 };
+      clockRefusal = { code: error.code, message: error.message, streamIndex: firstAudio.index };
     }
     if (mkvAacClock?.shiftSamples) {
       const granted = this.plan.remuxAudioChoices.get(item.id), stream = source.streams[1];
@@ -113,7 +115,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const localReason = this.additionalAncillaryRefusal?.({ assessment, source, request, file });
   const localBlocker = typeof localReason === 'string' && localReason.length
     ? { code: 'REMUX_ANCILLARY_NOT_QUALIFIED', message: localReason, streamIndex: null } : null;
-  const omissionsAvailable = this.remuxOmissionDecisionsSupported !== false && !measuredAudioRoute;
+  const omissionsAvailable = this.remuxOmissionDecisionsSupported !== false
+    && (videoCopyRoute ? hasWindowsMkvVideoShape(source) : !measuredAudioRoute);
   if (audioShift && (assessment.blockers.length || localBlocker)) {
     this.plan.remuxAudioOffers.delete(audioShift.id);
     audioShift = undefined;
@@ -124,6 +127,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const unsafeRelationships = assessment.blockers.some(value => /RELATIONSHIP|PROGRAM|GROUP/.test(value.code));
   for (const stream of source.streams) {
     if (!omissionsAvailable || localBlocker || mp3Source || assessment.inputFamily === 'mpegts' || unsafeRelationships || stream.index === primary || !['audio', 'subtitle', 'attachment'].includes(stream.codec_type)) continue;
+    if (videoCopyRoute && stream.codec_type !== 'audio') continue;
     const fingerprint = hash(stream);
     const approved = [...this.plan.remuxGrants.values()].find(grant => grant.fileId === item.id && grant.streamIndex === stream.index);
     const candidate = { id: approved?.id || randomUUID(), fileId: item.id, planId: this.plan.id, draftId: this.plan.draft.id,
@@ -255,11 +259,14 @@ function setRemuxOmissions(request) {
     }
     return decision;
   });
+  const omittedFiles = new Set(decisions.map(decision => decision.fileId));
+  const audioChoices = [...plan.remuxAudioChoices.values()].filter(choice => !omittedFiles.has(choice.fileId)
+    && plan.remuxAudioOffers.has(choice.id));
   // This is one explicit exact-set action, not automatic grant renewal. The
   // ordinary preference draft stores no authority. Revalidation below occurs
   // under closed preparation admission before any new plan can start.
   plan.draft.invalidatePreparedChoices({ draftId: snapshot.id, revision: snapshot.revision });
-  return this.reprepareDraft({ remuxDecisions: decisions });
+  return this.reprepareDraft({ remuxDecisions: decisions, remuxAudioChoices: audioChoices });
 }
 
 async function installRemuxDecisions(decisions, signal) {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { RemuxOperations, fingerprintRemuxSourceIdentity, WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC } = require('../src/remux-operation.cjs');
+const { RemuxOperations, fingerprintRemuxSourceIdentity, WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO } = require('../src/remux-operation.cjs');
 const { REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
@@ -475,6 +475,43 @@ test('four-policy catalog admits Matroska-to-MP4 only after all current audio om
     assert.equal(current.sourcePolicy.id, 'full-remux-matroska-mp4-v1');
     assert.deepEqual(current.sourcePolicy.audioInputIndexes, []);
   }
+});
+test('regular Windows Matroska audio and video routes coexist without silently omitting audio', () => {
+  const clockPolicy = REGULAR_WINDOWS_REMUX_POLICIES.find(route => route.verificationMethod === 'aac-sample-clock-v1');
+  const videoPolicy = { id: 'test-windows-mkv-mp4-video', inputFamily: 'matroska', target: 'mp4',
+    allowAncillary: false, allowRotation90: false, audio: 'explicitly-omitted-only', sourceEnvelope: WINDOWS_MKV_MP4_VIDEO,
+    runtimeIdentity: REGULAR_WINDOWS_PAIR, verificationMethod: 'packet-identity-v1', evidenceIds: ['test-video-only'] };
+  const makeOwner = (policies, runtimeIdentity = REGULAR_WINDOWS_PAIR) =>
+    new RemuxOperations({ policies, runtimeIdentity, policyIdentity: 'test-windows-mkv-disjoint' });
+  for (const policies of [[clockPolicy, videoPolicy], [videoPolicy, clockPolicy]]) {
+    const owner = makeOwner(policies);
+    assert.equal(owner.allowsMkvAacClock('mp4'), true);
+    assert.equal(owner.allowsMkvVideoCopy('mp4'), true);
+    for (const options of [{ audio: false }, { omit: [2] }, { change: twoAudio, omit: [2, 5] }]) {
+      const { plan } = fixture({ family: 'matroska', target: 'mp4', owner, outputId: require('node:crypto').randomUUID(), ...options });
+      assert.equal(plan.verificationMethod, 'packet-identity-v1');
+      assert.deepEqual(plan.args.filter((arg, i, args) => args[i - 1] === '-map'), ['0:0']);
+      assert.equal(plan.args.includes('-bsf:a:0'), false);
+      assert.deepEqual(plan.expectedOutput.omittedStreams.map(stream => stream.inputIndex), options.omit || []);
+    }
+    for (const options of [{}, { change: twoAudio, omit: [2] }]) {
+      const h = fixture({ family: 'matroska', target: 'mp4', owner, noPrepare: true, ...options });
+      reject(() => owner.prepare(h.prepare), 'REMUX_AUDIO_OMISSION_REQUIRED');
+    }
+    const forged = fixture({ family: 'matroska', target: 'mp4', owner, noPrepare: true, omit: [2],
+      changeDecisions: decisions => { decisions[0].draftRevision++; } });
+    reject(() => owner.prepare(forged.prepare), 'REMUX_NOT_PLANNABLE');
+    const subtitle = fixture({ family: 'matroska', target: 'mp4', owner, noPrepare: true, audio: false, omit: [7],
+      change: probe => { probe.streams.push({ index: 7, codec_type: 'subtitle', codec_name: 'subrip' }); probe.format.nb_streams++; } });
+    reject(() => owner.prepare(subtitle.prepare), 'REMUX_MKV_VIDEO_SOURCE_UNQUALIFIED');
+  }
+  for (const delta of [{ verificationMethod: 'complete-native-v1' }, { runtimeIdentity: RUNTIME },
+    { allowRotation90: true }, { allowAncillary: true }, { audio: undefined }]) {
+    invalid(() => makeOwner([clockPolicy, { ...videoPolicy, ...delta }]));
+  }
+  invalid(() => makeOwner([clockPolicy, { ...clockPolicy, id: 'test-second-clock' }]));
+  invalid(() => makeOwner([clockPolicy, videoPolicy], RUNTIME));
+  invalid(() => makeOwner([clockPolicy, videoPolicy, { ...videoPolicy, id: 'test-third-policy' }]));
 });
 test('explicit audio policy refuses every unomitted audio codec, including a partial multi-track omission', () => {
   for (const codec of ['aac', 'ac3', 'mp3']) {

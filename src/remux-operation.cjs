@@ -12,6 +12,7 @@ const { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe } = require('./r
 const { requireRestoredStage } = require('./outputs.cjs');
 const WINDOWS_ISO_MATROSKA = 'windows-iso-matroska-stereo-aac-v1';
 const WINDOWS_ISO_MP4_AAC = 'windows-iso-mp4-stereo-aac-v1';
+const WINDOWS_MKV_MP4_VIDEO = 'windows-mkv-mp4-video-v1';
 const { validateMp3SourceProbe, COPY_NOTICE, MAX_SOURCE_BYTES, MAX_OUTPUT_BYTES, MAX_PACKETS } = require('./remux-mp3-copy.cjs');
 const { requireMp3Source } = require('./remux-mp3-source.cjs');
 const { VERIFICATION_METHOD: AAC_CLOCK_METHOD, requireMkvAacClock } = require('./remux-mkv-aac-clock.cjs');
@@ -144,7 +145,11 @@ function policy(value) {
   const windowsIsoMp4Aac = value.sourceEnvelope === WINDOWS_ISO_MP4_AAC && value.inputFamily === 'isobmff' && value.target === 'mp4'
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
     && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
-  if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || windowsIsoMp4Aac || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
+  const windowsMkvMp4Video = value.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO && value.inputFamily === 'matroska' && value.target === 'mp4'
+    && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
+    && !value.allowAncillary && value.allowRotation90 !== true && value.audio === 'explicitly-omitted-only';
+  if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || windowsIsoMp4Aac
+    || windowsMkvMp4Video || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
     && value.inputFamily === 'isobmff' && value.target === 'mov' && value.allowRotation90 !== true,
   'The source envelope requires its exact measured container, target, runtime and stream policy.');
   const evidenceIds = list(value.evidenceIds, 32, 'Retained route evidence').map(item => id(item, 'Retained route evidence'));
@@ -262,6 +267,11 @@ function geometry(evidence, route) {
     : ['65536', '0', '0', '0', '65536', '0', '0', '0', '1073741824']), 'Only the exact reviewed native display matrix is qualified.', REQUIRED);
   else need(degrees === 0 && g.rotationSource === 'legacy-rotate-tag', 'A rotated source needs its exact native display matrix.', REQUIRED);
 }
+function hasWindowsMkvVideoShape(source) {
+  return source.streams.length <= 3 && source.streams.filter(stream => stream.codec_type === 'video').length === 1
+    && source.streams.every(stream => ['video', 'audio'].includes(stream.codec_type));
+}
+
 function sourcePolicy(assessment, source, identity, route) {
   if (route.inputFamily === 'mp3') {
     const mp3 = getRemuxMp3Source(assessment);
@@ -330,6 +340,9 @@ function sourcePolicy(assessment, source, identity, route) {
     .every(stream => assessment.expectedOutput.omittedStreams.some(item => item.inputIndex === stream.index
       && item.codecType === 'audio' && item.action === 'explicitly-omitted' && assessment.request.omissionRequestIds.includes(item.decisionId))),
   'Matroska-to-MP4 requires a current explicit omission decision for every audio stream; audio preservation is not qualified.', 'REMUX_AUDIO_OMISSION_REQUIRED');
+  if (route.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO) need(mapped.length === 1 && hasWindowsMkvVideoShape(source)
+    && assessment.expectedOutput.omittedStreams.every(stream => stream.codecType === 'audio'),
+  'The Windows video copy covers one video stream and up to two explicitly omitted audio streams.', 'REMUX_MKV_VIDEO_SOURCE_UNQUALIFIED');
   if (['matroska', 'mpegts'].includes(assessment.inputFamily) && assessment.target === 'mp4'
     || assessment.inputFamily === 'isobmff' && assessment.target === 'mov') {
     for (const stream of assessment.expectedOutput.streams) {
@@ -408,11 +421,15 @@ class RemuxOperations {
     this.#runtime = digest(options.runtimeIdentity, 'Paired runtime'); this.#policyIdentity = id(options.policyIdentity, 'Remux policy');
     this.#policies = (own(options, 'policies') ? list(options.policies, 32, 'Reviewed Remux policies') : []).map(policy);
     const isoCopies = this.#policies.filter(item => item.inputFamily === 'isobmff' && item.target === 'mp4');
-    const disjoint = isoCopies.length === 2 && isoCopies.some(item => item.sourceEnvelope === WINDOWS_TWO_AAC)
+    const disjointIso = isoCopies.length === 2 && isoCopies.some(item => item.sourceEnvelope === WINDOWS_TWO_AAC)
       && isoCopies.some(item => item.sourceEnvelope === WINDOWS_ISO_MP4_AAC);
+    const mkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'mp4');
+    const disjointMkv = mkvCopies.length === 2 && mkvCopies.every(item => item.runtimeIdentity === this.#runtime)
+      && mkvCopies.some(item => item.verificationMethod === AAC_CLOCK_METHOD)
+      && mkvCopies.some(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
     need(new Set(this.#policies.map(item => item.id)).size === this.#policies.length
-      && new Set(this.#policies.map(item => `${item.inputFamily}:${item.target}`)).size + Number(disjoint) === this.#policies.length,
-    'Reviewed Remux policies must have unique identities and routes, except the disjoint regular Windows one- and two-AAC MP4 pair.');
+      && new Set(this.#policies.map(item => `${item.inputFamily}:${item.target}`)).size + Number(disjointIso) + Number(disjointMkv) === this.#policies.length,
+    'Reviewed Remux policies must have unique identities and routes. Only the disjoint Windows ISO and Matroska pairs can share a target.');
     freeze(this.#policies);
   }
   allowsStandaloneMp3(target) {
@@ -420,6 +437,9 @@ class RemuxOperations {
   }
   allowsMkvAacClock(target) {
     return target === 'mp4' && this.#policies.some(row => row.verificationMethod === AAC_CLOCK_METHOD && row.runtimeIdentity === this.#runtime);
+  }
+  allowsMkvVideoCopy(target) {
+    return target === 'mp4' && this.#policies.some(row => row.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO && row.runtimeIdentity === this.#runtime);
   }
   #current(plan) {
     const state = plan && typeof plan === 'object' ? this.#plans.get(plan) : null;
@@ -432,9 +452,18 @@ class RemuxOperations {
     need(options.input === identity.canonicalPath && isDeepStrictEqual(request, options.assessment.request)
       && options.assessment.sourceFingerprint === hash(identity), 'Assessment, request, path and exact current source identity must agree.');
     const routes = this.#policies.filter(item => item.inputFamily === options.assessment.inputFamily && item.target === request.target);
-    const route = routes.length === 2
-      ? routes.find(item => item.sourceEnvelope === (source.streams.length === 2 ? WINDOWS_ISO_MP4_AAC : WINDOWS_TWO_AAC))
-      : routes[0];
+    let route = routes[0];
+    if (routes.length === 2) {
+      if (options.assessment.inputFamily === 'matroska') {
+        // The clock is a private held-file witness. Any failure in its chosen
+        // route must refuse the file without retrying an omission plan.
+        route = getRemuxMkvAacClock(options.assessment)
+          ? routes.find(item => item.verificationMethod === AAC_CLOCK_METHOD)
+          : routes.find(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
+      } else {
+        route = routes.find(item => item.sourceEnvelope === (source.streams.length === 2 ? WINDOWS_ISO_MP4_AAC : WINDOWS_TWO_AAC));
+      }
+    }
     need(route && route.runtimeIdentity === this.#runtime,
       'No reviewed main-private route applies to this Remux source, target and exact paired runtime.', REQUIRED);
     const facts = sourcePolicy(options.assessment, source, identity, route), epoch = this.#epoch;
@@ -606,4 +635,5 @@ class RemuxOperations {
   invalidate() { this.#epoch++; this.#latest.clear(); }
 }
 
-module.exports = { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxBudget, deriveRemuxAssessmentBudget, WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC };
+module.exports = { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxBudget, deriveRemuxAssessmentBudget,
+  WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO, hasWindowsMkvVideoShape };

@@ -70,11 +70,11 @@ jobs:
           node --test
           --test-name-pattern='^(SEC-F[12]:|capability failure remains diagnosable|inspection failure keeps its bounded child diagnostic|Help and exported incidents)'
           tests/diagnostics-service.test.cjs
-      - name: Check regular Windows ISO remux contracts
+      - name: Check regular Windows Remux route contracts
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
           node --test
-          --test-name-pattern='^(regular Windows ISO to MKV|regular Windows ISO-to-Matroska|regular Windows QuickTime vendor_id|regular MOV AAC timing|pathless catalogue comments|stage restoration|an occupied second stage|cancellation after the first exclusive write|replacing the path after admitted writes|single-AAC MP4|regular Windows disjoint MP4)'
+          --test-name-pattern='^(regular Windows ISO to MKV|regular Windows ISO-to-Matroska|regular Windows QuickTime vendor_id|regular MOV AAC timing|pathless catalogue comments|stage restoration|an occupied second stage|cancellation after the first exclusive write|replacing the path after admitted writes|single-AAC MP4|regular Windows disjoint MP4|regular Windows Matroska audio and video)'
           tests/remux-operation.test.cjs tests/remux-packet.test.cjs tests/remux-edit-lists.test.cjs tests/catalogue-path-privacy.test.cjs tests/remux-aac-tail-stage.test.cjs
       - name: Check in-memory AVC packet proofs
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'

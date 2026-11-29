@@ -18,6 +18,10 @@ const MiB = 1024 ** 2;
 const LIMITS = Object.freeze({ totalMs: 9 * 60000, childMs: 90000,
   maxChildren: 50, maxStarts: 1, minimumDFreeBytes: 25 * 1024 ** 3, forecastBytes: 256 * MiB, marginBytes: 512 * MiB, reportBytes: 8 * MiB });
 const TARGETS = Object.freeze(['0/1', '1/20', '39/20', '2/1', '41/20', '199/25']);
+const FRESH_NORMAL = Object.freeze({
+  '--normal-video-only': { fixture: 'TS_VIDEO', outcome: 'ts-video-mp4', status: 'passed-normal-video-only-ts-seek' },
+  '--normal-offset': { fixture: 'TS_OFFSET', outcome: 'ts-offset-mp4', status: 'passed-normal-offset-ts-seek' },
+});
 const TICKS = 90000n;
 const FRAMES = 240;
 
@@ -130,6 +134,8 @@ async function readLab(id, digest) {
 }
 
 async function run(mode, lab, useFScratch) {
+  const fresh = FRESH_NORMAL[mode];
+  const normal = mode !== '--lab';
   const session = createOwnedSession({ kind: 'smoke', limits: LIMITS, regularProof: true, useFScratch });
   const { report, io } = session;
   report.mode = mode;
@@ -142,7 +148,7 @@ async function run(mode, lab, useFScratch) {
     const stateDir = path.join(session.owned, 'state');
     await io.mkdir(stateDir);
     const state = { runtime: session.runtime, stateDir };
-    const controls = createOperationControls(mode === '--normal' ? state : { ...state, families: FAMILIES, policyIdentity: POLICY_ID, ...labControls() });
+    const controls = createOperationControls(normal ? state : { ...state, families: FAMILIES, policyIdentity: POLICY_ID, ...labControls() });
     const { operationRuntime } = controls;
     const invokeRemux = operationRuntime.invokeRemux.bind(operationRuntime);
     operationRuntime.invokeRemux = (token, tool, args, options) => session.run(session.runtime[tool], args, options,
@@ -160,7 +166,7 @@ async function run(mode, lab, useFScratch) {
     const positiveOutput = path.join(session.owned, 'out');
     const negativeOutput = path.join(session.owned, 'cut-out');
     for (const directory of [positiveInput, negativeInput, positiveOutput, negativeOutput]) await io.mkdir(directory);
-    const fixture = TS_FIXTURES.find(row => row.id === 'TS_AV');
+    const fixture = TS_FIXTURES.find(row => row.id === (fresh?.fixture ?? 'TS_AV'));
     const positiveFile = path.join(positiveInput, fixture.name), negativeFile = path.join(negativeInput, 'ts-cut.ts');
     const pin = file => hashFile(file, { io, signal: session.controller.signal });
     if (lab) {
@@ -197,13 +203,17 @@ async function run(mode, lab, useFScratch) {
     const result = service.snapshot().items[0], entry = service.plan.entries.get(item.id);
     const evidence = entry.operationEvidence;
     Object.assign(report.positive, { result, evidence, runtimeGroup: entry.operationRuntimeGroup });
-    requireOutcome('ts-mp4', result, evidence);
+    requireOutcome(fresh?.outcome ?? 'ts-mp4', result, evidence);
+    assert.deepEqual(evidence.essenceEvidence.streams.map(stream => stream.codecType),
+      fixture.audio ? ['video', 'audio'] : ['video']);
     requireChildAccounting(report.positive, report.invocations.slice(before));
     const out = await pin(entry.destination);
     assert.equal(out.sha256, evidence.essenceEvidence.outputFileSha256);
     report.positive.output = { file: entry.destination, ...out };
     report.positive.seekWitness = {};
     await seekProof(session, positiveFile, entry.destination, report.positive.seekWitness);
+    if (fixture.offset) assert.ok(BigInt(report.positive.seekWitness.originPts) >= BigInt(fixture.offset) * TICKS,
+      'The offset control must retain a nonzero source clock at or after the declared shift.');
     assert.deepEqual(await pin(entry.destination), out);
 
     const beforeRefusal = report.invocations.length;
@@ -211,6 +221,7 @@ async function run(mode, lab, useFScratch) {
     report.refusal = { result: refused, invocationCount: report.invocations.length - beforeRefusal };
     assert.equal(refused.items.length, 1);
     requireRefusal('ts-refused-cut', refused.items[0]);
+    assert.throws(() => service.startBatch({ planId: refused.planId, fileIds: [refused.items[0].id] }), { code: 'INVALID_SELECTION' });
     assert.deepEqual(await io.readdir(negativeOutput), []);
     assert.equal(report.acceptedStarts, LIMITS.maxStarts);
     report.refusal.noPublication = true;
@@ -218,7 +229,7 @@ async function run(mode, lab, useFScratch) {
     for (const fixture of Object.values(report.fixtures)) {
       assert.equal((await pin(fixture.file)).sha256, fixture.sha256);
     }
-    report.status = mode === '--normal' ? 'passed-normal-ts-seek' : 'passed-lab-ts-seek';
+    report.status = fresh?.status ?? (normal ? 'passed-normal-ts-seek' : 'passed-lab-ts-seek');
   } catch (error) {
     report.status = 'failed-retained';
     report.failure = fault(error);
@@ -242,9 +253,10 @@ async function run(mode, lab, useFScratch) {
 if (require.main === module) {
   (async () => {
     const [mode, labId, digest, scratch, ...extra] = process.argv.slice(2);
+    const fresh = Object.hasOwn(FRESH_NORMAL, mode) && labId === '--use-f-scratch' && !digest && !scratch && !extra.length;
     assert((mode === '--lab' && !labId && !digest && !scratch && !extra.length) || (mode === '--normal' && labId && digest
-      && (scratch === undefined || scratch === '--use-f-scratch') && !extra.length));
-    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null, scratch !== undefined);
+      && (scratch === undefined || scratch === '--use-f-scratch') && !extra.length) || fresh);
+    const report = await run(mode, mode === '--normal' ? await readLab(labId, digest) : null, fresh || scratch !== undefined);
     console.log(JSON.stringify({ id: report.id, status: report.status, report: path.join(report.directory, 'report.json'),
       acceptedStarts: report.acceptedStarts, childrenClosed: report.childrenClosed, failure: report.failure, closureFailures: report.closureFailures }));
     if (!report.status.startsWith('passed')) process.exitCode = 1;

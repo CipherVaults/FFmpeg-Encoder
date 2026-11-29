@@ -33,3 +33,14 @@ The final Windows source receipt `q-win-regular-runtime-final` passed 359 contro
 ## Continue Q
 
 The 1,340 existing comparison rows and any failures remain retained under their original identities. Reuse an unchanged input only after checking its identity, and reuse the test method independently of its recorded result. Rerun acceptance cases affected by the changed source, runtime, policy or dependencies. Treat prior outcomes and failed receipts as historical for this pair. The remaining 364 alone cannot qualify the current integration. Documentation handoff `1b9838a`, original Q2j code `4df3389` and the later reviewed local work are distinct checkpoints. Next run the approved owned MP3 exact-copy experiment and pursue the supported product route and warning. Intermediate metadata argument checks need native mapped-track evidence. Leave MKV audio default with Ahmed and quick copy design-only. Measure the 6 s/GB target on the applicable current pair. Keep R native workbench, persistence and accessibility, S clean-machine and packaging, owner acceptance and public publication distinct. This checkpoint excludes protected recordings and actual GPU.
+
+## Verify video-only and offset streams on regular Windows
+
+The normal Windows 9.1 factory saved two new owned eight-second TS fixtures with the current v10 catalog. The video-only file carried 240 H.264 packets and the deliberately offset A/V file carried 240 H.264 and 376 AAC packets. Both passed the normal complete packet, timing, provenance and publication checks. An independent full linear decode matched all 240 video frames and exact PTS on each side. For each fixture, the first frame hash and timestamp matched at 0, 0.05, 1.95, 2.00, 2.05 and 7.96 seconds relative to that fixture's first video frame.
+
+| F: owned run | First video PTS at 90 kHz | Receipt SHA-256 |
+| --- | ---: | --- |
+| `fde3e4f3` video-only | 132,000 | `8f6c0e67986a6aee6f2bd303672e99bc33176de4f9523e591607d6e42ced38a5` |
+| `804da560` with explicit 4-second muxer offset | 486,000 | `cc5323ea50adcf5c6315c4523fb27fd028ac6f2eb7ca0a94c64579de6712db15` |
+
+Both paired mid-GOP cuts refused with `REMUX_TS_HEAD_NOT_KEYFRAME`. The invalid selections returned `INVALID_SELECTION`, and each cut output directory remained empty. Each positive run recorded one Start, 21 closed children and a released media lease. Readback rehashed both inputs and outputs and matched all 122 recorded modules for the two final runs. The earlier video-only receipt `93976db8` passed before the final harness added the shared offset mode and the explicit stream-type assertion. The normal proof script can reproduce both modes using the approved F: scratch. The earlier 1,340 comparison rows and failures remain retained. Long TS and the 6 s/GB full-service target remain open.

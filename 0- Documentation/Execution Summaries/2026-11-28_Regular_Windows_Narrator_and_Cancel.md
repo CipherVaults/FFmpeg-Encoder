@@ -196,3 +196,11 @@ Narrator Speech Recap showed both boundary labels, the exact values, the two rou
 | Earlier refused owner-PID assertion `558438c7-e0e1-4da7-85e9-1550b35e736d` | 3810887687cdc15f351de8aef24d313213eb58c97053b1819e04cfeba4e47e65 |
 
 The earlier host closed before UI input after expecting the visible Electron process and its Playwright launcher to share a PID. The successor verified the actual parent relationship, exact executable and isolated profile before workbench input.
+
+## Cover source-check and pre-link Cancel in the service
+
+Two deterministic tests drive the real main service with the existing inert MOV packet-proof fixture. In the first, the exact source file's real handle completes one read during `source-check`. The test pauses return of those bytes, cancels the same batch, then releases the read and observes the handle close. No completed source assessment is reported. In the second, the real folder verification runs in `publication`. Cancel is accepted before its caller advances to the exclusive link.
+
+Both jobs end with `CANCELLED`, zero selected-destination link calls, an absent destination and no output-access capability. The retained validated stage has one link and hashes to the collector's exact SHA-256. The source bytes remain unchanged. The first attempt exposed the real output-volume reserve in the older and new controlled tests. The successor provides synthetic capacity exclusively for the inert fixture's canonical output folder and restores the method after completion. The production floor and actual storage tests are unchanged. The full controlled Remux service suite passed locally with 39 tests. The regular Windows and Ubuntu hosted matrix now also runs the five controlled cancellation boundaries.
+
+The native visible rows remain open. The controlled tests hold the result of a real test-file read or folder check. They exercise main ownership and retention, while the physical Cancel timing remains a separate observation.

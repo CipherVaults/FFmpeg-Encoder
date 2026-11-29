@@ -100,3 +100,26 @@ The final custody manifest maps all 46,284 patched Node paths to 46,083 exact co
 | Two exact signed-tree blobs `04099f92-ad36-4b82-8bf7-dc335e0e02ca` | `5814737b87fdfeff64c5bad1f9b2522ac0363f8221ebdae4175de1224f281334` |
 | Patched Node custody `342fc6ea-8090-4b54-9b62-d9a2d92b10d2` | `7e4ff58321b4132d07a040eeac8e62d5eb77342024c50513131d611d587792ec` |
 | Patched Node source manifest | `ca86b97feb3ea8a75c08e45503204242f5c9fc3db078591b9e3ef59ba50894fb` |
+
+## Verify the release compiler profiles, sysroot and Nan source
+
+The pinned Electron DEPS names Nan commit `675cefebca42410733da8a454c8d9391fcebfbc2`. A complete depth-one object fetch and independent upstream metadata read matched its 166-path tree `7a39d54a6243cb958f9ea82b9911c9f581c4b862`. The exact 11 ordered Electron patches cover 27 diff sections. Both index replay and an independent in-memory replay produced the 168-path tree `3c4e202478bf7b0bd55a3758cf27c00111d8dee0`. All 45 touched blob IDs and digests matched. Strict Git verification checked the source and replay trees with the recorded shallow boundary. The original tree and replay objects remain separate, linked by the recorded object alternate. [Fixed Nan source](https://github.com/nodejs/nan/tree/675cefebca42410733da8a454c8d9391fcebfbc2) · [Electron Nan patch order](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/nan/.patches)
+
+The Electron Linux x64 release workflow selects its pinned compiler profile and the V8 builtins profile. Exact release-state file hashes verified before intake. The archive with the Electron Bullseye x64 override matched the SHA-addressed pin in `script/sysroots.json`. The Clang asset matched the x64 object size, SHA-256 and storage generation `1781627382446731` in the exact Chromium DEPS. A separate reader rehashed all 287,631,628 bytes against the four original pins. [Electron release workflow](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/.github/workflows/pipeline-segment-electron-build.yml) · [Electron sysroot manifest](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/script/sysroots.json) · [Pinned Chromium DEPS](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/DEPS)
+
+| Retained input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Linux x64 compiler profile | 204,639,728 | `c99cfdd311f8fd74c15f7d3bec6c8adedb2018570f0a17f1ae451c91a07cd7e6` |
+| V8 x64 builtins profile | 4,166,852 | `64cda202094c68610e9415f75698094a4927baf4d055e1b76b4dafb49441432a` |
+| Electron Bullseye amd64 sysroot override | 19,731,156 | `f2e052b0cdab9b6f9bfe311c5269264d5f4e38a018bbc27ba2314b73ac8f7053` |
+| Chromium Linux x64 Clang | 59,093,892 | `e22e06c05fe1657f48f988b15804b8226e691addb00abba5b984a5c99ac98c42` |
+
+Two independent exact-context replays verified the two Chromium patches that change the build's PGO configuration. Rows 2 and 160 of Electron's pinned Chromium series took the unchanged upstream `BUILD.gn` to `f22b3ab7b22713fe1bcfabeaa1b77f47a78ea386`, at 9,906 bytes. The first patch resolves the Electron profile named by the state file. The second adjusts instrumented build runtime resolution. The received `pgo.gni` also matched the fixed Chromium source. This establishes the corresponding configuration bytes. Realized GN arguments, toolchain and restored-cache provenance, the remaining transitive sources and the named native Linux executor still need closure. No build or extraction ran. [Pinned Chromium PGO configuration](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/build/config/compiler/pgo/)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Nan base `8b040114-973a-4be8-b8b0-eb87f8f9cc7f` | `5e18d1d413b28b798fafceb12ac6b68dec90ab5f88c754bbfb843952ea6b405a` |
+| Nan replay `f6ae4d79-b111-46fd-9be2-6b6c73d7a31a` | `e9357b768b6023a4282dbc28e8dee3c511dc8adf5cd393a114b5575815216110` |
+| Both PGO inputs `b369c433-7bbe-4ee4-acaf-9fb778e37725` | `aca68df5301df2339c5ac3c831f6caa1d5d9e65de58da4e383a0b1725326bf0e` |
+| Sysroot and Clang `5af1894d-fca7-4299-9dcb-f3772602cfd8` | `31d6e0e9033faff3e2ae9eac7657f3bf8cf6b6a88120d4b17a1165effd8c46c1` |
+| PGO configuration replay `aed94af3-4c39-400b-af78-bba09876a22a` | `9143a6ac8aa2242d17543e7c67bb7cbb60da84b8ff84c04d6c9d46e3fec21456` |

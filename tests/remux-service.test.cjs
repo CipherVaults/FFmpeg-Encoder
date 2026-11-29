@@ -214,7 +214,18 @@ async function cadenceJob(t, { sourceVariable = false, outputVariable = false, i
     assert.throws(() => validate(plan, probe, forged), { code: 'REMUX_EVIDENCE_RECEIPT_REQUIRED' }); refusedCopies++;
     return validate(plan, probe, receipt);
   };
-  service.startBatch({ planId: ready.planId, fileIds: [ready.items[0].id] }); await service.taskPromise;
+  // Only this inert fixture's output volume receives synthetic capacity.
+  // Real product jobs and the explicit storage-guard tests keep their own observations.
+  const output = await fs.realpath(h.output);
+  const statfs = fs.statfs.bind(fs);
+  const volume = t.mock.method(fs, 'statfs', (folder, ...options) =>
+    folder === output ? Promise.resolve({ bavail: 1024n ** 4n, bsize: 1n }) : statfs(folder, ...options));
+  try {
+    service.startBatch({ planId: ready.planId, fileIds: [ready.items[0].id] });
+    await service.taskPromise;
+  } finally {
+    volume.mock.restore();
+  }
   assert.deepEqual(await fs.readFile(entry.file), original);
   return { ...h, entry, outputProbe, refusedCopies, result: service.snapshot().items[0] };
 }
@@ -293,7 +304,7 @@ for (const boundary of ['before-publication', 'fallback-verification', 'after-ch
     const finished = cadenceJob(t, { Service: ObservedRemuxService, verificationMethod: 'packet-identity-v1' });
     let cancel, h, ended, beforeBytes, beforeStage, beforeSource, entry, id;
     try {
-      const event = await Promise.race([entered, finished.then(() => { throw Error('The intended publication boundary was never reached'); })]);
+      const event = await Promise.race([entered, finished.then(({ result }) => { throw Error('Publication boundary not reached: ' + result.reasonCode); })]);
       const before = service.snapshot();
       entry = currentEntry(); id = before.items[0].id;
       assert.equal(before.phase, 'running'); assert.equal(before.items[0].status, 'validating');
@@ -367,6 +378,97 @@ for (const boundary of ['before-publication', 'fallback-verification', 'after-ch
     assert.notEqual(fresh.batchId, ended.batchId);
     assert.equal(fresh.items[0].status, boundary === 'before-publication' ? 'ready' : 'skipped');
     if (beforeBytes) assert.deepEqual(await fs.readFile(entry.destination), beforeBytes);
+  });
+}
+
+for (const boundary of ['source-check', 'publication']) {
+  test('controlled Remux Cancel during ' + boundary + ' closes without linking', async t => {
+    const reasons = [];
+    let service, opened = false, readClosed = false, linkCalls = 0;
+    const reached = Promise.withResolvers(), released = Promise.withResolvers();
+    const selectedEntry = () => service?.plan?.entries.values().next().value;
+
+    class ObservedRemuxService extends EncoderService {
+      constructor(options) { super(options); service = this; }
+      async verifyFolders() {
+        await super.verifyFolders();
+        if (boundary === 'publication' && this.snapshot().progress?.stage === boundary) {
+          reached.resolve();
+          await released.promise;
+        }
+      }
+      async recordIncident(event) {
+        reasons.push(event.reason);
+        return super.recordIncident(event);
+      }
+    }
+
+    if (boundary === 'source-check') {
+      const open = fs.open.bind(fs);
+      t.mock.method(fs, 'open', async (file, flags, ...args) => {
+        const handle = await open(file, flags, ...args);
+        if (!opened && flags === 'r' && file === selectedEntry()?.file
+          && service.snapshot().progress?.stage === boundary) {
+          opened = true;
+          const read = handle.read.bind(handle), close = handle.close.bind(handle);
+          handle.read = async (...readArgs) => {
+            const result = await read(...readArgs);
+            reached.resolve();
+            await released.promise;
+            return result;
+          };
+          handle.close = async () => { await close(); readClosed = true; };
+        }
+        return handle;
+      });
+    }
+    const link = fs.link.bind(fs);
+    t.mock.method(fs, 'link', async (from, to) => {
+      if (to === selectedEntry()?.destination) linkCalls++;
+      return link(from, to);
+    });
+
+    const job = cadenceJob(t, { Service: ObservedRemuxService, verificationMethod: 'packet-identity-v1' });
+    let cancelled, completed;
+    try {
+      await Promise.race([
+        reached.promise,
+        job.then(({ result }) => { throw new Error('Remux ended before ' + boundary + ': ' + result.reasonCode); }),
+      ]);
+      const before = service.snapshot(), item = before.items[0];
+      assert.equal(before.phase, 'running');
+      assert.equal(before.progress.stage, boundary);
+      assert.equal(before.progress.fileId, item.id);
+      assert.equal(item.outputDisposition.kind, 'validated-staged');
+      assert.equal(opened, boundary === 'source-check');
+      assert.equal(readClosed, false);
+      assert.equal(linkCalls, 0);
+      await assert.rejects(fs.lstat(selectedEntry().destination), { code: 'ENOENT' });
+      cancelled = service.cancelBatch({ batchId: before.batchId });
+      assert.equal(service.snapshot().phase, 'cancelling');
+    } finally {
+      released.resolve();
+      try { [completed] = await Promise.all([job, cancelled]); }
+      finally { t.mock.restoreAll(); }
+    }
+
+    const { entry, result } = completed;
+    assert.equal(service.snapshot().phase, 'cancelled');
+    assert.equal(result.status, 'cancelled');
+    assert.equal(result.reasonCode, 'CANCELLED');
+    assert.equal(readClosed, boundary === 'source-check');
+    assert.equal(reasons.includes('SOURCE_ASSESSED'), boundary === 'publication');
+    assert.equal(reasons.includes('JOB_CANCELLED'), true);
+    assert.equal(reasons.includes('OUTPUT_PUBLISHED') || reasons.includes('OUTPUT_COLLISION'), false);
+    assert.equal(linkCalls, 0);
+    assert.equal(result.outputAccess, undefined);
+    const retained = result.outputDisposition;
+    assert.equal(retained.kind, 'retained-completed');
+    assert.equal(retained.validationCurrent, true);
+    assert.equal(retained.published, false);
+    assert.equal((await fs.lstat(retained.file)).nlink, 1);
+    assert.equal(admission.hash(await fs.readFile(retained.file)), entry.operationEvidence.essenceEvidence.outputFileSha256);
+    await assert.rejects(fs.lstat(entry.destination), { code: 'ENOENT' });
   });
 }
 

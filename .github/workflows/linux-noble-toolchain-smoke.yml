@@ -1,0 +1,30 @@
+name: Linux isolated toolchain smoke
+
+on:
+  push:
+    branches: [codex/v0.7-windows-integration]
+    paths:
+      - '.github/workflows/linux-noble-toolchain-smoke.yml'
+      - 'scripts/verify-hosted-noble-toolchain.sh'
+      - 'scripts/ubuntu-lock/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-noble-toolchain-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  toolchain-smoke:
+    name: Provision the signed build root and check C and C++
+    if: github.repository == 'CipherVaults/FFmpeg-Encoder'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify and provision the build root with network disabled
+        run: bash scripts/verify-hosted-noble-toolchain.sh

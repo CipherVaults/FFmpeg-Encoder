@@ -128,6 +128,16 @@ The first 351-test source run found three existing fixture failures. The exact p
 
 Longer Full AAC copy, additional sizes and backends, Windows TS throughput and the remaining native qualification continue separately.
 
+### Prepare a longer Full AAC-copy source
+
+The next Q2n Full-copy prospectus has an owned 34-second 1080p30 MP4. Its video and audio clocks are 1/15360 and 1/48000. Independent native sample tables establish all 1,020 video presentation times and the two exact track ends. The source is 24,459,785 bytes, SHA-256 `232603b4d572f26db85df21300845295dbe15598012cbee912b851174f63aeec`.
+
+The first source fixture check expected a 768-sample terminal coded duration. All 1,595 coded AAC packets are physically 1,024 samples each. The native edit presents the exact 34-second interval after a 1,024-sample leading skip and a 256-sample trailing discard. The pinned probe's only two Skip Samples declarations match those values. The pinned decoder returned exactly 1,632,000 stereo sample frames per channel, SHA-256 `b1eb146c4f6aaeaa98dfac6a40309ad01113dbb597e618f5ac2b2e125262ac66`. The full packet capture SHA-256 is `6a80f520996cd6bd469eb567ba0e47944a705925d3f442d149e9c6616cc4fdf6`.
+
+The first preparation receipt `3d8b2eb0-30d9-42a5-8815-8fe475f559ea` stays failed, SHA-256 `66993663c86fd417efed5da401eafd5f8370e02afe44a8e13a59de851b268707`. The succeeding two-child readback `f66fdb00-25cc-456d-88c4-74eaeaf1710d` required zero Starts and inspected a copy of the original verified bytes. Its SHA-256 is `4643f20be1907e842d7394d065398c84afda7274ba8069287b989157d0f2dea0`. Both leases released.
+
+The next job needs a branded Windows proportional Full-copy row disjoint from the existing through-31-second row. Use the current native AAC copy clock proof on the owned Matroska stage. Independently compare every ordered coded AAC packet and the complete decoded PCM. There has been no product Start for this source.
+
 ## SubRip Time Range
 
 Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Range path for one plain SubRip track. Two current normal saves had exact video timing and five preserved cues each. The stereo case also had exact PCM. The app reports original and output times for the clipped cues. Three Prepare refusals, the late-source refusal, live Cancel and an occupied-destination check passed with current main source. Wider subtitle handling and the seven historical specialized Encode cells above retain their separate evidence obligations. [Normal SubRip evidence](2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-subrip-time-range-through-the-regular-windows-service)

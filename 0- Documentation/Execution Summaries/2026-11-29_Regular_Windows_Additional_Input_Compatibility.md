@@ -96,3 +96,16 @@ Hosted readback on the route commit passed Ubuntu. Windows refused the hosted fi
 | Original QuickTime B failure | `6ca0b26a` | `c98a7ecdc205acf9eacd410930f9fc56ba05c79fb63df6366f57b876a9be1890` |
 | Original QuickTime E failure | `9f3cccf3` | `c05750f0ce6aee53b90880c7365e278bb8330f3c2ed8e6b767df69c09cc87021` |
 | Original 5-second native-edit failure | `afc95c4d` | `b8706cdd07d514dc58bf26236d58584a651f5bac1cdd1e1701578b0e9a6c2bf7` |
+
+## Measure the next single-AAC MP4-to-MP4 boundary
+
+The completed Ubuntu and Windows hosted jobs on `cb9e2e09e0e2481c498c8580aa5ea9c3f860ba6c` both passed the three scoped tests, including the canonical temporary-path correction. [Exact hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46257903021)
+
+Two isolated regular 9.1 service prospects measured a possible single-AAC MP4-to-MP4 successor independently of the existing two-AAC route. C saved with 1,536,000 matching stereo sample frames, complete packet proof, 16 closed children and released lease. A was withheld after its last AAC packet length changed. The retained transcript matches the last packet's PTS, DTS, size and side-data fingerprint, but its duration changed from 768 to 1,024 samples at 48 kHz. The 256-sample difference exceeds the existing check. A had one Start, no saved file, six closed children and released lease.
+
+Keep both outcomes specific to their source timing. The next current policy must select once from the complete original track shape and preserve the existing two-AAC route. Compare exact native edits and tail clocks before choosing a single-AAC route. Keep A as a tail control and qualify an exact partial-tail reconstruction or refuse that shape before Start. Neither pilot changes the default MP4 output policy.
+
+| Held receipt | Run | SHA-256 |
+| --- | --- | --- |
+| A, withheld after last AAC packet duration mismatch | `f8dfb76b` | `d59b10dbb08350f770610253b4d23c6b6ccc6d9299242a04909e36db1f00bc44` |
+| C, zero-tail prospective service copy | `957783ca` | `b515f6bc5a8a1766caaba58bcf84b58db8186e28ba2c3c8f6e1208807d64ee17` |

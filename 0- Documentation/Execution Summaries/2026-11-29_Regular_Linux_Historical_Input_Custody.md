@@ -383,3 +383,24 @@ The complete Chromium archive endpoint returned HTTP 429 on GET and produced zer
 | Official Clang log and recipe evidence | `ac70b01f3ad68d5ca3085bd5a8bea0a433a74321127adc5c9047830bb58aba72` |
 | Five exact-generation Clang build inputs | `19d5f0b3d5dfe3b3e39323dba326fdafd638e30d42a053b18f81c2c29eef6409` |
 | Retained full Chromium archive transport refusal | `d709f77f1d55bbe019e4f1219285a1135c24e3202df114b63b7a8a51236e6f59` |
+
+### Seal the complete Chromium main source and direct library notices
+
+A fresh official Git transfer holds the complete exact Chromium main repository at `2c592105bbcd9490a9894df48d0fe59b2c512651`, tree `c91b573dac0b8675109dcedb2f84ce6e9019c9fb`. The first full Git attempt hit an eight-minute transfer limit and stopped with an incomplete 1,296,869,437-byte pack. The original partial pack and closure receipt remain preserved. The successor kept the capacity guard and used a progress-based stall limit. It closed with a complete 1,427,252,397-byte pack. Its raw tree manifest matched the earlier filtered receipt byte for byte. With Git transport denied, strict connectivity and pack verification matched exactly one commit, 43,088 trees and 461,868 distinct file objects, totaling 3,677,411,953 blob bytes. [Exact source revision](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651)
+
+The exact patched object store also resolved every source body directly against the full base. The same `b36abd85da457e58d1b3c98a5862d6e3446ffe6e` manifest has all 497,100 file paths and 461,932 distinct available blobs. The graph records 270 nested source pins. The remaining nested stores and the realized Electron release build still need verification. This supersedes the earlier main-repository missing-body checkpoint.
+
+Electron's fixed Linux source graph directly names libyuv, BoringSSL, Highway and Skia. Exact Git and independent byte replays verified the two libyuv, two BoringSSL and three Skia patches, with zero offsets and unchanged tracked notices. Highway's complete 278-file tree matched the Chromium pin, with its tracked wrapper and source pointer unchanged across the Electron patch set. [Fixed Electron build rules](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/BUILD.gn) · [libyuv](https://chromium.googlesource.com/libyuv/libyuv/+/26e56be0f984af3dae4d0c0ab7a0bac8ac20e1b0) · [BoringSSL](https://boringssl.googlesource.com/boringssl/+/572a4c68475d284b34675f45ddbb9c158ef3c2ae) · [Highway](https://chromium.googlesource.com/external/github.com/google/highway/+/2607d3b5b0113992fe84d3848859eae13b3b52c1) · [Skia mirror](https://github.com/google/skia/tree/e8efd15f214a4d59b427f55f7769b6dbbb09bbcc)
+
+Six named credits entries were reopened from the exact Electron Linux ZIP. Both BoringSSL entries, the libyuv license entry and the Skia entry are byte-identical to the corresponding held license bodies after decoding HTML entities. libyuv's separate `PATENTS` source file remains held. Chromium's pinned Highway wrapper identifies its own `LICENSE` for distribution. One Highway credits entry matches that wrapper byte for byte. The other matches after line-ending and surrounding-whitespace normalization. All distinct raw sections remain bound to the held credits member. Final package notice and delivery requirements remain open.
+
+| Local custody record | SHA-256 |
+| --- | --- |
+| Preserved first incomplete full Git transfer | `830fef71246ecaa3aefeb59310328dcc6b7a69b9f4ee986d6298ffc80bbeff1a` |
+| Complete Chromium base Git pack and object verification | `8187bc3864f3f14a049e4dbc04c76a9e2772fbdd5a407dcf1e6c047474dc6aac` |
+| Complete patched body availability and Highway wrapper readback | `520d7958a2b489c50fafc23af5cb0f6c2fa6e103b73dab9c0172e6b7a7a08080` |
+| libyuv patched tree | `5f062ab6cb28c6ecccd71687c9af4a4c1f91f658509e92f51a189384a4e9c12b` |
+| BoringSSL patched tree | `ade826f00f58d6628c311a46c5a279d6aec7c39248c4a9aca9d4b6ca95d2a02c` |
+| Highway pinned tree | `554a997f8a2f745be5cdc85ff7178725862d8d0c9bd17eb4b1a8c82166538a9c` |
+| Skia patched tree | `514164ff948e39995497bfa6468bc6a09ee7392d152cb792c6153251bce024e4` |
+| Shipped credits section identity and source comparison | `3a4fd392e48693bb95c3cdbb6c77bd9a119d14108c356656bc94b1c5453d3e4d` |

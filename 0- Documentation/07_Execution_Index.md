@@ -1,3 +1,5 @@
+- **November 29, 2026 — Offline Noble receiver.** Verified all 163 staged paths and five signatures, with exact receiver and engine plans. [Receiver evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-complete-offline-noble-receiver-stage)
+
 - **November 29, 2026 — Signed ncursesw source and patches.** Verified the signed GNU source, recipe and notices. Both Chromium patches applied to the two exact source targets. [Native input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-gnu-source-and-chromium-patches-for-ncursesw)
 
 - **November 29, 2026 — Observed Linux Bindgen inputs.** Official build log, all 42 compiled crate versions and exact CIPD ncursesw input verified. [Bindgen custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#recover-the-observed-linux-x64-bindgen-build-inputs)

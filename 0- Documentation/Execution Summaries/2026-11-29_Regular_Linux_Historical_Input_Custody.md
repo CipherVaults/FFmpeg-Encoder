@@ -507,6 +507,21 @@ A private prestage now holds all 137 pinned offline inputs, 200,343,032 bytes in
 
 The receiving builder still needs to verify the signatures and package inputs, construct the offline mirror and generated plans, and retain the exact engine pair and three generated configuration files privately. Native loader and product checks need a separate clean Noble x64 target. [Two hosted matching build digests](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46229704979)
 
+### Verify the complete offline Noble receiver stage
+
+The private receiving stage now contains 163 verified payload paths and 222,537,205 logical bytes. These include 137 same-volume copies of the transport inputs, six package-index aliases, 14 engine source derivatives and six plans. A fresh check verified the Canonical Base signature, the three Noble InRelease signatures and the FFmpeg source signature against the documented keys. The final manifest matched the independent expected manifest byte for byte.
+
+The generated provisioning plans describe the exact 191-package inventory and match the hosted inventory digest `7b2d6e6b17d083008dfa02048811aa05b03c6c8bc038c8c4fc663cc24d97f71d`. The 34-row engine source plan SHA-256 is `6b8475f37f87c22de4557faf13ecd14d187ab47157887661da8ce32f3b428418`. The receiver took zero package or engine processes. The named private builder still needs to run the isolated native provisioning and build, retain the exact five engine files, and hand them to a separate clean Noble target.
+
+| Receiver evidence | SHA-256 |
+| --- | --- |
+| Expected and observed payload manifest | `53bbd3f2c0e3ce6da7d4b1561c77f68bac78684655e5ec42caab0f10df9f76dc` |
+| Passing receipt | `813603c82608334f3b83717e3cc0efea3436cee1e97c0308d62a9696d395e012` |
+| Reusable receiver script | `4343c24a18218c4eadd16556966a1550c358edcda6863527b9eea1dc7bb17d13` |
+| Preserved first receipt | `d125199d4b49a490c9cb1e9fd9deb1559ef6859fc14b66ade48d0292595d060c` |
+
+The first attempt authenticated all five signatures, then stopped while validating an unrelated signed DEP-11 path. The successor selected the exact required package-index entries from their signed SHA-256 sections in a fresh directory. Both attempts retained the original transport bundle intact.
+
 ### Recover the observed Linux x64 Bindgen build inputs
 
 The official Chromium staging log matches the published Rust toolchain build. Its staging and production archives share the same 274,786,408-byte size, MD5 and CRC32C. A fresh read of the held production archive matched that MD5 and its retained SHA-256 `1753392d6fe791a5ce743bfc70f45e151ee27bcccede516fb221b023f2c06a05`. The complete 2,139,761-byte log matches the official generation's MD5 and CRC32C. [Official build log](https://storage.googleapis.com/chromium-browser-clang-staging/Linux_x64/rust-buildlog-b998449636a48e2c4a362809085b600a0174e1f2-5-llvmorg-23-init-19482-g53d18800.txt?generation=1783365585170598) · [Chromium build recipe](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/tools/rust/build_bindgen.py#209)
@@ -532,10 +547,11 @@ The logged `6.0.chromium.1` package tag selects the descriptor in Chromium Infra
 
 The exact GNU ncurses 6.0 archive is 3,131,891 bytes, SHA-256 `f551c24b30ce8bfb6e96d9f59b42fbea30fa3a6123384172f9e7284bcf647260`. Its detached signature verifies against the published historical maintainer fingerprint `C52048C0C0748FEE227D47A2702353E0F7E48EDB`. The sealed archive supplies the 1,408-byte `COPYING` notice, SHA-256 `9ee75aa86227a4ec1153522aa454bf9edc9be2d2347426bd3814e16e594d68da`. The first signature check used a Windows path the bundled verifier could not resolve. The successor used the same held keyring, signature and archive and verified the fingerprint without changing signature policy. [GNU archive and signature](https://ftp.gnu.org/gnu/ncurses/) · [Published historical key](https://invisible-island.net/public/public.html)
 
-Both patches passed content application to fresh copies of their exact source targets. The initial prescreen preserved the Windows executable-mode warnings. Both GNU tar members have mode 100755, and the Windows replay verified application content while retaining those warnings. The original signed source remained unchanged. These receipts establish held source, notices, recipe and patch content. A Linux rebuild and the produced static library comparison remain open.
+Both patches passed content application to fresh copies of their exact source targets. The initial prescreen preserved the Windows executable-mode warnings. Both GNU tar members have mode 100755, and the Windows replay verified application content while retaining those warnings. The original signed source remained unchanged. The Windows-created copies had CRLF line endings. Independent byte reconstruction verified the canonical LF versions against both patch-header Git blob identities. The actual Noble build still needs the source archive's 100755 modes. These receipts establish held source, notices, recipe and patch content. A Linux rebuild and the produced static library comparison remain open.
 
 | Receipt | SHA-256 |
 | --- | --- |
 | Source, recipe and notice custody | `0142e8ea6f919659509ad21f4256af0f6666033e437751cdae6224458b72aa00` |
 | Exact signed archive readback | `ce0bc35d540675b7051b82e4222b3b20420f5bf1081d805eec6714e8225c71a7` |
 | Fresh patch content replay | `81b8ad4f6826db8b9463d89879c7b545c67b55f89cb3424c682de3c9d638d924` |
+| Canonical LF patch readback | `ae0225aca0f4ee147c129bd0e5c435f451b32571efce16b13e6461e0b6be8fe6` |

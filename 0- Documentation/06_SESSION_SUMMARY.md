@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Offline Noble receiver preflight
+
+All 163 staged paths matched the independent manifest. The five pinned signatures verified. The first attempt remains retained after its index-path refusal. The successor stage and exact package and source plans are ready for the named private builder. [Receiver evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-complete-offline-noble-receiver-stage)
+
 # 📘 Session checkpoint — November 29, 2026 — Exact Linux ncursesw source and next Q2n reference
 
 The native Bindgen component now has its signed GNU ncurses 6.0 archive, verified Chromium patches and both source notices. The source-only Q2n check fixed the exact 31-second sample and frame reference for an existing 720p60 file. The longer Windows policy and the Linux build and native qualification are still open. [Native input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-gnu-source-and-chromium-patches-for-ncursesw) · [Q2n reference](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#prepare-the-next-precision-flac-length-check)

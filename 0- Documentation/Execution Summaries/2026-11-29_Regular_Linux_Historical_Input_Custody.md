@@ -477,3 +477,19 @@ The official bindgen and Crubit archives matched every published blob path and m
 | [Rust](https://github.com/rust-lang/rust/commit/b998449636a48e2c4a362809085b600a0174e1f2) | 60,361 | 4,602 | `b4418e765cec651a30ba916a82c6dd20b3488cf7` |
 
 Readbacks rehashed both standalone `LICENSE` files and the Rust root copyright, license and license-metadata files. The Rust successor SHA-256 is `a328c9ec14f4006956b22dac11ccb4d6cadba2928742becacc58170f5dc90409`. The two companion source readback SHA-256 values are `94ccefdc9f6b3c257d0870189a19bdd3f31dd0a7b6347ed4de7d7719040ee100` and `7ba096df390b41519627df223b881b30cf387d7189f60333ec98a840380ae91f`. The retired transfer receipt is `db2842707df4b5adca45af9f7bf693dc3952cf2b055458de5a9ca9373419a802`. The twelve nested source bodies, compiler registry inputs, shipped notice mapping and realized historical Rust toolchain build remain open. The private app engine kit and clean Linux execution target remain separate gates.
+
+### Verify Rust nested trees and locked registry inputs
+
+The pinned Rust root's twelve direct gitlinks now have complete local Git stores tied to their declared upstream repositories. Strict object walks, raw commit hashes, fresh tree manifests and license file readbacks matched all twelve, including GCC `6f155cc3f5a2dff33afe6cc3ed6c2e0e605ae6a3` and LLVM `ec9ab9d68bf7a0e86b2ddf3c0e6e3c4620e02961`. The 349,367 path entries contain no further gitlinks. The two checks also inventoried 26 root notice files. GCC and LLVM have their own tree identities. The Rust LLVM gitlink and Chromium's separately pinned `53d18800` toolchain provenance both stay recorded.
+
+| Exact input | Verified extent | Receipt SHA-256 |
+| --- | ---: | --- |
+| First ten nested Git trees | 22,158 path entries | `852c445b392272f8ee0659aabe6bfcb1bb6d297216d8bc0a131bfdb417b7718e` |
+| GCC and LLVM nested Git trees | 327,209 path entries | `cd3aabc161413ee823bcd2cfa8b5946b63c84e689843861687d351774cb734e6` |
+| Rust compiler workspace registry | 536 exact archives, 92,032,596 bytes | `5d8ac17d74f15636e2bd847980e7057c54f1b48e6756c7167897730eaf02edba` |
+| Cargo workspace registry | 543 entries, with 192 reused and 351 new archives | `8f017a1d850e6f9cae4f8a6578390ff72c9a427ff571fe86a8f3ff96901dcd75` |
+| Crubit workspace registry | 101 entries, with 91 reused and ten new archives | `c04a2dc3113971d123fc848f045dd6d300dde150c215a8a6398a8caf7017a555` |
+
+Registry custody is 897 distinct SHA-256-verified public archives and 166,620,433 compressed bytes across the three locks. The original compiler, Cargo `fe63976b` and Crubit `de30c70a` lock bytes bind the package, version, registry and digest of every row. The Chromium recipe builds Cargo and uses `--locked` for Crubit. Bindgen's held source lock is a baseline. The historical Chromium Bindgen invocation omits `--locked`, so its realized registry resolution still needs to be established.
+
+The isolated historical Rust build, shipped notice mapping, exact private five-file FFmpeg engine intake, and clean Noble x64 native execution remain open. The held records and archives are source custody. No local system tooling was installed or changed during these checks.

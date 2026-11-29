@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Linux Rust input custody
+
+Verified the 12 pinned nested trees and all locked compiler, Cargo and Crubit registry inputs. The three lock inventories join to 897 distinct archives. The Bindgen source lock remains a baseline until the historical resolution is established. The five private engine files and a clean Noble target are still required. [Rust source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-rust-nested-trees-and-locked-registry-inputs)
+
 # 📘 Session checkpoint — November 29, 2026 — Windows standard Full copy
 
 The CPU and measured NVIDIA Full-copy entries passed fresh normal-factory MP4 and MOV cases. All four outputs kept identical AAC payloads and complete decoded PCM. Native readback distinguishes explicit short AAC blocks from full stored blocks with terminal discard, with the original tolerances. The F11 failure remains preserved. The Windows ctime fixture now makes and verifies a real metadata-only change. [Windows Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-full-copy-through-the-windows-factory)

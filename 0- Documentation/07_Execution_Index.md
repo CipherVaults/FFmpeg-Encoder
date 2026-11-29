@@ -1,3 +1,5 @@
+- **November 29, 2026 — Linux Rust input custody.** All 12 nested trees and the locked compiler, Cargo and Crubit registry inputs were acquired and verified. [Rust source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-rust-nested-trees-and-locked-registry-inputs)
+
 - **November 29, 2026 — Standard Windows Full copy.** Fresh NVIDIA and CPU saves kept exact AAC and passed native clock validation for the files' stored tail representation. Original F11 remains failed. [Windows Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-full-copy-through-the-windows-factory)
 
 - **November 29, 2026 — Prospective Windows NVIDIA Full copy.** Both original endpoints kept exact AAC packets and decoded PCM. The separate A saved-file review completed the independent checks while preserving the failed first receipt. [Prospective Full-copy evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#measure-nvidia-full-copy-on-regular-windows)

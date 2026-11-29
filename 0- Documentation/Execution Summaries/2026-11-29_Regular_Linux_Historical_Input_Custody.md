@@ -329,3 +329,19 @@ The held Linux archive's `vk_swiftshader_icd.json` names the sibling `./libvk_sw
 | --- | --- |
 | SwiftShader verification receipt | `2787738d3dd29c2360abb0f6de6dcb410663ff660dccb455d3f6481d6bf5c631` |
 | SwiftShader complete tree manifest | `5e613230b2385716aadf4d6cb6fa2c586e114559658eaecbd454d1768fe5178b` |
+
+### Verify the full ANGLE patch set and Chromium tree identities
+
+Strict Git verification matched the complete pinned ANGLE tree `6d861736f5669858edb4917296278f1fdf34b647`. Its cached Git index replay and independent raw-byte replay agreed on all 27 ordered patches, 133 file sections and 252 hunks. Every hunk matched its declared line with zero offsets. Exactly 51 text files changed at their declared full blob IDs. The final tree is `cfc7b48abf63d6a60ffd22a952e8e386d8e3c75c`. The 4,070-path manifest has SHA-256 `3c8946d9e6791777acb9b14f3f376fcbfdac301cfce9a1bb080bc592fb10b3d5`. All 79 nested source pointers and the already verified `gni/` tree stayed byte-identical. Realized GN and nested source custody remain open. [Pinned ANGLE commit](https://chromium.googlesource.com/angle/angle/+/616f6f041eac83bc09e107dc9af7230e0c10cf52) · [Electron's ordered ANGLE patch series](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/angle/.patches)
+
+The official Chromium tag supplied a blob-filtered shallow pack. Strict Git verification and independent raw-tree reconstruction matched 43,638 directory placements, 43,088 distinct tree objects, 497,035 blob paths and 270 nested source pointers. The original pack contains the pinned commit and those tree objects. Its initial file inventory binds 461,868 promised blob IDs. A subsequent readback probe using Git 2.40 unexpectedly added three of the pinned preimages as separate packs. The original pack hash and ref were reverified and all three additions were retained. Subsequent local readers deny Git transport explicitly.
+
+Two independent readers derived the same 798 first-touch existing blob IDs from Electron's 272 Chromium patches and the pinned base tree. The plan covers 1,067 change sections and 2,192 text hunks, all anchored to full blob IDs. An initial bulk Git fetch and a bounded retry hit transport timeouts before writing a pack. Direct official file reads then hit HTTP 429. The reader stopped. Independent readback verified all 254 retained bodies against their pinned Git blob IDs, including eight complete objects written before the reader could log them. The direct database has 544 outstanding objects. The archive endpoint also returned HTTP 429. Resume after the source service allows further retrieval. Whole-tree body custody, the ordered Chromium replay and realized build remain separate work. [Pinned Chromium source](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651) · [Electron's ordered Chromium patch series](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/chromium/.patches)
+
+| Custody record | SHA-256 |
+| --- | --- |
+| ANGLE patch receipt | `f45e27085190ab47f78545e6b932b6cecf190a4ac9daf9768312b06179f474b4` |
+| Chromium filtered tree receipt | `07482b297b218ea3f9b6a5c3c402b2d09d3c0348229f9d48dc709ce7c4a1afb1` |
+| Chromium first-touch plan | `e1789f5ea63a0908ef2e71fb5e0c58d63aa37ce066625aa6a5689a130627bc4a` |
+| Chromium requested blob IDs | `8b3abf4e917ccc473f369ea08126894fbef212a29976176bd8e77f21a0ad463d` |
+| Chromium partial direct readback | `32d5eccd03a4fc98cb12738071b4e9f2dd1cd777e6a85960bcf6e8986b438fb7` |

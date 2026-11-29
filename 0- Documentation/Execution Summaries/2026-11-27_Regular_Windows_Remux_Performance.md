@@ -617,6 +617,37 @@ The matched sample-reader windows already cover all 107,213,605 high and 13,564,
 | Evidence | Run or result | SHA-256 |
 | --- | --- | --- |
 | Matched normal timing | 2ff2693e-782f-476e-ac91-a7e17aeabff7 | 63c8d2b64e8485e2d4b492eb1b6bfd52a15afafc73cea76a0605b6869aa34329 |
+
+## Measure independent packet hashing and the combined output check
+
+On November 29 Cairo, both sealed synthetic timing outputs were read under `e80f3cf30972a80c7e106df6281018c922224ba0`. The reader replay bound the exact previous FFprobe captures to independent native MP4 sample extents. All 20 warm and timed arms reproduced the same 4,614 per-file packet records and bounded clip hashes. A single speculative one-MiB window reduced the high median from 325.843 to 299.733 ms and the low median from 171.828 to 160.106 ms. The change in the size-dependent spread was 14.388 ms. Both arms read the same bytes and made the same calls. The small gain does not justify changing the production reader. The failure and cancellation controls joined the pending read before release.
+
+A separate actual run closed 28 sequential pinned FFprobe children with zero Starts. The diagnostic arm suppressing FFprobe's packet hash was used to isolate its cost. The complete remaining JSON matched in every case. Suppressing the TS duration-end estimate and skipping repeated MP4 stream discovery both preserved the exact captured JSON on this pair and yielded little difference.
+
+| Independent packet read | Hashed high / low | Diagnostic without hash high / low | Difference attributable to the diagnostic |
+| --- | ---: | ---: | ---: |
+| TS source | 508.852 / 184.362 ms | 193.963 / 129.665 ms | 260.192 ms across sizes |
+| MP4 output | 482.700 / 164.638 ms | 161.068 / 108.290 ms | 265.284 ms across sizes |
+
+The next run streamed independent pinned-FFmpeg packet bytes into a bounded Node SHA-256 sink on two pipes. The four case pairs reproduced every saved hashed FFprobe packet value in both rounds, with ten children closed. The raw projection medians were 283.506/96.830 ms for TS and 254.178/103.325 ms for MP4. The serial TS estimate would add 42.133 ms to the low case for an estimated high–low improvement of 73.516 ms before the native join. This rules out a direct serial substitution as the next product change.
+
+The paired-output feasibility run added the two raw data pipes to the existing coded-header command. The same FFmpeg process separately emitted a bounded `framecrc` packet report. The other child collected all FFprobe packet fields. Every raw packet SHA-256 matched the hashed baseline. The frame report independently matched each stream's packet count, ordinal, size and key flag. A separate saved-report audit matched exact DTS, PTS, duration and interleave over both files. The first setup using `stats_mux_pre` completed six children but produced no expected stream-copy report. The later `framecrc` method closed all sixteen children with the two-child maximum.
+
+| Sealed MP4 | Median current tool pair | Median combined tool pair |
+| --- | ---: | ---: |
+| High | 538.527 ms | 394.481 ms |
+| Low | 183.781 ms | 136.298 ms |
+
+This reduced tool-pair closure spread by 96.563 ms. The timing excludes terminal frame-report comparison, the fresh held-native join, endpoint decoders and the late whole-file seal. The production path, thresholds and full ordinary timing receipts stay in force. A source integration would need bounded native-sample joins, report ownership and failure ordering, and an exact normal-service timing and seek retest. The last measured full-service rate remains 8.868 s/GB against 6 s/GB.
+
+| Local report | SHA-256 |
+| --- | --- |
+| Read-ahead replay `e48ece2b-1838-4350-ab7a-6999ed1bd7e6` | 35baf1a18b8e115720c383e4fdefe6c8dd7d3069733574d15cb1fc87f58eeccf |
+| Actual FFprobe cost `9309613d-8574-4b69-ad88-1ad1ea837150` | 8a9cf01c4661fbfd90b7eaa1b3138d56ce2fd59ab6598423f885c8ba86b5a890 |
+| Retained wrong-capture setup `d0fff416-8783-4141-8c07-1879aa02b7cc` | 0a420668a885cf16442a8968d7becdfe5b7803434b21c758514c44b2ab26e6a6 |
+| Independent two-pipe projection `cba8db6c-f996-4872-afab-2bc03f33a3ab` | 42abf7a7dd25e3fc955c4c3e1735f378960d9990d6de46dc760f367d035af882 |
+| Retained missing stream-copy statistics `b9847f3c-98b4-43d9-9a9d-034ed86d4f69` | 7c8f24b9fccaab1f28428536ce80cf5cb5ceac4ecf7c88eeb6e6fb431a95b7ea |
+| Combined output and framed packet observations `a8ac5bad-53f5-404e-9208-a22d07546357` | 8b13be9a00c9f30627451ccb25c107ab89c9cd949bd869aa575afe0fa6d5cb8d |
 | Exact normal-service seek | 819c3bd0-85cd-4d13-9530-1e2ab65119d9 | 878e07c7fc6b2e67770b2143327c2bd4ef6e65950d5b136b513624541a92f4fe |
 | Transport suite | 89 passed | 18dd02ecddfda99ec4cdd017aa117ac4f1ea05aa6b5d2c27b9302cac832e6c2b |
 | Shared packet and evidence suite | 102 passed | 671ce7af5ee837c30223ca3734dad9ae405df226d20609ff471784cbf8b0702c |

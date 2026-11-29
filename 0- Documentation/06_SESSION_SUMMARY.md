@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Remux packet cost and signed Linux source
+
+The held MP4 read-ahead gave a small improvement. Actual pinned-tool diagnostics found a larger independent hash cost, and the combined output pair kept every packet hash and boundary with 96.563 ms lower spread. The full-service performance target remains open. Independently verified signed Node source and Electron's exact tree and 67 ordered Node patches now have local custody. [Remux diagnostics](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-independent-packet-hashing-and-the-combined-output-check) · [Linux source](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-signed-node-source-and-the-electron-patch-stack)
+
 # 📘 Session checkpoint — November 29, 2026 — exact keyboard range and Linux source custody
 
 One successful loose Windows app session verified keyboard refusal and correction of an excessive-precision range, exact retained bounds on qualified HEVC Prepare, and Narrator's distinction between exact and rounded controls. The session closed with zero Starts. All eight ASAR tarballs and the pinned Chromium FFmpeg Git tree verified. [Exact range](Execution%20Summaries/2026-11-28_Regular_Windows_Narrator_and_Cancel.md#enter-an-exact-time-range-with-the-keyboard) · [Linux source custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-asar-inputs-and-the-chromium-ffmpeg-source-tree)

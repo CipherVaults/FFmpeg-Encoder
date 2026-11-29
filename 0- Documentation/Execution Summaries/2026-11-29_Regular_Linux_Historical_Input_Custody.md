@@ -56,3 +56,15 @@ The FFmpeg fork that Chromium pins for Electron's media library is held in a sep
 | Initial intake with refused path count | 5be8df1271071554ecd73977fecb6ca2b5dec4a91daf165c4bae1c38a9b326c7 |
 
 The fork provides one pinned upstream source tree. Electron's applied patch and release-configuration closure, full transitive inputs, and the standalone engine build still require separate verification. The Linux staging forecast alone is 29,842,074,992 bytes free on its actual output filesystem. The hosted regression runners cover source and fixture checks. Native qualification requires a named x64 executor with verified no-egress, enforced scratch and owned process-tree closure. The hosting route and target have yet to be admitted.
+
+## Verify signed Node source and the Electron patch stack
+
+The exact upstream `node-v24.21.0.tar.xz` from Electron's DEPS is held, at 57,357,488 bytes and SHA-256 `a6f54defb6fd7c84f41dba13d61e78e9b4e0961712cf61f29715c05f5ced94fc`. The pinned Node release key authenticated the detached checksum signature for full fingerprint `5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`. A separate verifier checked the same Ed25519 signature. The original GPG import receipt retains its isolated IPC error. The later detached verification used the same rehashed public bytes in a fresh keyring without importing into any user keyring. [Official Node release files](https://nodejs.org/download/release/v24.21.0/)
+
+The exact Electron revision `61f55c4ce540416b3e43f75f6c0f125d22e5e908` and tree `dbc6c90e0f23db09d7ce49d6bfd8d230a400a8e1` now have bare Git custody. Strict object checks and separate readback matched the pack, index, 3,336 tracked paths and all 67 ordered Node patch blobs. The base archive and patch bytes are ready for a patched tree readback. Chromium and transitive source custody, exact release toolchain configuration and the native Linux executor remain open. [Official Electron tree](https://github.com/electron/electron/tree/61f55c4ce540416b3e43f75f6c0f125d22e5e908)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Retained Node key import attempt | ee27109c1505959cbd8116851211ef6f46d289ea23aa44b1b1e9e78ef19505d6 |
+| Signed Node source readback `62199a1d-b7f6-4a2d-bf3e-ac27ce6e97b0` | d8cdd9395bab25b8f3de6fb501774d52656d5801cfc20363a710f2f6d4772165 |
+| Exact Electron source readback `dfab133f-eef6-4527-b53b-22f5f1cc942a` | bcf2b4e175117e4c8ed66c74dc48cdba8d33af6f766d21af746385a01bbabebb |

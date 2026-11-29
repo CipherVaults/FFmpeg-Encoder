@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const path = require('node:path');
 const { resolveFileRequest } = require('../src/operation-contract.cjs');
 const { EncodePreservationOperations, SOURCE_CLASS, describeEncodePreservationSource, getEncodePreservationSelection,
   fingerprintEncodePreservationProbe, fingerprintEncodePreservationIdentity, fingerprintEncodePreservationSettings } = require('../src/encode-preservation.cjs');
@@ -11,7 +12,7 @@ const { source } = require('./fixtures/encode-preservation-source.cjs');
 function fixture({ probe = source(), empty = false } = {}) {
   const owner = new EncodePreservationOperations({ runtimeIdentity: RUNTIME, policyIdentity: 'synthetic-only-full-preservation',
     policies: empty ? [] : [{ id: 'synthetic-full-tmcd', sourceClass: SOURCE_CLASS, runtimeIdentity: RUNTIME, evidenceIds: ['synthetic-only-proof'] }] });
-  const identity = { canonicalPath: 'F:\\synthetic-preservation\\source.mp4', dev: '1', ino: '2', size: '400',
+  const identity = { canonicalPath: path.resolve('synthetic-preservation', 'source.mp4'), dev: '1', ino: '2', size: '400',
     mtimeNs: '1000', ctimeNs: '1001', birthtimeNs: '900', sparseDigest: 'sha256-sparse-v1:' + 'b'.repeat(64) };
   const request = resolveFileRequest({ fileId: randomUUID(), identityRevision: 1, draftRevision: 1, operation: 'encode' });
   const planId = randomUUID(), draftId = randomUUID(), id = randomUUID(), described = describeEncodePreservationSource(probe);
@@ -125,7 +126,7 @@ test('canonical selected argv retains ordinary protection and independent output
   const { buildEncodeOperation, validateEncodeOperationOutput } = require('../src/encode-operation.cjs');
   const { classifyColor, buildEncodeArgs } = require('../src/media.cjs');
   const h = fixture(), token = h.owner.prepare(h.options), before = JSON.stringify(h.probe);
-  const options = { input: h.identity.canonicalPath, output: 'F:\\synthetic-preservation\\out.mkv',
+  const options = { input: h.identity.canonicalPath, output: path.resolve('synthetic-preservation', 'out.mkv'),
     settings: SETTINGS, inspection: { probe: h.probe, color: classifyColor(h.probe), duration: 6 },
     request: h.request, runtimeIdentity: RUNTIME, preservationSelection: token };
   const plan = buildEncodeOperation(options);
@@ -136,7 +137,7 @@ test('canonical selected argv retains ordinary protection and independent output
   assert.equal(plan.args.includes('-ss'), false); assert.equal(plan.args.includes('-filter:a:0'), false);
   assert.equal(JSON.stringify(h.probe), before);
   assert.throws(() => buildEncodeArgs({ ...options, probe: h.probe, preservationSelection: {} }), { code: 'ENCODE_PRESERVATION_UNBOUND' });
-  assert.throws(() => buildEncodeOperation({ ...options, input: 'F:\\another.mp4' }), { code: 'ENCODE_PRESERVATION_STALE' });
+  assert.throws(() => buildEncodeOperation({ ...options, input: path.resolve('synthetic-preservation', 'another.mp4') }), { code: 'ENCODE_PRESERVATION_STALE' });
   assert.throws(() => buildEncodeOperation({ ...options, runtimeIdentity: 'b'.repeat(64) }), { code: 'ENCODE_PRESERVATION_STALE' });
   const output = structuredClone(h.probe);
   output.streams = output.streams.slice(0, 2); output.streams[0].codec_name = 'hevc'; output.stream_groups = [];

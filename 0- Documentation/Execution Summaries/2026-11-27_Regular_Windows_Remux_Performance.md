@@ -890,3 +890,17 @@ The difference includes hashing, extra JSON formatting and pipe drainage. The is
 Receipt `a4b795c0-ff65-4632-9c0e-037e5b641f93`, SHA-256 `660f169ee7f90ed21a8ed5c4e9ce179e23029c710dc1bfea9392c17a7e91be1b`. All 24 exact FFprobe children closed with peak concurrency one. There were zero app Starts or outputs published. All module seals matched and the lease released. The durable capture-list SHA-256 is `833010945751c20c30e677acfa85fc94900324107da1cae5fbf4e18174c040a5`.
 
 The first exact hosted run, [46288874534](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46288874534), passed Ubuntu. The Windows runner passed the descendant and iterator checks but showed that one test's precise source replacement expected LF in a CRLF checkout. The replacement fixture now normalizes line endings before compiling the deliberately altered test module. Keep the failed run. The production module, runtime data and both live proofs have the same recorded bytes.
+
+## Measure the timing harness storage scan
+
+November 29, 2026 Cairo. The timing harness has its own storage walk before tool admission and during monitoring. This walk is separate from the application's reservation and storage code. A private F: comparison used fresh equal synthetic trees, three rotated serial and bounded-eight pairs at each size, and eleven exact byte observations per arm. All 198 timed scans agreed on bytes and filesystem call counts. Twenty-five injected comparisons kept refusal, retry and complete closure behavior, including a failing observation with a sibling still in flight.
+
+| Entries in each owned tree | Median paired saving across eleven scans |
+| --- | ---: |
+| 30 | 54.353 ms |
+| 100 | 159.567 ms |
+| 300 | 381.100 ms |
+
+The scan-only improvement at 30 entries is small relative to the fixed overhead miss. The measured benefit grows with the number of retained entries. This lab leaves the full-service result at 14.964 s/GB and 4.381 s fixed. The 6 s/GB and 3 s targets still need a complete normal-service result. No product code or full-service timing receipt changed.
+
+Receipt `a8f5af79-4e25-4f5d-aea2-5ea7e883ee46`, SHA-256 `b903a5750265d9b451d13d9761ff9c9b827a8c2a59540ac92aa272d113c9eb3a`. The 78,440-byte receipt shows zero media children, zero Starts, zero publications and zero open handles. Harness SHA-256 `e502baceba688110a71da9f2f40499c9a55708b74c61eb0b81564af87163a61a`.

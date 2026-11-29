@@ -149,3 +149,16 @@ The canonical builder binds the exact source path, original probe signature, nat
 | `8c90d6bf` at 0.481–1.919 seconds | 35 frames covering 0.039–1.439 seconds. All five cues matched the revised clip. | `7c028bf103c7ba11875baf41ba041d988eb01f534556f3dd151c92acf44ab204` |
 
 Both controlled stages used the same owned 160×96 H.264 source at 25 fps with one plain SubRip track and encoded HEVC to Matroska. Complete decoded timing and telemetry passed at zero timing tolerance. All 12 children closed, both evidence stores closed and the media leases released. There were zero normal application Starts or destination publications. The 159 focused tests passed. The proof covers a sequential cue transcript. Subtitle seeking and broader coded and audio shapes require their own evidence. Normal Prepare and Start, visible cue disclosure and the final guarded publication path remain open.
+
+## Exercise stereo audio and SubRip together
+
+On pushed source `df748f7`, two further private stages combined 25 fps H.264, one 48 kHz stereo FLAC track and the original five selected SubRip cues. One derived from the earlier 160×96 source with its video bytes unchanged. The other was an independently authored 1280×720 input. Both retained 36 decoded frames, all 69,120 interleaved stereo sample frames and all five exact cue timestamps and payloads. The selected and output PCM each hashed to `cc91ae39218c12b5972ac3b3bf37f4abf42d03d1e5490efa53329db13deddaad`. Both timeline and telemetry validations passed with zero tolerance. All 24 children closed, both media leases released and no normal application Start or destination publication occurred.
+
+| Held outcome | Receipt SHA-256 |
+| --- | --- |
+| `fa4e43fb` 160×96 with stereo FLAC | `218cece02c891a509c682f34b7e0b18b02e9ad31ef6efb75e73dbe6b892d3156` |
+| `a6bb64f8` 720p with stereo FLAC | `2a663eae69fbf0bd78d1879699e8bb58fc65ee46bc5f40e0345b895f38bba56a` |
+
+The first fixture command `db426e1b` was refused before launch because it permitted overwriting. `5bdfe65f` retained the early refusal for an unreported PCM channel layout. The two authored H.264 fixtures `244d90a1` and `d6e788fa` retained missing-transfer refusals. The successful new 720p fixture explicitly declared the synthetic source's known BT.709 color in its coded H.264 metadata. No original or failed receipt was edited.
+
+The Windows and Ubuntu contract jobs passed on exact source `df748f7f8d2a0ecdbc7b8b4d4f4e85df90cbf774`. Five local source and package-input checks passed. The frozen HDR producer seal is preserved with 42 of 69 current producers differing. [Hosted checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46267039363)

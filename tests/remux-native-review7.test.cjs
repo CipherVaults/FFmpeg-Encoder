@@ -65,6 +65,46 @@ test('native chapter labels honour BCP47 precedence and refuse uncarried alterna
     await fs.writeFile(f.sourcePath,withDisplays(labels));await assert.rejects(native(f),{code});
   }
 });
+test('combined Matroska rejects bound AAC-LC initialization for 960-sample frames', async t => {
+  const { createHash } = require('node:crypto');
+  const { WINDOWS_RICH_MATROSKA } = require('../src/remux-windows-chapters.cjs');
+  const { streamingFile } = require('./helpers/ebml-fixture.cjs');
+  const f = await fixture(t, 'matroska');
+  const text = (id, value) => element(id, Buffer.from(value));
+  const number = (id, value) => element(id, uint(value));
+  const master = (id, children) => element(id, Buffer.concat(children));
+  const asc = Buffer.from([0x11, 0x94]);
+  const hash = bytes => 'SHA256:' + createHash('sha256').update(bytes).digest('hex');
+  const opaque = Buffer.from('fixture');
+  Object.assign(f.source.streams[1], {
+    codec_name: 'aac', profile: 'LC', sample_rate: '48000', channels: 2, channel_layout: 'stereo',
+    extradata_size: asc.length, extradata_hash: hash(asc),
+  });
+  f.source.streams.push(
+    { index: 2, codec_type: 'subtitle', codec_name: 'subrip', time_base: '1/1000' },
+    { index: 3, codec_type: 'subtitle', codec_name: 'ass', time_base: '1/1000',
+      extradata_size: opaque.length, extradata_hash: hash(opaque) },
+    { index: 4, codec_type: 'attachment', codec_name: 'ttf', extradata_size: opaque.length,
+      extradata_hash: hash(opaque), tags: { filename: 'fixture.ttf', mimetype: 'application/x-truetype-font' } },
+  );
+  const tracks = ['V_MPEG4/ISO/AVC', 'A_AAC', 'S_TEXT/UTF8', 'S_TEXT/ASS'].map((codec, i) =>
+    master(0xae, [number(0xd7, i + 1), text(0x86, codec), ...(i === 1 ? [element(0x63a2, asc)] : [])]));
+  const chapters = [0, 1].map(i => {
+    const start = i * 1000000000, end = start + 1000000000, title = 'Chapter ' + (i + 1);
+    f.source.chapters.push({ id: i + 1, time_base: '1/1000000000', start, end, tags: { title } });
+    return master(0xb6, [number(0x73c4, i + 1), number(0x91, start), number(0x92, end),
+      master(0x80, [text(0x85, title), text(0x437c, 'und')])]);
+  });
+  await fs.writeFile(f.sourcePath, streamingFile([
+    master(0x1654ae6b, tracks),
+    master(0x1043a770, [master(0x45b9, chapters)]),
+    master(0x1941a469, [master(0x61a7, [text(0x466e, 'fixture.ttf'), text(0x4660, 'application/x-truetype-font'),
+      number(0x46ae, 1), element(0x465c, opaque)])]),
+  ], false));
+  await assert.rejects(observeNativeInventory({ file: f.sourcePath, probe: f.source, family: 'matroska',
+    target: 'matroska', sourceEnvelope: WINDOWS_RICH_MATROSKA }), { code: 'REMUX_AAC_CONFIG' });
+});
+
 test('native media language handles packed/QuickTime aliases and authoritative extended language',async t=>{
   const f=await fixture(t,'isobmff');f.source.streams[0].tags.language='fra';
   const inspect=()=>observeNativeInventory({file:f.sourcePath,probe:f.source,family:'isobmff',target:'mp4'});

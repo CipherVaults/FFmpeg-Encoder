@@ -18,7 +18,8 @@ const { observeRemuxEditLists, remuxEditInterval, observeRemuxSourcePlayback } =
 const { observeNativeInventory, compareNativeInventories, getIsoPayloadExtents } = require('./remux-native-checks.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC, assertTwoAacProbe, assertTwoAacPacket, assertTwoAacUnits, observeTwoAacNative } = require('./remux-windows-two-aac.cjs');
-const { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe } = require('./remux-windows-chapters.cjs');
+const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
+  assertWindowsRichMatroskaProbe } = require('./remux-windows-chapters.cjs');
 const { requireSubtitlePacket } = require('./remux-windows-subrip.cjs');
 const { TextDecoder, isDeepStrictEqual } = require('node:util');
 const { setImmediate: yieldIO } = require('node:timers/promises');
@@ -765,8 +766,10 @@ async function compareRemuxPackets(beforeCount, afterCount, sourceRows, outputRo
         const error = abs(sub(exact(ar, field), exact(br, field)));
         const twoAac = exactTiming === WINDOWS_TWO_AAC;
         const singleAac = exactTiming === WINDOWS_ISO_MP4_AAC;
-        need(!exactTiming || error.n === 0n, `${twoAac ? 'Two-track MP4' : singleAac ? 'MP4' : 'Transport'} packet ${field} changed` + at,
-          twoAac ? 'REMUX_TWO_AAC_TIMING' : singleAac ? 'REMUX_PACKET_TIMING' : 'REMUX_TS_PACKET_IDENTITY');
+        const rich = exactTiming === WINDOWS_RICH_MATROSKA;
+        const context = twoAac ? 'Two-track MP4' : singleAac ? 'MP4' : rich ? 'Matroska' : 'Transport';
+        need(!exactTiming || error.n === 0n, `${context} packet ${field} changed` + at,
+          twoAac ? 'REMUX_TWO_AAC_TIMING' : singleAac || rich ? 'REMUX_PACKET_TIMING' : 'REMUX_TS_PACKET_IDENTITY');
         need(!greater(error, PACKET_TOLERANCE), `Packet ${field} exceeds 1/500s` + at, 'REMUX_PACKET_TIMING');
         if (field === 'pts' && greater(error, ptsError)) ptsError = error;
         if (field === 'dts' && greater(error, dtsError)) dtsError = error;
@@ -1034,15 +1037,21 @@ async function collectRemuxEvidence(options) {
   const output = normalizeProbe(outputProbe), mappings = assessment.expectedOutput.streams;
   const windowsTwoAac = options.sourceEnvelope === WINDOWS_TWO_AAC;
   const singleAac = options.aacTailWitness !== undefined;
-  const exactPacketTiming = windowsTwoAac ? WINDOWS_TWO_AAC : singleAac ? WINDOWS_ISO_MP4_AAC : false;
-  const windowsTimed = options.sourceEnvelope === WINDOWS_TIMED_MATROSKA;
+  const windowsRich = options.sourceEnvelope === WINDOWS_RICH_MATROSKA;
+  const exactPacketTiming = windowsTwoAac ? WINDOWS_TWO_AAC : singleAac ? WINDOWS_ISO_MP4_AAC : windowsRich ? WINDOWS_RICH_MATROSKA : false;
+  const windowsTimed = windowsRich || options.sourceEnvelope === WINDOWS_TIMED_MATROSKA;
   if (windowsTimed) {
     need(verificationMethod === 'packet-identity-v1' && runtimeIdentity === REGULAR_WINDOWS_PAIR
       && assessment.inputFamily === 'matroska' && assessment.target === 'matroska' && mappings.length === source.streams.length
       && mappings.every((mapping, index) => mapping.inputIndex === index && mapping.outputIndex === index),
     'Only the exact Windows Matroska plan can request the timed native witness.', 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
-    need(assertWindowsTimedMatroskaProbe(source) === assertWindowsTimedMatroskaProbe(output),
-      'The native Matroska shape changed in the stage.', 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
+    if (windowsRich) {
+      assertWindowsRichMatroskaProbe(source);
+      assertWindowsRichMatroskaProbe(output);
+    } else {
+      need(assertWindowsTimedMatroskaProbe(source) === assertWindowsTimedMatroskaProbe(output),
+        'The native Matroska shape changed in the stage.', 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
+    }
   } else if (options.sourceEnvelope !== undefined) {
     need(windowsTwoAac && verificationMethod === 'packet-identity-v1' && runtimeIdentity === REGULAR_WINDOWS_PAIR
       && assessment.inputFamily === 'isobmff' && assessment.target === 'mp4' && mappings.length === 3
@@ -1612,6 +1621,8 @@ async function collectRemuxEvidence(options) {
         if (windowsTwoAac && mapping.codecType === 'audio') {
           need(admitted.samples === 1024, 'The two-track MP4 route requires 1024-sample AAC initialization.', 'REMUX_AAC_CONFIG');
         }
+        if (windowsRich && mapping.codecType === 'audio')
+          need(admitted.samples === 1024, 'The combined copy requires 1,024-sample AAC-LC initialization.', 'REMUX_AAC_CONFIG');
         if ((regularIsoMov || singleAac) && mapping.codecType === 'audio') {
           need(admitted.samples === 1024, `The regular ${singleAac ? 'MP4' : 'MOV'} route requires 1024-sample AAC initialization.`, 'REMUX_AAC_CONFIG');
         }
@@ -1642,6 +1653,8 @@ async function collectRemuxEvidence(options) {
               const row = next.value;
               need(/^\d+$/.test(columns[4]) && BigInt(columns[4]) === BigInt(row.size),
                 'Coded packet size changed between metadata and payload passes.', 'REMUX_PACKET_PAYLOAD');
+              if (windowsRich && identity.complete.stream.codec_type === 'subtitle')
+                need(row.hash === columns[5], 'Coded subtitle bytes differ from the exact native block.', 'REMUX_NATIVE_SUBRIP_COPY');
               row.hash = columns[5]; identity.hash.update(row.size + ':' + row.hash + '\n'); await identity.writer.write(row);
               for (const key of [identity.complete.firstKey, identity.complete.lastKey]) if (key?.packetIndex === row.packetIndex) key.hash = row.hash;
               identity.count++;
@@ -1721,8 +1734,10 @@ async function collectRemuxEvidence(options) {
   async function collectPacketSides(nativeBySide) {
     await eachSide(async (side, file, media) => {
       const family = side === 'source' ? assessment.inputFamily : outputFamily;
-      const pending = new Map(), headers = new Map(); let payloadBytes = 0n, subtitlePackets = 0;
-      const subtitleBlocks = nativeBySide[side].subtitleBlocks;
+      const pending = new Map(), headers = new Map(); let payloadBytes = 0n;
+      const native = nativeBySide[side];
+      const timed = native.subtitleTracks ?? (native.subtitleBlocks ? [{ index:1, blocks:native.subtitleBlocks }] : []);
+      const subtitleBlocks = new Map(timed.map(({index,blocks}) => [index,{ blocks, count:0 }]));
       try {
         for (const mapping of mappings) {
           const index = side === 'source' ? mapping.inputIndex : mapping.outputIndex, stream = media.streams.find(s => s.index === index);
@@ -1754,9 +1769,10 @@ async function collectRemuxEvidence(options) {
             }
             if (windowsTwoAac) assertTwoAacPacket(stream, packet, entry.exactPackets++);
             const row = entry.accumulator.push(packet); if (!row.dts) entry.inferredDts++;
-            if (subtitleBlocks && stream.codec_type === 'subtitle') {
-              row.hash = requireSubtitlePacket(packet, subtitleBlocks[subtitlePackets], subtitlePackets + 1);
-              subtitlePackets++;
+            const track = subtitleBlocks.get(packet.stream_index);
+            if (track) {
+              row.hash = requireSubtitlePacket(packet, track.blocks[track.count], track.count + 1);
+              track.count++;
             }
             payloadBytes += BigInt(row.size);
             need(payloadBytes <= (side === 'source' ? sourceBefore.size : outputBefore.size), 'Aggregate packet payload exceeds its file byte budget.', 'REMUX_PROPORTIONAL_BUDGET');
@@ -1784,7 +1800,8 @@ async function collectRemuxEvidence(options) {
         await invoke(side + '-all-packets', ffprobe, ['-v', 'warning', '-protocol_whitelist', 'file,pipe',
           '-show_packets', '-show_streams', '-of', 'json', '-i', file], budget.maxTextBytes, false, { file, kind: 'all-packets' }, sink);
         need(headers.size === media.streams.length, 'Incomplete codec header coverage.', 'REMUX_CODEC_PARAMETERS');
-        need(!subtitleBlocks || subtitlePackets === subtitleBlocks.length, 'Incomplete exact subtitle block coverage.', 'REMUX_NATIVE_SUBRIP_COPY');
+        need([...subtitleBlocks.values()].every(track => track.count === track.blocks.length),
+          'Incomplete exact subtitle track block coverage.', 'REMUX_NATIVE_SUBRIP_COPY');
         for (const [index, entry] of pending) {
           const observedBFrames = headers.get(index).has_b_frames || 0;
           need(entry.inferredDts <= observedBFrames, 'Missing DTS exceeds the observed reorder depth.', 'REMUX_PACKET_DTS');
@@ -1856,7 +1873,8 @@ async function collectRemuxEvidence(options) {
           const pcmArgs = ffmpegArgs(file, stream.index); pcmArgs.splice(pcmArgs.indexOf('-i'), 0, '-reinit_filter', '0');
           // Keep the generated counter or vendor tag only inside the raw
           // verification sinks. Both decodes still need clean stderr.
-          if (runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.inputFamily === 'isobmff'
+          if (windowsRich && stream.codec_name === 'aac') pcmArgs.push('-keep_metadata', 'DURATION');
+          else if (runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.inputFamily === 'isobmff'
             && (outputFamily === 'matroska' || regularIsoMov) && stream.codec_name === 'aac') {
             if (side === 'output') pcmArgs.push('-keep_metadata', regularIsoMov ? 'vendor_id' : 'DURATION');
             else if (source.format.tags?.major_brand === 'qt  ') pcmArgs.push('-keep_metadata', 'vendor_id');
@@ -1935,7 +1953,8 @@ async function collectRemuxEvidence(options) {
         const before = collections.source.get(mapping.inputIndex), after = collections.output.get(mapping.outputIndex);
         before.packetComparison = await compareRemuxPackets(before.count, after.count, rows(before.held), rows(after.held), { signal,
           audioTrim: { source: before.stream, output: after.stream, sourceSamples: codecAdmission.source.get(mapping.inputIndex).samples,
-            outputSamples: codecAdmission.output.get(mapping.outputIndex).samples, sourceFamily: assessment.inputFamily, outputFamily } });
+            outputSamples: codecAdmission.output.get(mapping.outputIndex).samples, sourceFamily: assessment.inputFamily, outputFamily },
+            exactTiming: windowsRich ? WINDOWS_RICH_MATROSKA : false });
         for (const [collected, trim] of [[before, before.packetComparison.audioTrim.source], [after, before.packetComparison.audioTrim.output]]) {
           collected.record.audioTrim = trim;
           collected.record.metadataSha256 = sha(collected.record.decoderParametersSha256 + ':' + collected.sideHash + ':' + JSON.stringify(trim));

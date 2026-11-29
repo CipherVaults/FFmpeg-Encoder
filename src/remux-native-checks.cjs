@@ -3,8 +3,9 @@ const { ToolError }=require('./process-runner.cjs');
 const { INVENTORY }=require('./remux-native-inventory.cjs');
 const { readNativeMetadata,ancestor }=require('./remux-native-reader.cjs');
 const { createHash }=require('node:crypto');
-const { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe, readWindowsChapterDisplays }=require('./remux-windows-chapters.cjs');
-const { readWindowsSubtitleBlocks }=require('./remux-windows-subrip.cjs');
+const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
+  assertWindowsRichMatroskaProbe, readWindowsChapterDisplays }=require('./remux-windows-chapters.cjs');
+const { readWindowsSubtitleBlocks, readWindowsRichSubtitleTracks }=require('./remux-windows-subrip.cjs');
 const isoPayloadExtents=new WeakMap();
 // ISO/IEC 23091-2/H.273 codes, using the pinned FFmpeg probe names. Native
 // container colour declarations cannot hide behind a codec's different VUI.
@@ -15,9 +16,11 @@ const fail=(r,text)=>{throw new ToolError(r.code,`${r.container} ${r.field}: ${t
 function language(value){try{const s=value||'und';if(!/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(s)||s.length>255)throw Error();return Intl.getCanonicalLocales(s)[0].toLowerCase();}catch{throw new ToolError('REMUX_NATIVE_LANGUAGE','Native language is malformed or unsupported.');}}
 function groupPartition(tracks){return tracks.map(t=>{const peers=tracks.filter(p=>p.kind===t.kind&&p.group!==0&&p.group===t.group);return{index:t.index,members:peers.length>1?peers.map(p=>p.index).sort((a,b)=>a-b):[]};});}
 async function observeNativeInventory({file,probe,family,target,identity,maxRecords,timeoutMs,signal,selectedIndexes=probe.streams.map(s=>s.index),sourceEnvelope,retainIsoPayloadExtents=false}){
-  const windowsTimed=sourceEnvelope===WINDOWS_TIMED_MATROSKA;
+  const rich=sourceEnvelope===WINDOWS_RICH_MATROSKA;
+  const windowsTimed=rich||sourceEnvelope===WINDOWS_TIMED_MATROSKA;
   if(windowsTimed&&(family!=='matroska'||target!=='matroska'))throw new ToolError('REMUX_NATIVE_CHAPTER_COPY','Exact Windows timed copy requires Matroska on both sides.');
-  const kind=windowsTimed?assertWindowsTimedMatroskaProbe(probe):null;
+  if(rich)assertWindowsRichMatroskaProbe(probe);
+  const kind=rich?'rich':windowsTimed?assertWindowsTimedMatroskaProbe(probe):null;
   if(family==='mpegts')return {version:1,family,fields:[],encountered:[],coverage:'PAT/PMT/PCR/PES/ADTS/AVC transport preparation'};
   return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,withMetadata:async meta=>{
     const records=[],tracks=[],typeRows=INVENTORY.filter(r=>r.container===family),known=new Set(typeRows.map(r=>family==='matroska'?r.element:r.atom).filter(Boolean)),byType=new Map();
@@ -36,7 +39,16 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
       const types=byType.get('0x4282')||[];
       if(types.length!==1||await text(types[0])!=='matroska')throw new ToolError('REMUX_NATIVE_DOCTYPE','The measured timed route requires the Matroska DocType.');
     }
-    const chapterDisplays=kind==='chapters'?await readWindowsChapterDisplays({meta,probe,integer,text}):null;
+    if(rich){
+      const entries=byType.get('0xae')||[];
+      if(entries.length!==4||entries.some(entry=>entry.children.filter(n=>n.type==='0xd7').length!==1))
+        throw new ToolError('REMUX_NATIVE_TRACK_MAP','The combined layout needs one native TrackNumber for every timed track.');
+      const attachments=byType.get('0x1941a469')||[],files=byType.get('0x61a7')||[];
+      if(attachments.length!==1||files.length!==1||files[0].parent!==attachments[0]
+        ||['0x466e','0x4660','0x46ae','0x465c'].some(type=>files[0].children.filter(n=>n.type===type).length!==1))
+        throw new ToolError('REMUX_NATIVE_ATTACHMENT','The combined layout needs one complete unambiguous native attachment.');
+    }
+    const chapterDisplays=kind==='chapters'||rich?await readWindowsChapterDisplays({meta,probe,integer,text,rich}):null;
     const parents=meta.nodes.filter(n=>n.type===(family==='isobmff'?'trak':'0xae'));
     for(const t of parents){let stream,id;
       if(family==='isobmff'){const h=t.children.find(n=>n.type==='tkhd');if(!h)throw new ToolError('REMUX_NATIVE_STRUCTURE','Native track lacks tkhd.');const v=Number(await integer(h,0,1));id=await integer(h,v?20:12,4);stream=probe.streams.find(s=>s.id&&BigInt(s.id)===id);}
@@ -47,6 +59,16 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     if(family==='matroska'&&(new Set(tracks.map(t=>t.trackId)).size!==tracks.length||new Set(tracks.map(t=>t.index)).size!==tracks.length
       ||tracks.length!==probe.streams.filter(s=>s.codec_type!=='attachment').length))throw new ToolError('REMUX_NATIVE_TRACK_MAP','Native Matroska TrackNumbers do not cover the probed media tracks exactly.');
     if(family==='matroska'&&meta.ebmlWalk.blockTrackIds.some(id=>!tracks.some(t=>t.trackId===id)))throw new ToolError('REMUX_NATIVE_TRACK_MAP','A native block names an undeclared or unprobed track.');
+    if(rich){
+      const audio=tracks.find(track=>track.index===1),init=audio?.node.children.filter(n=>n.type==='0x63a2')||[];
+      const codecPrivate=init[0],size=codecPrivate?codecPrivate.end-codecPrivate.body:0;
+      if(init.length!==1||!audio.selected||size!==audio.stream.extradata_size||size<=0||size>65536)
+        throw new ToolError('REMUX_AAC_CONFIG','The combined copy needs the exact native AAC initialization.');
+      const bytes=await meta.read(codecPrivate.body,size);
+      if('sha256:'+createHash('sha256').update(bytes).digest('hex')!==audio.stream.extradata_hash.toLowerCase()
+        ||require('./remux-evidence.cjs').parseRemuxAsc(bytes,audio.stream).samples!==1024)
+        throw new ToolError('REMUX_AAC_CONFIG','The combined copy needs bound 1,024-sample AAC-LC initialization.');
+    }
     function context(n){const parent=ancestor(n,family==='isobmff'?'trak':'0xae');return tracks.find(t=>t.node===parent);}
     const relevant=n=>{const t=context(n);return !t||t.selected;};
     for(const r of typeRows){meta.stop();const matches=(byType.get(r.atom||r.element)||[]).filter(relevant);
@@ -269,8 +291,11 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
       return result;
     }
     const subtitleBlocks=kind==='subrip'?await readWindowsSubtitleBlocks({meta,tracks,integer,text}):null;
-    const randomAccess=await require('./remux-native-cues.cjs').matroskaSeeking({meta,tracks,integer,subtitleIndex:subtitleBlocks?1:null}),{packets,...headerWalk}=meta.ebmlWalk;
-    return{version:1,family,fields:records,randomAccess,encountered:[...meta.seenTypes],metadataBytesRead:meta.bytesRead(),headerWalk,...(chapterDisplays?{chapterDisplays}:{}),...(subtitleBlocks?{subtitleBlocks}:{})};
+    const subtitleTracks=rich?await readWindowsRichSubtitleTracks({meta,tracks,integer,text}):null;
+    const subtitleIndexes=subtitleTracks?subtitleTracks.map(track=>track.index):subtitleBlocks?[1]:[];
+    const randomAccess=await require('./remux-native-cues.cjs').matroskaSeeking({meta,tracks,integer,subtitleIndexes}),{packets,...headerWalk}=meta.ebmlWalk;
+    return{version:1,family,fields:records,randomAccess,encountered:[...meta.seenTypes],metadataBytesRead:meta.bytesRead(),headerWalk,
+      ...(chapterDisplays?{chapterDisplays}:{}),...(subtitleBlocks?{subtitleBlocks}:{}),...(subtitleTracks?{subtitleTracks}:{})};
   }});
 }
 function compareNativeInventories(source,output,mappings){
@@ -280,6 +305,12 @@ function compareNativeInventories(source,output,mappings){
     const view=rows=>rows?.map(({ordinal,pts,duration,size,sha256})=>[ordinal,pts,duration,size,sha256]);
     if(JSON.stringify(view(source.subtitleBlocks))!==JSON.stringify(view(output.subtitleBlocks)))
       throw new ToolError('REMUX_NATIVE_SUBRIP_COPY','The exact native subtitle payload, order or intervals changed.');
+  }
+  if(source.subtitleTracks||output.subtitleTracks){
+    const view=tracks=>tracks?.map(({index,codec,codecPrivateSha256,blocks})=>[index,codec,codecPrivateSha256,
+      blocks.map(({ordinal,pts,duration,size,sha256})=>[ordinal,pts,duration,size,sha256])]);
+    if(JSON.stringify(view(source.subtitleTracks))!==JSON.stringify(view(output.subtitleTracks)))
+      throw new ToolError('REMUX_NATIVE_SUBRIP_COPY','Combined subtitle header, packet and duration evidence changed.');
   }
   for(const m of mappings){const a=source.randomAccess?.streams.find(s=>s.index===m.inputIndex),b=output.randomAccess?.streams.find(s=>s.index===m.outputIndex);
     if(a&&a.indexed.some(ordinal=>!b?.indexed.includes(ordinal)))throw new ToolError('REMUX_NATIVE_SEEK_COVERAGE','Output index omits a source-indexed packet of its mapped track.');}

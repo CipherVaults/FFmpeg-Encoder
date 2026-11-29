@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — combined Windows Matroska Remux
+
+The Windows 9.1 default now saves the measured H.264/AAC Matroska layout with both subtitle tracks, two chapter displays and a TTF attachment. The retained file and a distinct simultaneous-cues variant published and passed complete independent content and timing checks. The two failed harness receipts are preserved, with three exact cue refusals verified before Start and a separately completed malformed AAC refusal. Ahmed confirmed standing use of F: project test scratch. [Combined Matroska evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-the-combined-matroska-layout) · [Test storage decision](47_Milestone_Q_Plan_2026-11-12.md#18-owner-decision-on-f-drive-test-storage)
+
 # 📘 Session checkpoint — November 29, 2026 — matched live Windows transport verification
 
 Built and tested a same-stage combined FFprobe capture, then compared it with the existing service on three byte-identical source tiers. All eighteen normal saves and complete packet proofs matched. The combined path used nine fewer children, but increased the fitted fixed time and was slower in all three low-size pairs. The exact prototype is preserved and the integration service uses the stock path. The two timing targets remain open. [Matched service timing](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#compare-the-combined-probe-in-the-live-service)

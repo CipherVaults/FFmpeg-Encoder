@@ -104,6 +104,52 @@ test('regular Windows disjoint MP4 routes select once from the complete original
   invalid(() => makeOwner([single, { ...single, id: 'second-same-shape' }]));
 });
 
+test('regular Windows selects the combined Matroska route only for the complete original layout', () => {
+  const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA } = require('../src/remux-windows-chapters.cjs');
+  const routes = REGULAR_WINDOWS_REMUX_POLICIES.filter(route => route.inputFamily === 'matroska' && route.target === 'matroska');
+  const chapters = [0, 1].map(index => ({ id: index + 1, time_base: '1/1000000000',
+    start: index * 1000000000, end: (index + 1) * 1000000000, tags: { title: 'Chapter ' + (index + 1) } }));
+  const video = source({ family: 'matroska', audio: false });
+  video.chapters = chapters;
+  const combined = clone(video);
+  const privateData = { extradata_size: 5, extradata_hash: 'SHA256:' + 'a'.repeat(64) };
+  const audio = { ...source().streams[1], index: 1, ...privateData };
+  const subrip = { index: 2, codec_type: 'subtitle', codec_name: 'subrip', time_base: '1/1000', tags: {} };
+  const ass = { ...subrip, index: 3, codec_name: 'ass', ...privateData };
+  const font = { index: 4, codec_type: 'attachment', codec_name: 'ttf', ...privateData,
+    tags: { filename: 'fixture.ttf', mimetype: 'application/x-truetype-font' } };
+  combined.streams.push(audio, subrip, ass, font);
+  combined.format.nb_streams = 5;
+  const makeOwner = policies => new RemuxOperations({
+    runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'test-combined-matroska', policies,
+  });
+  assert.equal(routes.length, 2);
+  for (const policies of [routes, [...routes].reverse()]) {
+    assert.equal(fixture({ owner: makeOwner(policies), probe: combined }).plan.sourceEnvelope, WINDOWS_RICH_MATROSKA);
+    assert.equal(fixture({ owner: makeOwner(policies), probe: video }).plan.sourceEnvelope, WINDOWS_TIMED_MATROSKA);
+  }
+  const nearMisses = [
+    {
+      change: probe => { probe.chapters.pop(); },
+      code: 'REMUX_CHAPTER_SOURCE_UNQUALIFIED',
+    },
+    {
+      change: probe => { probe.streams[1].sample_rate = '44100'; },
+      code: 'REMUX_CHAPTER_SOURCE_UNQUALIFIED',
+    },
+    {
+      change: probe => { probe.streams.splice(3, 1); probe.format.nb_streams--; },
+      code: 'REMUX_CHAPTER_SOURCE_UNQUALIFIED',
+    },
+  ];
+  for (const { change, code } of nearMisses) {
+    const h = fixture({ owner: makeOwner(routes), probe: clone(combined), change, noPrepare: true });
+    reject(() => h.owner.prepare(h.prepare), code);
+  }
+  const omitted = fixture({ owner: makeOwner(routes), probe: combined, omit: [3], noPrepare: true });
+  reject(() => omitted.owner.prepare(omitted.prepare), 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
+});
+
 test('regular Windows ISO to MKV accepts only the complete measured video and stereo AAC input shape', () => {
   const policy = REGULAR_WINDOWS_REMUX_POLICIES.find(route => route.sourceEnvelope === WINDOWS_ISO_MATROSKA);
   assert.ok(policy);

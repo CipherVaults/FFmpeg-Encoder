@@ -8,7 +8,8 @@ const { getRemuxAssessmentSource, validateRemuxRequest, buildRemuxQualificationA
 const { createRemuxValidator, remuxProbeFingerprint, qualifiedSingletonDefault } = require('./remux-validation.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC, assertTwoAacProbe } = require('./remux-windows-two-aac.cjs');
-const { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe } = require('./remux-windows-chapters.cjs');
+const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
+  assertWindowsRichMatroskaProbe, hasWindowsRichMatroskaStreams } = require('./remux-windows-chapters.cjs');
 const { requireRestoredStage } = require('./outputs.cjs');
 const WINDOWS_ISO_MATROSKA = 'windows-iso-matroska-stereo-aac-v1';
 const WINDOWS_ISO_MATROSKA_VIDEO = 'windows-iso-matroska-video-v1';
@@ -138,7 +139,7 @@ function policy(value) {
   const twoAac = value.sourceEnvelope === WINDOWS_TWO_AAC && value.inputFamily === 'isobmff' && value.target === 'mp4'
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
     && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
-  const windowsTimed = value.sourceEnvelope === WINDOWS_TIMED_MATROSKA && value.inputFamily === 'matroska' && value.target === 'matroska'
+  const windowsTimed = [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(value.sourceEnvelope) && value.inputFamily === 'matroska' && value.target === 'matroska'
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === 'packet-identity-v1'
     && value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
   const windowsIsoMatroska = [WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MATROSKA_VIDEO].includes(value.sourceEnvelope)
@@ -290,8 +291,9 @@ function sourcePolicy(assessment, source, identity, route) {
       && assessment.expectedOutput.omittedStreams.length === 0,
     'The measured two-track audio route preserves all three tracks in source order.', 'REMUX_TWO_AAC_SOURCE_UNQUALIFIED');
   }
-  if (route.sourceEnvelope === WINDOWS_TIMED_MATROSKA) {
-    assertWindowsTimedMatroskaProbe(source);
+  if ([WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(route.sourceEnvelope)) {
+    if (route.sourceEnvelope === WINDOWS_RICH_MATROSKA) assertWindowsRichMatroskaProbe(source);
+    else assertWindowsTimedMatroskaProbe(source);
     need(mapped.length === source.streams.length && mapped.every((stream, index) => stream.index === index)
       && assessment.expectedOutput.omittedStreams.length === 0,
     'This Matroska route preserves the complete ordered stream and chapter selection.', 'REMUX_TIMED_MATROSKA_SOURCE_UNQUALIFIED');
@@ -439,9 +441,13 @@ class RemuxOperations {
     const disjointMkv = mkvCopies.length === 2 && mkvCopies.every(item => item.runtimeIdentity === this.#runtime)
       && mkvCopies.some(item => item.verificationMethod === AAC_CLOCK_METHOD)
       && mkvCopies.some(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
+    const timedMkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'matroska');
+    const disjointTimed = timedMkvCopies.length === 2 && timedMkvCopies.every(item => item.runtimeIdentity === this.#runtime)
+      && timedMkvCopies.some(item => item.sourceEnvelope === WINDOWS_TIMED_MATROSKA)
+      && timedMkvCopies.some(item => item.sourceEnvelope === WINDOWS_RICH_MATROSKA);
     need(new Set(this.#policies.map(item => item.id)).size === this.#policies.length
       && new Set(this.#policies.map(item => `${item.inputFamily}:${item.target}`)).size
-        + Number(disjointIso) + Number(disjointIsoMkv) + Number(disjointMkv) === this.#policies.length,
+        + Number(disjointIso) + Number(disjointIsoMkv) + Number(disjointMkv) + Number(disjointTimed) === this.#policies.length,
     'Reviewed Remux policies must have unique identities and routes. Only the disjoint Windows ISO and Matroska pairs can share a target.');
     freeze(this.#policies);
   }
@@ -467,7 +473,10 @@ class RemuxOperations {
     const routes = this.#policies.filter(item => item.inputFamily === options.assessment.inputFamily && item.target === request.target);
     let route = routes[0];
     if (routes.length === 2) {
-      if (options.assessment.inputFamily === 'matroska') {
+      if (options.assessment.inputFamily === 'matroska' && request.target === 'matroska') {
+        const envelope = hasWindowsRichMatroskaStreams(source) ? WINDOWS_RICH_MATROSKA : WINDOWS_TIMED_MATROSKA;
+        route = routes.find(item => item.sourceEnvelope === envelope);
+      } else if (options.assessment.inputFamily === 'matroska') {
         // The clock is a private held-file witness. Any failure in its chosen
         // route must refuse the file without retrying an omission plan.
         route = getRemuxMkvAacClock(options.assessment)
@@ -485,7 +494,8 @@ class RemuxOperations {
     need(route.evidenceIds.length > 0, 'MPEG-TS to MP4 awaits measured route evidence; Start is disabled.', REQUIRED);
     const costs = deriveRemuxAssessmentBudget(options.assessment, identity.size, route.verificationMethod);
     const twoAac = route.sourceEnvelope === WINDOWS_TWO_AAC;
-    const windowsTimed = route.sourceEnvelope === WINDOWS_TIMED_MATROSKA;
+    const windowsRich = route.sourceEnvelope === WINDOWS_RICH_MATROSKA;
+    const windowsTimed = windowsRich || route.sourceEnvelope === WINDOWS_TIMED_MATROSKA;
     const aacTailRestoration = route.sourceEnvelope === WINDOWS_ISO_MP4_AAC;
     const args = buildRemuxQualificationArgs({ assessment: options.assessment, input: options.input, output: options.output, outputId: options.outputId,
       ...(twoAac ? { sourceEnvelope: WINDOWS_TWO_AAC } : {}) });
@@ -501,7 +511,7 @@ class RemuxOperations {
         || ['media-content-and-timeline', 'chapters-and-container-tags', `provenance:${route.target}`,
           'publication-and-lifecycle', 'mov-family-metadata-mode', ...(route.inputFamily === 'mpegts' ? ['transport-timestamps-and-framing'] : [])].includes(requirement)), 'This route contains an unreviewed qualification requirement.', REQUIRED);
       return { status: 'verified', runtimeIdentity: this.#runtime, operation: 'remux', inputFamily: route.inputFamily, target: route.target,
-        cellId: route.id, evidenceId: route.evidenceIds[0], requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || aacTailRestoration ? EXACT_TIMING : TIMING,
+        cellId: route.id, evidenceId: route.evidenceIds[0], requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || aacTailRestoration || windowsRich ? EXACT_TIMING : TIMING,
         maxChapterError: windowsTimed ? EXACT_TIMING : TIMING };
     } });
     const innerPlan = validator.prepare({ assessment: options.assessment, runtimeIdentity: this.#runtime, cellId: route.id, outputId: options.outputId });
@@ -535,8 +545,8 @@ class RemuxOperations {
         evidenceIds: state.route.evidenceIds, policyIdentity: this.#policyIdentity,
         qualification: { status: 'verified', operation: 'remux', runtimeIdentity: this.#runtime, inputFamily: state.route.inputFamily,
           target: state.route.target, cellId: state.route.id, evidenceId: state.route.evidenceIds[0],
-          maxTimestampError: state.route.inputFamily === 'mpegts' || [WINDOWS_TWO_AAC, WINDOWS_ISO_MP4_AAC].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING,
-          maxChapterError: state.route.sourceEnvelope === WINDOWS_TIMED_MATROSKA ? EXACT_TIMING : TIMING }, sourcePolicy: state.facts });
+          maxTimestampError: state.route.inputFamily === 'mpegts' || [WINDOWS_TWO_AAC, WINDOWS_ISO_MP4_AAC, WINDOWS_RICH_MATROSKA].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING,
+          maxChapterError: [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING }, sourcePolicy: state.facts });
       state.selected = true; this.#selections.set(token, { epoch: this.#epoch, plan: options.plan, result }); return token;
     } catch (error) { throw new ToolError(REQUIRED, error.message); }
   }
@@ -571,7 +581,13 @@ class RemuxOperations {
       'This two-track MP4 copy needs complete exact clocks and native track evidence.', 'REMUX_TWO_AAC_NATIVE');
     need(state.route.sourceEnvelope !== WINDOWS_ISO_MP4_AAC || collectorReceipt.windowsSingleAac?.complete === true,
       'This single-track MP4 copy needs the complete exact AAC timing and PCM witness.', 'REMUX_AAC_TAIL_UNVERIFIED');
-    if (state.route.sourceEnvelope === WINDOWS_TIMED_MATROSKA) {
+    if (state.route.sourceEnvelope === WINDOWS_RICH_MATROSKA) {
+      const evidence = collectorReceipt.nativeInventory;
+      need(evidence?.complete === true && [evidence.source,evidence.output].every(side =>
+        side.chapterDisplays?.length === 2 && side.subtitleTracks?.length === 2
+        && side.subtitleTracks.every((track,i) => track.index === i + 2 && track.blocks.length > 0)),
+      'Both subtitle tracks and the exact chapters are required on both sides.', 'REMUX_NATIVE_TIMED_MATROSKA');
+    } else if (state.route.sourceEnvelope === WINDOWS_TIMED_MATROSKA) {
       const evidence = collectorReceipt.nativeInventory;
       const property = state.assessment.expectedOutput.chapters.length ? 'chapterDisplays' : 'subtitleBlocks';
       need(evidence?.complete === true && evidence.source[property]?.length > 0 && evidence.output[property]?.length > 0,

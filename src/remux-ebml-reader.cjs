@@ -31,7 +31,7 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
     if(packets.length>=maxRecords)throw new ToolError('REMUX_NATIVE_SEEK_BUDGET','Native seek packets exceed the complete record budget.');
     const ordinal=(ordinals.get(b.trackId)||0)+1;ordinals.set(b.trackId,ordinal);
     const number=(cluster.blockNumber||0)+1;cluster.blockNumber=number;
-    packets.push({trackId:b.trackId,ordinal,number,pts:String(b.pts),cluster:cluster.start,clusterBody:cluster.body,start:group?.start??node.start,body:node.body+b.width,end:node.end,lacing:b.flags&6,discardable:!group&&!!(b.flags&1),key:group?group.reference===undefined:!!(b.flags&128),duration:group?.duration===undefined?null:String(group.duration)});
+    packets.push({trackId:b.trackId,ordinal,number,pts:String(b.pts),cluster:cluster.start,clusterBody:cluster.body,start:group?.start??node.start,blockBody:node.body,body:node.body+b.width,end:node.end,lacing:b.flags&6,discardable:!group&&!!(b.flags&1),key:group?group.reference===undefined:!!(b.flags&128),duration:group?.duration===undefined?null:String(group.duration)});
   }
   const remember=(id,pts)=>{if(!lastBlocks.has(id)&&lastBlocks.size>=32)throw new ToolError('REMUX_NATIVE_TRACK_MAP','Native block tracks exceed the admitted stream bound.');lastBlocks.set(id,pts);};
   async function scalar(h,signed=false){const width=h.end-h.body,code='REMUX_NATIVE_'+h.entry.name.toUpperCase();if(width>8)throw new ToolError(code,'Invalid native '+h.entry.name+' scalar extent.');if(!width)return 0n;const b=await read(h.body,width);let v=0n;for(const x of b)v=v*256n+BigInt(x);return signed&&(b[0]&128)?v-(1n<<BigInt(width*8)):v;}

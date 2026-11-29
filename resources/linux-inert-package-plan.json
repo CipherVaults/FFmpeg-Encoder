@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43607,
-      "sha256": "13a7fe7090ff9ccc28997174f0b9c1a202a3945127fe8eea25f8c0fc2fa8e1fc"
+      "sha256": "4487cc75402229f0757bb597162795f2cce7b42872f640530b490f8f6eeabed8"
     },
     {
       "root": "source",
@@ -1532,8 +1532,8 @@
       "source": "src/remux-catalog.cjs",
       "target": "electron/resources/app/src/remux-catalog.cjs",
       "group": "application",
-      "bytes": 11676,
-      "sha256": "635e798dd449f969c39b9c07eab799697134a0f3e808afcc79f642546546098c"
+      "bytes": 12088,
+      "sha256": "039e51c311ddb67ad2e1496dbc81c8a9dd5ad51a18570b561c20135d52777c9b"
     },
     {
       "root": "source",
@@ -1548,8 +1548,8 @@
       "source": "src/remux-ebml-reader.cjs",
       "target": "electron/resources/app/src/remux-ebml-reader.cjs",
       "group": "application",
-      "bytes": 12786,
-      "sha256": "693f3f6fc8a1e22630691ccdbc99c5b82aaa5fbef0070f38215a1846a4005bd3"
+      "bytes": 12806,
+      "sha256": "3d75bb67e8e7f12942ce007e175e71553632351d1545c3250bbc34f2453b9f6e"
     },
     {
       "root": "source",
@@ -1564,8 +1564,8 @@
       "source": "src/remux-evidence.cjs",
       "target": "electron/resources/app/src/remux-evidence.cjs",
       "group": "application",
-      "bytes": 172681,
-      "sha256": "c70fc47c1aa4c79aca76ea61943cef0e7b0f0b99cfd5d9125d17cee25757dcf9"
+      "bytes": 173925,
+      "sha256": "4e3fafb654fce29931c3b25cacbf07b6237453a3027dc448881e678b2ab34f93"
     },
     {
       "root": "source",
@@ -1636,16 +1636,16 @@
       "source": "src/remux-native-checks.cjs",
       "target": "electron/resources/app/src/remux-native-checks.cjs",
       "group": "application",
-      "bytes": 34435,
-      "sha256": "41c92ef17de659504bf9b5bac8a80ce4e33af63f863916213d73bbefd28cda73"
+      "bytes": 36888,
+      "sha256": "1ffea8e7fca0a2c697d26985f796afb458d8ec77f97e5b238c26f00c1fb8df3b"
     },
     {
       "root": "source",
       "source": "src/remux-native-cues.cjs",
       "target": "electron/resources/app/src/remux-native-cues.cjs",
       "group": "application",
-      "bytes": 6980,
-      "sha256": "38ecafa1539434f95d74f9db994bbfd1672f729432e80efb4f4e7858c6dad072"
+      "bytes": 7045,
+      "sha256": "40082ac9bd3a1c5c2b3efadc2a3f6c8ea66795a128bb4132bc61eb397f175a31"
     },
     {
       "root": "source",
@@ -1708,8 +1708,8 @@
       "source": "src/remux-operation.cjs",
       "target": "electron/resources/app/src/remux-operation.cjs",
       "group": "application",
-      "bytes": 57131,
-      "sha256": "f516776645278f70799563c5d6e905495695094b11b08ceccdc10b6338ee5607"
+      "bytes": 58775,
+      "sha256": "9acf53d2d9d7d9fd96a315fbf4fc6f8658549d717e73e354ae8d5cebd9636601"
     },
     {
       "root": "source",
@@ -1748,16 +1748,16 @@
       "source": "src/remux-windows-chapters.cjs",
       "target": "electron/resources/app/src/remux-windows-chapters.cjs",
       "group": "application",
-      "bytes": 3872,
-      "sha256": "628f31d33970c252460dcb6acbad0c06bad716c1ac9001e5ef1431db51d6c7de"
+      "bytes": 5782,
+      "sha256": "8c78a31c1038778a8b0ae29aad5864a4f96f694f2f4144bd06a097f9f5dd94e5"
     },
     {
       "root": "source",
       "source": "src/remux-windows-subrip.cjs",
       "target": "electron/resources/app/src/remux-windows-subrip.cjs",
       "group": "application",
-      "bytes": 4214,
-      "sha256": "9f6f4ffb6844e17c522504da6ff87e87ca627d70dd77acd5a43f7ca19c13c10b"
+      "bytes": 7431,
+      "sha256": "a9227ea1dc92c4fc83c1f3a6bfe695943002b27fde147c0d9f7eabbf8e1aa88c"
     },
     {
       "root": "source",

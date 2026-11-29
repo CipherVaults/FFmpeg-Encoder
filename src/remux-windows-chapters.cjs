@@ -4,6 +4,8 @@ const { ToolError } = require('./process-runner.cjs');
 const { assertWindowsSubtitleProbe } = require('./remux-windows-subrip.cjs');
 
 const WINDOWS_TIMED_MATROSKA = 'h264-timed-matroska-windows-v1';
+const WINDOWS_RICH_MATROSKA = 'h264-aac-subrip-ass-ttf-matroska-windows-v1';
+const RICH_STREAMS = [['video', 'h264'], ['audio', 'aac'], ['subtitle', 'subrip'], ['subtitle', 'ass'], ['attachment', 'ttf']];
 const SOURCE_ERROR = 'REMUX_CHAPTER_SOURCE_UNQUALIFIED';
 const NATIVE_ERROR = 'REMUX_NATIVE_CHAPTER_COPY';
 const requireChapter = (condition, message, code = SOURCE_ERROR) => {
@@ -15,6 +17,10 @@ function assertWindowsChapterProbe(probe) {
     && probe.streams[0].codec_type === 'video' && probe.streams[0].codec_name === 'h264'
     && probe.chapters.length === 2 && !probe.programs?.length && !probe.stream_groups?.length,
   'This Windows Matroska route requires one H.264 video track and two flat chapters.');
+  assertFlatChapters(probe);
+}
+
+function assertFlatChapters(probe) {
   let lastEnd = 0n;
   for (const [index, chapter] of probe.chapters.entries()) {
     requireChapter(String(chapter.id) === String(index + 1) && chapter.time_base === '1/1000000000'
@@ -29,8 +35,33 @@ function assertWindowsChapterProbe(probe) {
   }
 }
 
-async function readWindowsChapterDisplays({ meta, probe, integer, text }) {
-  assertWindowsChapterProbe(probe);
+function hasWindowsRichMatroskaStreams(probe) {
+  return probe.streams.length === RICH_STREAMS.length && RICH_STREAMS.every(([type,codec],index) => {
+    const stream = probe.streams[index];
+    return stream.index === index && stream.codec_type === type && stream.codec_name === codec;
+  });
+}
+
+function assertWindowsRichMatroskaProbe(probe) {
+  requireChapter(hasWindowsRichMatroskaStreams(probe) && probe.chapters.length === 2
+    && !probe.programs?.length && !probe.stream_groups?.length,
+  'This Matroska route needs H.264, AAC, SubRip, ASS, one TTF attachment and two flat chapters.');
+  const [,audio,subrip,ass,font] = probe.streams;
+  const boundedPrivate = stream => Number.isSafeInteger(stream.extradata_size) && stream.extradata_size > 0
+    && stream.extradata_size <= 65536 && /^SHA256:[a-f0-9]{64}$/i.test(stream.extradata_hash || '');
+  requireChapter(audio.profile === 'LC' && audio.sample_rate === '48000'
+    && audio.channels === 2 && audio.channel_layout === 'stereo' && boundedPrivate(audio)
+    && subrip.time_base === '1/1000' && ass.time_base === '1/1000'
+    && !subrip.extradata_size && subrip.extradata_hash === undefined && boundedPrivate(ass) && boundedPrivate(font)
+    && typeof font.tags?.filename === 'string' && font.tags.filename.length > 0
+    && font.tags.mimetype === 'application/x-truetype-font',
+  'The combined Matroska layout needs the measured AAC clock, subtitle types and TTF attachment header.');
+  assertFlatChapters(probe);
+}
+
+async function readWindowsChapterDisplays({ meta, probe, integer, text, rich = false }) {
+  if (rich) assertWindowsRichMatroskaProbe(probe);
+  else assertWindowsChapterProbe(probe);
   function only(parent, type) {
     const rows = parent.children.filter(node => node.type === type);
     requireChapter(rows.length === 1, 'The native chapter hierarchy or display is missing or ambiguous.', NATIVE_ERROR);
@@ -70,4 +101,5 @@ function assertWindowsTimedMatroskaProbe(probe) {
   return 'subrip';
 }
 
-module.exports = { WINDOWS_TIMED_MATROSKA, assertWindowsTimedMatroskaProbe, readWindowsChapterDisplays };
+module.exports = { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
+  assertWindowsRichMatroskaProbe, hasWindowsRichMatroskaStreams, readWindowsChapterDisplays };

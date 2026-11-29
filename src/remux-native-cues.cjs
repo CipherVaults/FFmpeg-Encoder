@@ -1,7 +1,8 @@
 'use strict';
 const {ToolError}=require('./process-runner.cjs'),{packetSync}=require('./remux-native-sync.cjs');
 const fail=(field,why)=>{throw new ToolError('REMUX_NATIVE_'+(field==='BlockFlags'?'BLOCK_FLAGS':field.toUpperCase()),'Matroska '+field+': '+why);};
-async function matroskaSeeking({meta,tracks,integer,subtitleIndex=null}){
+async function matroskaSeeking({meta,tracks,integer,subtitleIndexes=[]}){
+  const selectedSubtitles=new Set(subtitleIndexes);
   const nodes=meta.nodes,all=type=>nodes.filter(n=>n.type===type),one=(p,type,field,required=false)=>{const a=p.children.filter(n=>n.type===type);if(a.length>1||required&&!a.length)fail(field,'required unique native index field is missing or duplicated.');return a[0];};
   const value=async(p,type,field,required=false,fallback=0n)=>{const n=one(p,type,field,required);return n?integer(n):fallback;};
   const segments=all('0x18538067');if(segments.length!==1)fail('SeekHead','one segment is required for native seek offsets.');const segment=segments[0],top=segment.children;
@@ -30,7 +31,7 @@ async function matroskaSeeking({meta,tracks,integer,subtitleIndex=null}){
       // Omitted audio still needs exact native locators, but contributes no
       // target seek coverage. Probe kind alone cannot authorize another native
       // TrackType. The measured selected SubRip track binds every cue below.
-      const subtitle=candidateTrack.index===subtitleIndex&&candidateTrack.kind==='subtitle'&&candidateTrack.selected;
+      const subtitle=selectedSubtitles.has(candidateTrack.index)&&candidateTrack.kind==='subtitle'&&candidateTrack.selected;
       if(candidateTrack.kind!=='video'&&!subtitle&&!(candidateTrack.kind==='audio'&&candidateTrack.selected===false
         &&await value(candidateTrack.node,'0x83','CueTrack',true)===2n))fail('CueTrack','non-video cue packet ordinals have no proved target index/trim mapping.');
       const clusterNode=top.find(n=>n.type==='0x1f43b675'&&BigInt(n.start-segment.body)===cluster);if(!clusterNode)fail('CueClusterPosition','does not resolve to the start of a cluster.');
@@ -45,11 +46,11 @@ async function matroskaSeeking({meta,tracks,integer,subtitleIndex=null}){
       indexed.get(track).add(packet.ordinal);
     }
   }
-  if(subtitleIndex!==null){
-    const subtitle=tracks.find(t=>t.index===subtitleIndex&&t.kind==='subtitle'&&t.selected);
+  for(const index of selectedSubtitles){
+    const subtitle=tracks.find(t=>t.index===index&&t.kind==='subtitle'&&t.selected);
     if(!subtitle||indexed.get(subtitle.trackId).size!==byTrack.get(subtitle.trackId).length)
-      fail('CueTrack','the measured SubRip track needs exactly one located cue for every timed subtitle packet.');
+      fail('CueTrack','each measured subtitle track needs exactly one located cue for every timed packet.');
   }
-  return{streams:tracks.filter(t=>t.selected&&(t.kind==='video'||t.index===subtitleIndex)).map(t=>({index:t.index,indexed:[...indexed.get(t.trackId)]}))};
+  return{streams:tracks.filter(t=>t.selected&&(t.kind==='video'||selectedSubtitles.has(t.index))).map(t=>({index:t.index,indexed:[...indexed.get(t.trackId)]}))};
 }
 module.exports={matroskaSeeking};

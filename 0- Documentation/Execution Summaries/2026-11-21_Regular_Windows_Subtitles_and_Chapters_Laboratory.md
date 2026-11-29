@@ -105,3 +105,24 @@ This Q2m checkpoint covers two separate Full Windows remux shapes.
 Subtitle clipping remains component evidence. Other subtitle and chapter
 shapes, native Linux, visible UI acceptance and the Q2o speed targets
 require separate evidence.
+
+## Verify exact plain SubRip range carrier bytes
+
+Ahmed approved clipping a cue that crosses either trim boundary and listing the changed lines in record 47. The current Encode Time Range builder still refuses selected subtitle tracks. The Full Matroska Remux result above does not exercise that feature. [Owner decision](../47_Milestone_Q_Plan_2026-11-12.md#10-owner-decisions--november-14-2026-afternoon) · [Encode guard](../../src/encode-operation.cjs)
+
+The fixed Windows FFmpeg 9.1 pair read eight generated clipped cues through two inputs. A subtitle-only Matroska carrier preserved every packet's order, presentation timestamp, duration and payload SHA-256. Plain SRT returned six packets. It consumed a timestamp-shaped cue as a timestamp, deduplicated one exact repeat, normalized a CRLF and inserted an LF into a 4,100-byte line. Binary write and independent readback are therefore used for this carrier. The maintained writer accepts an original bounded clip and the corresponding source hash, and emits the exact original and rebased intervals of the changed cue ordinals. The disclosure carries times and ordinals only. The existing fixture report still holds its generated cue text.
+
+A separate command-line control encoded synthetic A/V and mapped the carrier as a second input. On the successful run, native Matroska readback confirmed all eight payloads, exact timing and original subtitle language `ara`, title `Source captions`, and both default and forced flags. An initial PCM-layout warning stopped the first attempt. A second attempt preserved the cue bytes but selected input video metadata. Readback preserved the observed wrong language and missing title. The successful retry mapped metadata from the intended absolute input subtitle index. The A/V source's subtitle text was deliberately different from the carrier. This test establishes the CLI composition and exposes the metadata hazard. It does not bind a clip to the same source or establish the regular service's A/V, source ownership or publication proof.
+
+| Controlled receipt | SHA-256 |
+| --- | --- |
+| Matroska versus SRT input carrier | `5333a6fd979d1f495890da156655a246e271faa3466c0e2e59128deaefd601f5` |
+| PCM-layout warning failure | `3e3a63b4471ee6101c3fae1951ddd1ace7b0a215c9ecac0e03989bd71af248a9` |
+| Wrong metadata selector failure | `aaba686d11fab082c835e690c46bf939f172dea7662e572d0a316e7be4cf759e` |
+| Separately sealed retained output readback | `248b2c1d1b1719445abfc25dd61f633fe327de34e6d14fe79dac1192de907c95` |
+| Corrected three-stream composition | `7cd340dbd41c1dafc00ff1d5386ae4c361eb437acd5ace6079a059a25b2e4784` |
+| Fresh 9.1 probe of the maintained writer's exact output | `3c45e45b84ff16481cb72bb58b788187993445591e749d7d616b803662af7436` |
+
+All controlled sessions closed their children and released their leases with zero app Starts. The maintained writer's fresh probe verified the complete eight-packet transcript with empty stderr. All 18 direct SubRip checks passed. The existing observational reader still takes a bounded 4 MiB Matroska snapshot. The same-source binding and qualified Windows and Linux service paths, full-length reader, disclosure wiring and explicit handling of an empty clip remain open.
+
+The final affected local run passed 99 controlled tests across SubRip, Encode planning and Remux evidence. Six separate Linux source and package-plan checks passed with the updated current source pins. The preserved 97 historical Linux producer pins and media qualification records retain their original scope. The hosted integration matrix includes the 18 SubRip checks.

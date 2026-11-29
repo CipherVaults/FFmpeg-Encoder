@@ -45,6 +45,7 @@ jobs:
           tests/operation-draft.test.cjs
           tests/operation-contract.test.cjs
           tests/operation-packet-range.test.cjs
+          tests/operation-subrip.test.cjs
           tests/diagnostics.test.cjs
           tests/remux-transport-seeking.test.cjs
       - name: Check shared chapter refusal before Start

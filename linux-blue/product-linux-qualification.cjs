@@ -321,8 +321,8 @@ const SOURCE_PINS = {
     "sha256": "fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226"
   },
   "src/operation-subrip.cjs": {
-    "bytes": 13754,
-    "sha256": "3fd2bd2dcf7d1c01f1dfb1dcd3a854dae33dfaf0bbfc7c022a4e43f19972027a"
+    "bytes": 17076,
+    "sha256": "524e39694b313f790b1f7e9cdd883b683c69af4ec4667e6539193c552fbafece"
   },
   "src/operation-telemetry.cjs": {
     "bytes": 18149,

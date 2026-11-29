@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { observeSubRip, clipSubRip, LIMITS } = require('../src/operation-subrip.cjs');
+const { observeSubRip, clipSubRip, buildSubRipRangeCarrier, LIMITS } = require('../src/operation-subrip.cjs');
 const { element: el, uint } = require('./helpers/matroska-fixture.cjs');
 const u = (id,n) => el(id,uint(n)), s = (id,v) => el(id,Buffer.from(v));
 const master = (id,children) => el(id,Buffer.concat(children));
@@ -39,11 +39,38 @@ test('overlap, simultaneous start and both-edge clipping preserve original physi
   assert.deepEqual(clipped(o,'1/5','1/2').clipped,[{ordinal:1,start:true,end:true},{ordinal:2,start:true,end:true},{ordinal:3,start:false,end:true}]);
   assert.deepEqual(clipped(o,'1/5','1/2').cues.map(c=>c.text),['one','two','three']);
 });
+
+test('the binary range carrier preserves literal and duplicate packets and exposes exact changed intervals', async () => {
+  const source = await observe(file([
+    block(10, 30, 'before'), block(35, 50, '42'), block(50, 65, 'line\r\nمرحبا'),
+    block(60, 75, '00:00:00,100 --> 00:00:00,105'), block(75, 80, 'x'.repeat(4100)),
+    block(85, 95, 'identical'), block(85, 95, 'identical'), block(95, 115, 'after'),
+  ]));
+  const plan = clipped(source, '1/50', '1/10');
+  const carrier = buildSubRipRangeCarrier(plan, source.sourceSha256);
+  const replay = await observe(carrier.bytes);
+  assert.equal(carrier.sha256, sha(carrier.bytes));
+  assert.deepEqual(carrier.bytes, buildSubRipRangeCarrier(plan, source.sourceSha256).bytes);
+  assert.deepEqual(replay.cues.map(({ startTicks, endTicks, text }) => [startTicks, endTicks, text]),
+    [['0','10','before'], ['15','30','42'], ['30','45','line\r\nمرحبا'],
+      ['40','55','00:00:00,100 --> 00:00:00,105'], ['55','60','x'.repeat(4100)],
+      ['65','75','identical'], ['65','75','identical'], ['75','80','after']]);
+  assert.deepEqual(carrier.changes, [
+    { ordinal: 1, start: true, end: false, original: { startTicks: '10', endTicks: '30', timestampScaleNs: '1000000' }, output: { startMs: '0', endMs: '10' } },
+    { ordinal: 8, start: false, end: true, original: { startTicks: '95', endTicks: '115', timestampScaleNs: '1000000' }, output: { startMs: '75', endMs: '80' } },
+  ]);
+  assert(Object.isFrozen(carrier.changes[0].original));
+  assert.throws(() => buildSubRipRangeCarrier({ ...plan }, source.sourceSha256), refusals('SUBRIP_CLIP_INVALID'));
+  assert.throws(() => buildSubRipRangeCarrier(plan, '0'.repeat(64)), refusals('SUBRIP_SOURCE_CHANGED'));
+  assert.throws(() => buildSubRipRangeCarrier(clipped(source, '1/1', '2/1'), source.sourceSha256), refusals('SUBRIP_CARRIER_EMPTY'));
+});
 test('native scale and cluster timestamp, nonzero origin, rational equivalent edges; no implicit source-zero assumption',async()=>{
   const o=await observe(file([block(-3,3,'test')],{scale:2000000,clock:500}));
   assert.deepEqual(clipped(o,'1990/2000','2004/2000').cues,[{ordinal:1,startMs:'0',endMs:'7',text:'test'}]);
   const hi=await observe(file([block(1,2,'big')],{clock:9007199254740993n}));
   assert.deepEqual(clipped(hi,'9007199254740994/1000','9007199254740995/1000').cues,[{ordinal:1,startMs:'0',endMs:'1',text:'big'}]);
+  const unrepresentable = clipped(hi, '0/1', '9007199254740995/1000');
+  assert.throws(() => buildSubRipRangeCarrier(unrepresentable, hi.sourceSha256), refusals('SUBRIP_CARRIER_CLOCK'));
 });
 test('no whole output millisecond: refuse rather than round; empty intersections explicit',async()=>{
   const o=await observe(file([block(0,1,'fine')],{scale:100000}));

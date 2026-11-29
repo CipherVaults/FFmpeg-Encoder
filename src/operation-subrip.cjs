@@ -10,6 +10,7 @@ const { MATROSKA_SCHEMA } = require('./remux-native-inventory.cjs');
 const LIMITS = Object.freeze({ sourceBytes: 4 * 1024 * 1024, elements: 65536, metadata: 16384,
   packets: 32768, tracks: 32, cues: 4096, cueBytes: 16384, textBytes: 512 * 1024 });
 const observations = new WeakSet();
+const clipSources = new WeakMap();
 const fail = (code,message) => { throw Object.assign(new Error(message),{code:'SUBRIP_'+code}); };
 const freeze = value => {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -176,6 +177,64 @@ function clipSubRip(observation,currentSourceSha256,startSeconds,endSeconds) {
     if(left||right)clipped.push({ordinal:c.ordinal,start:left,end:right});
     cues.push({ordinal:c.ordinal,startMs:outputMs(left?start:s),endMs:outputMs(right?end:e),text:c.text});
   }
-  return freeze({sourceSha256:observation.sourceSha256,track:observation.track,timeBase:'1/1000',cues,clipped,omitted});
+  const clip = freeze({sourceSha256:observation.sourceSha256,track:observation.track,timeBase:'1/1000',cues,clipped,omitted});
+  clipSources.set(clip, observation);
+  return clip;
 }
-module.exports={observeSubRip,clipSubRip,cueText,LIMITS};
+
+function ebmlElement(id, body) {
+  let width = 1;
+  const size = BigInt(body.length);
+  while (size >= (1n << BigInt(7 * width)) - 1n) width++;
+  let encoded = size | (1n << BigInt(7 * width));
+  const bytes = Buffer.alloc(width);
+  for (let index = width - 1; index >= 0; index--) {
+    bytes[index] = Number(encoded & 255n);
+    encoded >>= 8n;
+  }
+  return Buffer.concat([Buffer.from(id, 'hex'), bytes, body]);
+}
+
+function ebmlNumber(id, number) {
+  const hex = BigInt(number).toString(16);
+  return ebmlElement(id, Buffer.from(hex.length % 2 ? '0' + hex : hex, 'hex'));
+}
+
+// A binary, subtitle-only input retains payloads that FFmpeg's SRT demuxer
+// can reinterpret as timestamps, normalize or deduplicate. The carrier is
+// a temporary input, with source metadata and final output proof owned by
+// its eventual caller. It grants no workbench admission or execution.
+function buildSubRipRangeCarrier(clip, currentSourceSha256) {
+  const source = clipSources.get(clip);
+  if (!source) fail('CLIP_INVALID', 'Expected an original bounded subtitle clip.');
+  if (currentSourceSha256 !== source.sourceSha256) fail('SOURCE_CHANGED', 'The current source does not match the subtitle clip.');
+  if (!clip.cues.length) fail('CARRIER_EMPTY', 'An empty subtitle carrier has not been qualified.');
+
+  const master = (id, children) => ebmlElement(id, Buffer.concat(children));
+  const text = (id, value) => ebmlElement(id, Buffer.from(value, 'utf8'));
+  const header = master('1a45dfa3', [ebmlNumber('4286', 1), ebmlNumber('42f7', 1), ebmlNumber('42f2', 4),
+    ebmlNumber('42f3', 8), text('4282', 'matroska'), ebmlNumber('4287', 4), ebmlNumber('4285', 2)]);
+  const info = master('1549a966', [ebmlNumber('2ad7b1', 1000000),
+    text('4d80', 'FFmpeg Encoder'), text('5741', 'FFmpeg Encoder')]);
+  const tracks = master('1654ae6b', [master('ae', [ebmlNumber('d7', 1), ebmlNumber('73c5', 1),
+    ebmlNumber('83', 17), ebmlNumber('9c', 0), text('86', 'S_TEXT/UTF8')])]);
+  const clusters = clip.cues.map(cue => {
+    const start = BigInt(cue.startMs), end = BigInt(cue.endMs);
+    if (end * 1000000n > 0x7fff_ffff_ffff_ffffn) fail('CARRIER_CLOCK', 'The rebased subtitle exceeds the signed nanosecond clock.');
+    // Track number 1, relative time 0, and no lacing or other block flags.
+    const block = ebmlElement('a1', Buffer.concat([Buffer.from([0x81, 0, 0, 0]), Buffer.from(cue.text, 'utf8')]));
+    return master('1f43b675', [ebmlNumber('e7', start), master('a0', [block, ebmlNumber('9b', end - start)])]);
+  });
+  const bytes = Buffer.concat([header, master('18538067', [info, tracks, ...clusters])]);
+  const byOriginal = new Map(source.cues.map(cue => [cue.ordinal, cue]));
+  const byClipped = new Map(clip.cues.map(cue => [cue.ordinal, cue]));
+  const changes = clip.clipped.map(change => {
+    const before = byOriginal.get(change.ordinal), after = byClipped.get(change.ordinal);
+    return { ...change,
+      original: { startTicks: before.startTicks, endTicks: before.endTicks, timestampScaleNs: source.timestampScaleNs },
+      output: { startMs: after.startMs, endMs: after.endMs } };
+  });
+  return { bytes, sha256: createHash('sha256').update(bytes).digest('hex'), changes: freeze(changes) };
+}
+
+module.exports={observeSubRip,clipSubRip,buildSubRipRangeCarrier,cueText,LIMITS};

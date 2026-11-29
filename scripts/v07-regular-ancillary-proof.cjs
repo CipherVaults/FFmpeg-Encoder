@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { observeSubRip, clipSubRip } = require('../src/operation-subrip.cjs');
+const { observeSubRip, clipSubRip, buildSubRipRangeCarrier } = require('../src/operation-subrip.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
 const { EncoderService } = require('../src/encoder-service.cjs');
 const { createOperationControls } = require('../src/operation-controls.cjs');
@@ -244,10 +244,14 @@ async function run(previous, priorSubtitles, chapterSeed) {
       assert.deepEqual(planned, EXPECTED_CLIP);
       assert.throws(() => clipSubRip(report.subtitleSource.subtitles, report.subtitleSource.pin.sha256, '1/2000', '3/2'),
         { code: 'SUBRIP_BOUNDARY_INEXACT' });
-      const clipText = here('clipped.srt'), clipFile = here('clipped-component.mkv');
-      await io.writeFile(clipText, srt(planned), { flag: 'wx' });
-      await generate(session, clipFile, 'srt', clipText);
-      report.subtitleClip = { plan, actual: await inspectFile(session, clipFile, planned) };
+      const clipInput = here('clipped-carrier.mkv'), clipFile = here('clipped-component.mkv');
+      const carrier = buildSubRipRangeCarrier(plan, report.subtitleSource.pin.sha256);
+      await io.writeFile(clipInput, carrier.bytes, { flag: 'wx' });
+      const carrierPin = await hashFile(clipInput);
+      assert.equal(carrierPin.sha256, carrier.sha256);
+      await generate(session, clipFile, 'matroska', clipInput);
+      assert.deepEqual(await hashFile(clipInput), carrierPin);
+      report.subtitleClip = { plan, carrier: { pin: carrierPin, changes: carrier.changes }, actual: await inspectFile(session, clipFile, planned) };
       const styled = here('styled.srt'), styledFile = here('styled.mkv');
       await io.writeFile(styled, srt([[0, 100, '<i>styled text</i>']]), { flag: 'wx' });
       await generate(session, styledFile, 'srt', styled);

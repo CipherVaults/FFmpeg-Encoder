@@ -1,0 +1,92 @@
+name: Linux Noble Base input proof
+
+on:
+  push:
+    branches: [codex/v0.7-windows-integration]
+    paths:
+      - '.github/workflows/linux-noble-base.yml'
+      - 'scripts/ubuntu-lock/base_inventory.py'
+      - 'scripts/ubuntu-lock/test_base_inventory.py'
+      - 'scripts/ubuntu-lock/resolver.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-noble-base-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base-inventory:
+    name: Verify signed Noble Base and read package status
+    if: github.repository == 'CipherVaults/FFmpeg-Encoder'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the exact integration revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test the bounded archive reader
+        working-directory: scripts/ubuntu-lock
+        run: python3 -B -m unittest -v test_base_inventory
+      - name: Verify the signed upstream archive and package-status member
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch=$(mktemp -d -- "$RUNNER_TEMP/ffmpeg-noble.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -- "$scratch/gpg"
+          release=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release
+          name=ubuntu-base-24.04.5-base-amd64.tar.gz
+          signer=843938DF228D22F7B3742BC0D94AA3F0EFE21092
+          archive_sha=e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86
+
+          fetch() {
+            local url=$1 name=$2 bytes=$3 sha=$4
+            curl --disable --proto '=https' --fail --silent --show-error --max-time 90 \
+              --max-filesize "$bytes" --output "$scratch/$name" "$url"
+            [[ $(stat --printf '%s' -- "$scratch/$name") == "$bytes" ]]
+            printf '%s  %s\n' "$sha" "$scratch/$name" | sha256sum --check --strict
+          }
+
+          fetch "$release/SHA256SUMS" SHA256SUMS 1884 \
+            30f23cec3a46679bcf21dbe0c0a0ab51440e9b2f5ac69b3ae1d4a7a71c0ffc69
+          fetch "$release/SHA256SUMS.gpg" SHA256SUMS.gpg 833 \
+            5164e25bab9ff0467fc83415c8f759bb79cbd4e0264b9a11f49ff1e6a10a4c1f
+          fetch https://archive.ubuntu.com/ubuntu/project/ubuntu-archive-keyring.gpg ubuntu.gpg 3607 \
+            80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31
+          gpgv --homedir "$scratch/gpg" --keyring "$scratch/ubuntu.gpg" --status-fd 1 \
+            "$scratch/SHA256SUMS.gpg" "$scratch/SHA256SUMS" > "$scratch/signature-status"
+          awk -v fpr="$signer" '
+            $1 == "[GNUPG:]" && $2 == "VALIDSIG" { n++; if ($3 == fpr && $NF == fpr) m++ }
+            $1 == "[GNUPG:]" && $2 ~ /^(BADSIG|ERRSIG|REVKEYSIG|EXPKEYSIG|EXPSIG|NO_PUBKEY)$/ { bad++ }
+            END { exit !(n == 1 && m == 1 && bad == 0) }
+          ' "$scratch/signature-status"
+          awk -v file="$name" -v sha="$archive_sha" '
+            $2 == file || $2 == "*" file { n++; if ($1 == sha) m++ }
+            END { exit !(n == 1 && m == 1) }
+          ' "$scratch/SHA256SUMS"
+          fetch "$release/$name" "$name" 30028293 "$archive_sha"
+          echo "Detached signature verified for $signer"
+
+          python3 -IB - "$scratch/$name" "$archive_sha" <<'PY'
+          import pathlib
+          import sys
+
+          module_dir = pathlib.Path.cwd() / "scripts" / "ubuntu-lock"
+          sys.path.insert(0, str(module_dir))
+          import base_inventory
+
+          archive = {"bytes": 30028293, "sha256": sys.argv[2]}
+          paragraphs = base_inventory.load_paragraphs(module_dir / "resolver.py")
+          inventory, _ = base_inventory.inspect_unverified(sys.argv[1], archive, paragraphs)
+          if (inventory["statusBytes"], inventory["statusSha256"], len(inventory["packages"])) != (
+              86835, "5579ea756917a8f07dcc675f85ae1073db61977f1d91353e617f9acdab4a7340", 91
+          ):
+              raise RuntimeError("Unexpected status member")
+          print("Package status bytes:", inventory["statusBytes"])
+          print("Package status SHA-256:", inventory["statusSha256"])
+          print("Installed package tuples:", len(inventory["packages"]))
+          print("Archive headers checked:", inventory["members"])
+          PY

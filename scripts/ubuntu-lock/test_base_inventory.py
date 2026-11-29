@@ -9,6 +9,12 @@ def archive(entries):
   for name,data,typ in entries:
    x=tarfile.TarInfo(name);x.type=typ;x.size=len(data);t.addfile(x,io.BytesIO(data))
  return gzip.compress(b.getvalue())
+def pax_row(key,value):
+ body=f'{key}={value}\n'.encode('ascii')
+ size=len(body)+2
+ while size!=len(body)+len(str(size))+1:size=len(body)+len(str(size))+1
+ return str(size).encode('ascii')+b' '+body
+
 class Tests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.tmp.name);self.parser=m.load_paragraphs(PARSER)
@@ -49,6 +55,24 @@ class Tests(unittest.TestCase):
   r,b=self.check(self.good());self.assertFalse(r['ready']);self.assertIn('unverified',r['authentication']);self.assertEqual(b,STATUS);self.assertEqual(r['packages'][0]['Essential'],'yes')
  def test_root_directory_header(self):
   r,_=self.check(archive([('./',b'',tarfile.DIRTYPE),('var/lib/dpkg/status',STATUS,tarfile.REGTYPE)]));self.assertEqual(r['members'],2)
+ def test_pax_timestamps_do_not_replace_the_raw_selected_member(self):
+  pax=pax_row('atime','1790000000.123456789')+pax_row('ctime','1790000001')+pax_row('mtime','-1.5')
+  r,b=self.check(archive([('var/lib/dpkg/PaxHeaders/status',pax,tarfile.XHDTYPE),('var/lib/dpkg/status',STATUS,tarfile.REGTYPE)]))
+  self.assertEqual(r['members'],2);self.assertEqual(b,STATUS)
+ def test_pax_rejects_overrides_and_invalid_timestamp_records(self):
+  invalid=[pax_row('path','notes.txt'),pax_row('linkpath','notes.txt'),pax_row('size','8'),pax_row('mtime','later'),
+   b'99 mtime=1\n',pax_row('ctime','1')+pax_row('ctime','2')]
+  for payload in invalid:
+   with self.subTest(payload=payload),self.assertRaisesRegex(AssertionError,'PAX_TIME_RECORD|PAX_DUPLICATE_FIELD'):
+    self.check(archive([('var/lib/dpkg/PaxHeaders/status',payload,tarfile.XHDTYPE),('var/lib/dpkg/status',STATUS,tarfile.REGTYPE)]))
+ def test_pax_must_precede_one_matching_member(self):
+  extension=('var/lib/dpkg/PaxHeaders/status',pax_row('mtime','1'),tarfile.XHDTYPE)
+  for entries,error in (([extension],'PAX_NO_MEMBER'),([extension,extension],'PAX_NO_MEMBER'),
+    ([extension,('notes.txt',b'',tarfile.REGTYPE)],'PAX_MEMBER_NAME')):
+   with self.subTest(error=error),self.assertRaisesRegex(AssertionError,error):self.check(archive(entries))
+ def test_global_pax_still_refused(self):
+  with self.assertRaisesRegex(AssertionError,'TAR_EXTENSION'):
+   self.check(archive([('PaxHeaders/global',pax_row('mtime','1'),tarfile.XGLTYPE),('var/lib/dpkg/status',STATUS,tarfile.REGTYPE)]))
  def test_sparse_extension_refused(self):
   with self.assertRaisesRegex(AssertionError,'TAR_EXTENSION'):self.check(archive([('var/lib/dpkg/status',b'',tarfile.GNUTYPE_SPARSE)]))
  def test_no_auth_boolean_or_unbound_activation(self):

@@ -81,6 +81,20 @@ def valid_version(value):
  else:upstream=value
  return re.fullmatch(r'[0-9][A-Za-z0-9.+~\-]*',upstream) is not None
 
+def read_pax_times(stream, size):
+ """Consume only timestamps. No field may change how a member is read."""
+ assert 0<size<=512,'PAX_SIZE'
+ payload=stream.exact(size)
+ seen=set();offset=0
+ while offset<len(payload):
+  match=re.match(rb'([1-9][0-9]{0,2}) (atime|ctime|mtime)=(-?[0-9]{1,20}(?:[.][0-9]{1,9})?)\n',payload[offset:])
+  assert match and int(match[1])==match.end(),'PAX_TIME_RECORD'
+  key=match[2]
+  assert key not in seen,'PAX_DUPLICATE_FIELD'
+  seen.add(key);offset+=match.end()
+ assert not any(stream.exact((-size)%512)),'PAX_PADDING'
+
+
 def inspect_unverified(path,expected,paragraphs,seconds=60):
  """Pure metadata inspection; pins are identity, NOT signature authentication."""
  assert set(expected)=={'bytes','sha256'} and type(expected['bytes'])is int and 0<expected['bytes']<=COMPRESSED_CAP
@@ -89,10 +103,11 @@ def inspect_unverified(path,expected,paragraphs,seconds=60):
  end=time.monotonic()+seconds;h=open_owned(path,COMPRESSED_CAP)
  try:
   assert h[2][2]==expected['bytes'],'ARCHIVE_SIZE'
-  s=GzipStream(h[0],end);selected=None;seen=set();count=0
+  s=GzipStream(h[0],end);selected=None;seen=set();count=0;pax_name=None
   while True:
    raw=s.exact(512)
    if raw==bytes(512):
+    assert pax_name is None,'PAX_NO_MEMBER'
     assert s.exact(512)==bytes(512),'TAR_END_MARKER'
     while True:
      b=s.read(65536)
@@ -109,9 +124,19 @@ def inspect_unverified(path,expected,paragraphs,seconds=60):
     assert rawname in (b'.',b'./') and not rawprefix,'TAR_PATH'
     name='.'
    else:assert name and not name.startswith('/') and all(x not in ('','..','.') for x in name.rstrip('/').split('/')),'TAR_PATH'
-   assert name not in seen,'DUPLICATE_MEMBER';seen.add(name)
    assert 0<=info.size<=EXPANDED_CAP,'MEMBER_SIZE'
-   # Fail closed on PAX/GNU extensions rather than interpreting hidden overrides.
+   if info.type==tarfile.XHDTYPE:
+    assert pax_name is None,'PAX_NO_MEMBER'
+    read_pax_times(s,info.size)
+    pax_name=name
+    continue
+   if pax_name is not None:
+    parent,_,basename=name.rpartition('/')
+    prefix=parent+'/' if parent else ''
+    assert pax_name==prefix+'PaxHeaders/'+basename,'PAX_MEMBER_NAME'
+    pax_name=None
+   assert name not in seen,'DUPLICATE_MEMBER';seen.add(name)
+   # Global PAX and GNU extensions can override the raw member interpretation.
    assert info.type in (tarfile.REGTYPE,tarfile.AREGTYPE,tarfile.DIRTYPE,tarfile.SYMTYPE,tarfile.LNKTYPE),'TAR_EXTENSION_OR_SPECIAL'
    if not info.isreg():assert info.size==0,'NONREGULAR_PAYLOAD'
    if name in ('var','var/lib','var/lib/dpkg'):assert info.isdir(),'STATUS_ANCESTOR_TYPE'

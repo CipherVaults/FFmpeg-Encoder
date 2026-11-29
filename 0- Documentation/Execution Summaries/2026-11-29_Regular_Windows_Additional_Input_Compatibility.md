@@ -148,3 +148,17 @@ The A short-tail source and a distinct two-AAC input refused before Start. Each 
 | M | `15780a89` | `8d6fcdbf09ae64e5db200918f9add6916b12058615c1eec521d05fa25a369f9e` |
 | A | `c0ef7c3a` | `2d5187741f83ef002be8b1127b829ebfcbc88d8aec74c3f77a8aa122e93b8797` |
 | Two-AAC Prepare refusal | `be5a2df4` | `885284b8b8decffa64e1e10f1e4757f6bc195384096397e66cfe5d84b986e991` |
+
+## Verify the restored short AAC tail through the prospective service
+
+Both hosted platform jobs passed on the exact regular MOV commit `d224e01bb9dc996bfbc7ad433bdcfe9277c6a44d`, including the scoped ISO Remux checks. [Hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46260440969)
+
+A prospective single-AAC service used a test wrapper on one project-owned MP4. After the copy child closed, the wrapper preserved the original owned baseline and restored the native AAC timing inside the held stage. The ordinary service then collected and validated the corrected stage and performed protected publication. Independent readback matched all 7,289,550 movie-data bytes between baseline and saved output. Only the AAC timing and media-duration atoms, plus enclosing lengths, changed. Validation matched all 300 video and 470 AAC packets, every measured PTS, DTS and duration, and 480,000 decoded stereo sample frames across four matching PCM windows. The independent audit joined the saved file, provenance checksums, diagnostics chain and all 22 evidence artifacts.
+
+A separate control restored the same stage and then added one tick to its AAC media-header duration. The ordinary service withheld it with `REMUX_MEDIA_DURATION_UNEXPECTED`. Both wrappers closed all 16 children and released the lease. The earlier test that hooked the wrong invocation role remains failed with no saved output. These show the validation boundary for one owned source shape. The default application has no MP4 stage restoration.
+
+| Held receipt | Run | SHA-256 |
+| --- | --- | --- |
+| First integration hook failure | `b188f7c0` | `561dd2c4fa44440cc7ecf69274ddc63fad1f67637e35746cf9e01242b18b9111` |
+| Prospective restored-stage save | `8b3f7d9e` | `1fc09277aab866a08c8ce91d6f43f2008e63e034be7aa3f524cc5caf7b84d429` |
+| One-tick native-duration refusal | `f4c7825b` | `e5cb080f4e458f73c556023c9205c5861685b6ebaa263cb2e56dba4e197c74d2` |

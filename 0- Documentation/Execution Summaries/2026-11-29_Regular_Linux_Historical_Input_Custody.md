@@ -345,3 +345,19 @@ Two independent readers derived the same 798 first-touch existing blob IDs from 
 | Chromium first-touch plan | `e1789f5ea63a0908ef2e71fb5e0c58d63aa37ce066625aa6a5689a130627bc4a` |
 | Chromium requested blob IDs | `8b3abf4e917ccc473f369ea08126894fbef212a29976176bd8e77f21a0ad463d` |
 | Chromium partial direct readback | `32d5eccd03a4fc98cb12738071b4e9f2dd1cd777e6a85960bcf6e8986b438fb7` |
+
+### Complete the pinned Chromium patch replay
+
+The official Chromium GitHub mirror matched the pinned commit and root tree. A known blob matched bytes from the held official source. Thirty-four small authenticated read queries recovered the 544 missing objects, each rehashed as a Git blob before intake. The joined database re-read the 254 retained direct objects and all mirror objects offline. All 798 preimages now match, totaling 31,569,815 bytes. The earlier transport timeouts, HTTP 429 and partial intake remain preserved. [Pinned Chromium mirror](https://github.com/chromium/chromium/tree/2c592105bbcd9490a9894df48d0fe59b2c512651) · [GitHub Git blob fields](https://docs.github.com/en/graphql/reference/git#blob)
+
+A private cached Git index and a separate raw-byte replay passed all 272 patches, 1,067 change sections and 2,192 text hunks. Every full preimage and postimage ID and recorded mode matched. Both replays had zero offsets. The one rename changes an intermediate addition; the final overlay modifies 798 existing paths and adds 65. The raw verifier's first attempt refused the rename's explicit `100644` mode. Its preserved successor verified that the declared mode equals the prior mode and completed an independent fresh readback. [Ordered Electron patch list](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/chromium/.patches)
+
+Both methods produced tree `b36abd85da457e58d1b3c98a5862d6e3446ffe6e` and the same 65,183,402-byte manifest for 497,370 leaf paths. The output object store binds the 863 changed files to verified bodies. The base tree anchors the remaining path identities. Unchanged promised source bodies, the 270 nested source trees and the realized Electron build still need separate custody and verification. Fresh app engine and package qualification remain open.
+
+| Local custody record | SHA-256 |
+| --- | --- |
+| Complete preimage intake | `97a56ee5b70650e2fe8f3975e570bde55d4ad704609967356ffe1462dca84f1a` |
+| Cached Git index replay | `f700db1fd70741cbacfb2dbef0064d65cb559931cdab9faee47321521327c5e7` |
+| Independent raw-byte replay | `c83b066c4f6daa912f551ef55fd97af91fedc0a0c14e0a3fb5c351eb9a148de4` |
+| Preserved first raw-verifier refusal | `af22753c4bc755f18ba61941a3841f2087a36972ea36cdc0167df2a21644ac48` |
+| Complete patched Chromium manifest | `7bf9fc437996d15ba6bc233679184af9b660578be0ed1b9f5a18432ab02165bc` |

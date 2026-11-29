@@ -404,3 +404,32 @@ Six named credits entries were reopened from the exact Electron Linux ZIP. Both 
 | Highway pinned tree | `554a997f8a2f745be5cdc85ff7178725862d8d0c9bd17eb4b1a8c82166538a9c` |
 | Skia patched tree | `514164ff948e39995497bfa6468bc6a09ee7392d152cb792c6153251bce024e4` |
 | Shipped credits section identity and source comparison | `3a4fd392e48693bb95c3cdbb6c77bd9a119d14108c356656bc94b1c5453d3e4d` |
+
+### Verify the LevelDB production source dependencies
+
+The pinned Electron production target depends directly on Chromium's LevelDB target. Its fixed Chromium rules select the LevelDB source and the RE2, CRC32C and Snappy dependencies. All four official shallow stores matched the independently read commit and root tree. Strict Git verification and fresh offline readback covered 387 leaf paths, 6,111,567 source bytes, and every pack and named notice. All 184 literal source paths in the four Chromium build wrappers resolve to the held snapshots. The seven nested source pointers remain recorded. None is directly referenced by those literal wrapper source paths. [Fixed Electron build rules](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/BUILD.gn#L588) · [Pinned Chromium DEPS](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/DEPS)
+
+| Dependency | Exact source commit | Exact root tree |
+| --- | --- | --- |
+| LevelDB | `7ee830d02b623e8ffe0b95d59a74db1e58da04c5` | `3da4be7481faec7a2103432e0ed8f0aeaa00cc3a` |
+| RE2 | `972a15cedd008d846f1a39b2e88ce48d7f166cbd` | `c32c4a66c2376aa0b32d6313346dd0e41dabe93d` |
+| CRC32C | `2bbb3be42e20a0e6c0f7b39dc07dc863d9ffbc07` | `8de2c11aa592e981680c7474f9e858814020acae` |
+| Snappy | `32ded457c0b1fe78ceb8397632c416568d6714a0` | `b7e02e09ad4a56bdaf5b4117f88f9214dae47700` |
+
+The pinned DEPS and Chromium Git pointer agree on RE2. Its wrapper README names an older revision. The hold includes the README and a byte-identical match between the wrapper license and the exact source license. The sealed source receipt is `8219cbb1af6b0a1e47f539d663b27266ef4aa547da027e2c473eba3d9679d8ca`. These are source and fixed build-rule checks. The realized Electron build and final source delivery still need verification.
+
+### Prepare the exact private Linux engine handoff
+
+Both hosted Noble job logs independently identified the same five files. An offline checker reproduced the combined configuration SHA-256 from the three ordered ASCII filename-and-hash rows separated by line feeds. It accepts only the exact received file hashes and rechecks their identities against the held handles and ordinary named staging paths. The matching inert fixture passed. The changed configuration, missing pair member and hard-linked binary fixtures were refused. The first stricter fixture run was preserved after Windows returned different change times through named and held stat calls. The successor compares change time within each API and verifies the shared identity at the crossing. The checker performs byte verification. The actual engine handoff and clean-target loader evidence remain open. [Paired hosted jobs](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46229704979)
+
+| Private handoff file | SHA-256 |
+| --- | --- |
+| `ffmpeg` | `0bda40fd4ce5f39321f5aa5a69a1aba42ce72a8fa246470777c3153d62d15dc0` |
+| `ffprobe` | `97fba1d88bb8bbec6d3cc85aa2597075a676fb25413d24b3a9489c09452b9383` |
+| `config.h` | `0a26d4c4c1bcf77f08538e37949e802ffe799fc9daffd086ed3d883c149b63ac` |
+| `config_components.h` | `7bcb9414b8567de14f87954d96bdda3f3bfe9f784105fddea369c8dbe37eeafb` |
+| `ffbuild/config.mak` | `db4c32f7cf89ea37726e1be512a9c9d2bfdae6347b4c20e91adb959a2bb5ebc8` |
+
+The checker fixture receipt is `0cef907c8944b076fc83427f689bc784724fac60277bfbb96d5f696365f1e067`. The combined hosted configuration record is `b2ecd562f085075afa9a724bdcf6e2bda9044435e9a1dd7b86f7a6be6d9b0aba`. Private intake still needs the named build and handoff route, the actual five files, and their build, source, and notice records. The successor builds link dav1d and SVT-AV1 statically. Both reported the same dynamic system library set including `libmvec.so.1`. The reviewed rebind must carry that loader and source/notice delta through current route policy, the regular Linux shell and service, and the package inventory.
+
+The existing audit-only ASAR fixture passed on Windows at `8758aa67e07d6bcb025f43d0fea9736ec81267e8` with Node 24.14.0 and the installed ASAR 4.3.0. It verified the exact member set and whole archive identity, refused missing or mismatched member claims, and closed its isolated fixture directory. Receipt `b9768b9c9065d1118abbc58f2c1d5fd51b8a2fe7808f44bc71c937ed7387c56d` covers the inert audit fixture. Exact native package qualification remains due.

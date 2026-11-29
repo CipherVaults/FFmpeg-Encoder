@@ -797,3 +797,17 @@ A read-only local comparison used the current verified Windows 9.1 pair. Four pa
 Two readers classified the saved proof invocations by exact argument role and bound the three high observations to their own admission and proof-complete times. The two output children overlap, so the elapsed span from first output-proof admission to last output proof is counted once. Assigning zero time to that entire span still leaves all three high runs at 5.806, 7.528 and 5.079 seconds against their 4.725-second envelope. Taking the entire hashed source packet window to zero as well leaves one high run at 5.540 seconds. These are optimistic subtractions from retained measurements. The full verification route remains in use.
 
 The original exact wide fit remains 16.529 s/GB, with 2.877 seconds excess high-to-low spread at the frozen 6 s/GB criterion. A simple change confined to either proof stage has insufficient observed headroom. The test-only source split still has exact proof for one fixed fixture and only an optimistic timing estimate. Keep the measured miss and the separate seek result. The independent arithmetic is sealed as SHA-256 `ed6fd78475b72defb25f17138d7daf563a0cb6388187919f69be802b57b866ee` and covers the saved run `6cba4e28-d6f7-4b79-b16c-ba57acea4703`.
+
+## Measure reuse of MP4 read windows across sample boundaries
+
+The test-only variant copied spanning samples from the same demand-loaded, aligned windows already used for neighboring samples. It retained an owned output buffer for every sample and fell back to exact positional reads when input positions reversed. Both arms passed synthetic ownership, reversal, short-read, cancellation, and EOF controls.
+
+The isolated replay compared the current and crossing-window readers across the three sealed wide outputs. All 30 arms, including six warmups, reproduced the full 4,614-packet proof and both endpoint clips. No new app job, publication or media child ran. All observed seals held and the lease released. The first preflight stopped before reading output when one written source hash was incomplete. That receipt, SHA-256 `89ff535f79fda71082252c32c42ad049ca43f2c66d3b56af7376064d9b8ba598`, is preserved.
+
+| Saved fixture | Current median | Crossing-window median | Current → crossing read calls |
+| --- | ---: | ---: | ---: |
+| High | 565.777 ms | 555.546 ms | 534 → 268 |
+| Middle | 302.421 ms | 302.448 ms | 197 → 99 |
+| Low | 162.696 ms | 175.492 ms | 25 → 13 |
+
+The high case requested 54,371,559 fewer bytes. The isolated median high-to-low spread fell by 23.027 ms, partly because the low replay slowed. That change is small against the retained 2.877 s full-service deficit. Continue using the current production reader. The wider full-service result remains 16.529 s/GB against the 6 s/GB target. The completed replay receipt is `e1d2d7c5407c314663cb25aa81ee09128d63a274ee600c85e9323687ce003752`.

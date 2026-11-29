@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { observeSubRip, clipSubRip, buildSubRipRangeCarrier } = require('../src/operation-subrip.cjs');
+const { observeSubRip, clipSubRip, buildSubRipRangeCarrier, verifySubRipRangeTranscript } = require('../src/operation-subrip.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
 const { EncoderService } = require('../src/encoder-service.cjs');
 const { createOperationControls } = require('../src/operation-controls.cjs');
@@ -251,7 +251,11 @@ async function run(previous, priorSubtitles, chapterSeed) {
       assert.equal(carrierPin.sha256, carrier.sha256);
       await generate(session, clipFile, 'matroska', clipInput);
       assert.deepEqual(await hashFile(clipInput), carrierPin);
-      report.subtitleClip = { plan, carrier: { pin: carrierPin, changes: carrier.changes }, actual: await inspectFile(session, clipFile, planned) };
+      const actual = await inspectFile(session, clipFile, planned);
+      const sourceAfter = await hashFile(source);
+      assert.deepEqual(sourceAfter, report.subtitleSource.pin);
+      const transcript = verifySubRipRangeTranscript(plan, sourceAfter.sha256, actual.subtitles, actual.pin.sha256);
+      report.subtitleClip = { plan, carrier: { pin: carrierPin, changes: carrier.changes }, actual, transcript };
       const styled = here('styled.srt'), styledFile = here('styled.mkv');
       await io.writeFile(styled, srt([[0, 100, '<i>styled text</i>']]), { flag: 'wx' });
       await generate(session, styledFile, 'srt', styled);

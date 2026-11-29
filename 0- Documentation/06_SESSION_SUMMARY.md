@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — same-source subtitle cues and Rust input locks
+
+The current subtitle verifier matched five complete native cues and 36 staged video frames against one held source. A language mismatch with identical cues refused. Four controlled Windows 9.1 children closed and the final code matched the retained files without new tools. Linux source custody matched 1,161 vendored files, four exact upstream files and the independent stage0 pin. These results leave service admission, native Cancel, throughput, private Linux engine intake, clean-target proof and exact packages open. [Subtitle evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#verify-the-staged-cues-against-the-same-source) · [Rust custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-held-standard-library-vendor-files-and-bootstrap-input-locks)
+
 # 📘 Session checkpoint — November 29, 2026 — Resolve compatibility
 
 Three authorized exports reproduced the timed-track refusals, and a second normal Encode attempt isolated a color error on an A/V-only copy. One exact sample produced a verified A/V-only MP4. The corrected color-labeled scratch copy passed normal CPU Encode. The remade timecode track changed native metadata and remains an incomplete preservation result. [Resolve evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md)

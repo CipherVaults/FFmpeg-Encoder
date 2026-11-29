@@ -200,15 +200,20 @@ function ebmlNumber(id, number) {
   return ebmlElement(id, Buffer.from(hex.length % 2 ? '0' + hex : hex, 'hex'));
 }
 
+function requireCarrierSource(clip, currentSourceSha256) {
+  const source = clipSources.get(clip);
+  if (!source) fail('CLIP_INVALID', 'Expected an original bounded subtitle clip.');
+  if (currentSourceSha256 !== source.sourceSha256) fail('SOURCE_CHANGED', 'The current source does not match the subtitle clip.');
+  if (!clip.cues.length) fail('CARRIER_EMPTY', 'An empty subtitle carrier has not been qualified.');
+  return source;
+}
+
 // A binary, subtitle-only input retains payloads that FFmpeg's SRT demuxer
 // can reinterpret as timestamps, normalize or deduplicate. The carrier is
 // a temporary input, with source metadata and final output proof owned by
 // its eventual caller. It grants no workbench admission or execution.
 function buildSubRipRangeCarrier(clip, currentSourceSha256) {
-  const source = clipSources.get(clip);
-  if (!source) fail('CLIP_INVALID', 'Expected an original bounded subtitle clip.');
-  if (currentSourceSha256 !== source.sourceSha256) fail('SOURCE_CHANGED', 'The current source does not match the subtitle clip.');
-  if (!clip.cues.length) fail('CARRIER_EMPTY', 'An empty subtitle carrier has not been qualified.');
+  const source = requireCarrierSource(clip, currentSourceSha256);
 
   const master = (id, children) => ebmlElement(id, Buffer.concat(children));
   const text = (id, value) => ebmlElement(id, Buffer.from(value, 'utf8'));
@@ -237,4 +242,29 @@ function buildSubRipRangeCarrier(clip, currentSourceSha256) {
   return { bytes, sha256: createHash('sha256').update(bytes).digest('hex'), changes: freeze(changes) };
 }
 
-module.exports={observeSubRip,clipSubRip,buildSubRipRangeCarrier,cueText,LIMITS};
+// Compare independently observed native output to the original clip. The
+// caller owns source/output handles and the output-track mapping. Container
+// track numbers and UIDs can change when the two inputs are muxed together.
+function verifySubRipRangeTranscript(clip, currentSourceSha256, staged, stagedSha256) {
+  const source = requireCarrierSource(clip, currentSourceSha256);
+  if (!observations.has(staged) || staged.sourceSha256 !== stagedSha256)
+    fail('OUTPUT_UNBOUND', 'Expected a native subtitle observation bound to the current stage.');
+
+  const metadataKeys = Object.keys(source.track).filter(key => key !== 'number' && key !== 'uid');
+  if (metadataKeys.some(key => staged.track[key] !== source.track[key]))
+    fail('OUTPUT_TRACK', 'The staged subtitle track changed its language, name, codec or disposition.');
+  if (staged.cues.length !== clip.cues.length)
+    fail('OUTPUT_COUNT', 'The staged subtitle event count differs from the prepared clip.');
+  const scale = BigInt(staged.timestampScaleNs);
+  for (const [i, expected] of clip.cues.entries()) {
+    const actual = staged.cues[i];
+    if (BigInt(actual.startTicks) * scale !== BigInt(expected.startMs) * 1000000n
+        || BigInt(actual.endTicks) * scale !== BigInt(expected.endMs) * 1000000n)
+      fail('OUTPUT_CLOCK', 'A staged subtitle interval differs from the prepared clip at cue ' + (i + 1) + '.');
+    if (actual.text !== expected.text) fail('OUTPUT_TEXT', 'The staged subtitle text differs from the prepared clip at cue ' + (i + 1) + '.');
+  }
+  return freeze({ sourceSha256: source.sourceSha256, stagedSha256, stageTrackNumber: staged.track.number,
+    cueCount: staged.cues.length, clippedOrdinals: clip.clipped.map(cue => cue.ordinal), omittedOrdinals: [...clip.omitted] });
+}
+
+module.exports={observeSubRip,clipSubRip,buildSubRipRangeCarrier,verifySubRipRangeTranscript,cueText,LIMITS};

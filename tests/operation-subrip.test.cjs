@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { observeSubRip, clipSubRip, buildSubRipRangeCarrier, LIMITS } = require('../src/operation-subrip.cjs');
+const { observeSubRip, clipSubRip, buildSubRipRangeCarrier, verifySubRipRangeTranscript, LIMITS } = require('../src/operation-subrip.cjs');
 const { element: el, uint } = require('./helpers/matroska-fixture.cjs');
 const u = (id,n) => el(id,uint(n)), s = (id,v) => el(id,Buffer.from(v));
 const master = (id,children) => el(id,Buffer.concat(children));
@@ -71,6 +71,42 @@ test('native scale and cluster timestamp, nonzero origin, rational equivalent ed
   assert.deepEqual(clipped(hi,'9007199254740994/1000','9007199254740995/1000').cues,[{ordinal:1,startMs:'0',endMs:'1',text:'big'}]);
   const unrepresentable = clipped(hi, '0/1', '9007199254740995/1000');
   assert.throws(() => buildSubRipRangeCarrier(unrepresentable, hi.sourceSha256), refusals('SUBRIP_CARRIER_CLOCK'));
+});
+
+test('native output verification binds the full ordered cue transcript and original track properties', async () => {
+  const source = await observe(file([
+    block(0, 40, 'left'), block(30, 60, 'middle'), block(50, 90, 'equal-time first'),
+    block(50, 90, 'equal-time second'), block(90, 110, 'outside'),
+  ]));
+  const plan = clipped(source, '1/50', '2/25');
+  const rows = [[0, 20, 'left'], [10, 40, 'middle'], [30, 60, 'equal-time first'], [30, 60, 'equal-time second']];
+  async function stage(cues, trackOptions = {}) {
+    // Independently write an equivalent 2 ms native clock and new track IDs.
+    return observe(file(cues.map(([start,end,text]) => block(start / 2, end / 2, text, 2)),
+      { tracks: [track(2, { uid: 5, ...trackOptions })], scale: 2000000 }), '2');
+  }
+  const actual = await stage(rows);
+  const verify = output => verifySubRipRangeTranscript(plan, source.sourceSha256, output, output.sourceSha256);
+  const proof = verify(actual);
+  assert.deepEqual(proof, { sourceSha256: source.sourceSha256, stagedSha256: actual.sourceSha256,
+    stageTrackNumber: '2', cueCount: 4, clippedOrdinals: [1, 3, 4], omittedOrdinals: [5] });
+  assert(Object.isFrozen(proof.clippedOrdinals));
+  assert.throws(() => verify({ ...actual }), refusals('SUBRIP_OUTPUT_UNBOUND'));
+  assert.throws(() => verifySubRipRangeTranscript(plan, '0'.repeat(64), actual, actual.sourceSha256), refusals('SUBRIP_SOURCE_CHANGED'));
+  assert.throws(() => verifySubRipRangeTranscript(plan, source.sourceSha256, actual, '0'.repeat(64)), refusals('SUBRIP_OUTPUT_UNBOUND'));
+  assert.throws(() => verifySubRipRangeTranscript({ ...plan }, source.sourceSha256, actual, actual.sourceSha256), refusals('SUBRIP_CLIP_INVALID'));
+  assert.throws(() => verifySubRipRangeTranscript(clipped(source, '1/1', '2/1'), source.sourceSha256, actual, actual.sourceSha256),
+    refusals('SUBRIP_CARRIER_EMPTY'));
+  const fewer = await stage(rows.slice(0, -1));
+  const reordered = await stage([rows[0], rows[1], rows[3], rows[2]]);
+  const shifted = await stage([[0, 18, 'left'], ...rows.slice(1)]);
+  const language = await stage(rows, { lang: 'eng' });
+  const disposition = await stage(rows, { extra: [u(0x88,0)] });
+  assert.throws(() => verify(fewer), refusals('SUBRIP_OUTPUT_COUNT'));
+  assert.throws(() => verify(reordered), refusals('SUBRIP_OUTPUT_TEXT'));
+  assert.throws(() => verify(shifted), refusals('SUBRIP_OUTPUT_CLOCK'));
+  assert.throws(() => verify(language), refusals('SUBRIP_OUTPUT_TRACK'));
+  assert.throws(() => verify(disposition), refusals('SUBRIP_OUTPUT_TRACK'));
 });
 test('no whole output millisecond: refuse rather than round; empty intersections explicit',async()=>{
   const o=await observe(file([block(0,1,'fine')],{scale:100000}));

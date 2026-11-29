@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43609,
-      "sha256": "00f664b8ce98427a5906627795c02b60597c8fda15529e3a76366daceb2d690e"
+      "sha256": "d8a6823248983e759b4c35ef269d3c247968fa01e158d1e9be8f4b9647455e4a"
     },
     {
       "root": "source",
@@ -1388,8 +1388,8 @@
       "source": "src/operation-controls.cjs",
       "target": "electron/resources/app/src/operation-controls.cjs",
       "group": "application",
-      "bytes": 14033,
-      "sha256": "9af00bcccebc52a9478659d3bbec9c1e8b018489dbab680fdd6212771f677722"
+      "bytes": 14565,
+      "sha256": "2b28464a8741a42848d05506bffb6d920f2aad1b9ab8257a6462e581222df1bb"
     },
     {
       "root": "source",
@@ -1404,16 +1404,16 @@
       "source": "src/operation-evidence.cjs",
       "target": "electron/resources/app/src/operation-evidence.cjs",
       "group": "application",
-      "bytes": 60555,
-      "sha256": "ad5c55f35dd949e7725543206789783c51db3e7f9dfa53a18836a1f9b67800a6"
+      "bytes": 60812,
+      "sha256": "46372acaee4ddbb65beac1c42f8caa19c8015d926905fae394fd4eeb40597e9d"
     },
     {
       "root": "source",
       "source": "src/operation-family.cjs",
       "target": "electron/resources/app/src/operation-family.cjs",
       "group": "application",
-      "bytes": 71410,
-      "sha256": "ee57691a880ed9bffecb8864c46bdeb222457b843365ea124d93e775570fb57d"
+      "bytes": 72196,
+      "sha256": "08a3aea1ed640ced1286c369f41b96b0f4655dc51a055951136d2fcef56ed8a4"
     },
     {
       "root": "source",
@@ -1444,8 +1444,8 @@
       "source": "src/operation-resource-budget.cjs",
       "target": "electron/resources/app/src/operation-resource-budget.cjs",
       "group": "application",
-      "bytes": 9231,
-      "sha256": "2afe94d17bfced1bac25911d484dbf415f52a44404fdc9725858c3811e54cf6d"
+      "bytes": 9983,
+      "sha256": "c51380a23ca77ff139d86dcf77457ee18c2c23618b28a2d47851ace9174aee82"
     },
     {
       "root": "source",

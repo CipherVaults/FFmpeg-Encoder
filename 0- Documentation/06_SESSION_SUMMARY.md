@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — Longer Windows Precision FLAC
+
+The 31-second CPU prospectus exposed the 128-sample FLAC telemetry rate. A fresh run passed after the resource forecast correction. The v9 factory then saved a 180-second holdout with exact selected PCM and complete clocks. A zero-Start saved-video read completed the audit after two preserved harness failures. [Longer Windows Precision FLAC](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-cpu-precision-flac-route)
+
 # 📘 Session checkpoint — November 29, 2026 — Offline Noble receiver preflight
 
 All 163 staged paths matched the independent manifest. The five pinned signatures verified. The first attempt remains retained after its index-path refusal. The successor stage and exact package and source plans are ready for the named private builder. [Receiver evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-complete-offline-noble-receiver-stage)

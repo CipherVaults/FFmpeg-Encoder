@@ -12,7 +12,8 @@ const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALI
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
 const { WINDOWS_FLAC_RANGE, assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
-const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL, RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL } = require('./operation-resource-budget.cjs');
+const { UHD_FULL_FAMILY_ID: UHD_FULL, FAMILY_ID: PROPORTIONAL, RESIZE_1440_FAMILY_ID: RESIZE_1440_PROPORTIONAL,
+  RESIZE_FAMILY_ID: RESIZE_PROPORTIONAL, FULL_COPY_FAMILY_ID: FULL_COPY_PROPORTIONAL, WINDOWS_LONG_FLAC_FAMILY_ID: WINDOWS_LONG_FLAC } = require('./operation-resource-budget.cjs');
 
 // Main-only evidence acquisition, not a capability cell or publication grant.
 // This first complete path deliberately reads source decoded timing. Main must
@@ -246,7 +247,9 @@ async function collectOperationEvidence(options) {
     const measuredNvenc = longWindowsNvencAac
       ? [30, 60].includes(sourcePolicy.rate) && sourcePolicy.maximumExtentUs === 120000000
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
-    need(measuredNvenc
+    const windowsLongFlac = approvedSource && sourcePolicy.id === WINDOWS_LONG_FLAC
+      && sourcePolicy.rate === 60 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
+    need(measuredNvenc || windowsLongFlac
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
@@ -280,7 +283,7 @@ async function collectOperationEvidence(options) {
     }
   }
   const source = normalizeProbe(sourceProbe), output = normalizeProbe(options.outputProbe);
-  if (sourceProperties && ['short-sdr-range-flac-v1', WINDOWS_FLAC_RANGE, UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL].includes(sourcePolicy.id)) {
+  if (sourceProperties && ['short-sdr-range-flac-v1', WINDOWS_FLAC_RANGE, WINDOWS_LONG_FLAC, UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL].includes(sourcePolicy.id)) {
     // The new source policy is specific to one integer-PCM range route. It
     // cannot be attached to an AAC or copied-audio plan to borrow its checks.
     const audio = plan.contract.audio.streams, stream = source.streams.find(item => item.index === audio[0]?.index);

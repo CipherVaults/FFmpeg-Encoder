@@ -2,6 +2,7 @@
 // Injected byte streams only. Synthetic qualification is not measured media proof.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { withCtimeOnlyChange } = require('./helpers/ctime-fixture.cjs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -118,17 +119,26 @@ test('selection revoked during awaited directory check cannot launch collector c
 });
 test('ctime mismatch before collection refuses but ctime-only drift during collection stays a warning', async t => {
   for (const before of [true, false]) {
-    const h = await fixture(t); const old = await fs.stat(h.options.sourcePath);
-    const change = async () => { await fs.chmod(h.options.sourcePath, old.mode & 0o777 ^ 0o100); };
-    if (before) {
-      await change();
-      await assert.rejects(collectOperationEvidence(h.options), { code: 'OPERATION_EVIDENCE_CHANGED' });
-      assert.deepEqual(await fs.readdir(h.options.stageDirectory), []); assert.equal(h.data.calls.length, 0);
-    } else {
-      let changed = false; h.data.beforeRun = async () => { if (!changed) { changed = true; await change(); } };
-      const receipt = await collectOperationEvidence(h.options);
-      assert.equal(receipt.sourceIdentityDisposition, 'ctime-only'); assert.match(receipt.sourceIdentityWarning, /not proof of unchanged bytes/);
-    }
+    const h = await fixture(t);
+    await withCtimeOnlyChange(h.options.sourcePath, async change => {
+      if (before) {
+        await change();
+        await assert.rejects(collectOperationEvidence(h.options), { code: 'OPERATION_EVIDENCE_CHANGED' });
+        assert.deepEqual(await fs.readdir(h.options.stageDirectory), []);
+        assert.equal(h.data.calls.length, 0);
+      } else {
+        let changed = false;
+        h.data.beforeRun = async () => {
+          if (!changed) {
+            changed = true;
+            await change();
+          }
+        };
+        const receipt = await collectOperationEvidence(h.options);
+        assert.equal(receipt.sourceIdentityDisposition, 'ctime-only');
+        assert.match(receipt.sourceIdentityWarning, /not proof of unchanged bytes/);
+      }
+    });
   }
 });
 

@@ -582,6 +582,107 @@ test('Windows Precision FLAC uses its measured clocks, fixed budget, and exact s
   }
 });
 
+test('Windows Precision FLAC separates the resource-derived 720p60 CPU range from the short family', () => {
+  const path = require('node:path');
+  const { REGULAR_WINDOWS_PAIR: runtimeIdentity } = require('../src/regular-windows-runtime.cjs');
+  const { WINDOWS_FLAC_RANGE, isProportionalFamilySelection } = require('../src/operation-family.cjs');
+  const { WINDOWS_LONG_FLAC_FAMILY_ID, WINDOWS_LONG_FLAC_RESOURCE_POLICY, deriveWindowsLongFlacResources } =
+    require('../src/operation-resource-budget.cjs');
+  const { createOperationControls } = require('../src/operation-controls.cjs');
+  const manifest = require('../resources/regular-windows-engine-manifest.json');
+  const runtime = { ffmpeg: path.resolve('ffmpeg.exe'), ffprobe: path.resolve('ffprobe.exe'), verified: manifest.binaries };
+  const { usesProportionalEncodeBudget, operationQualifications: standard } = createOperationControls({
+    runtime, stateDir: path.resolve('synthetic-long-flac-state'),
+  });
+  const short = flacFamily();
+  short.id = WINDOWS_FLAC_RANGE;
+  short.runtimeIdentity = runtimeIdentity;
+  short.qualification.runtimeIdentity = runtimeIdentity;
+  short.timingQualification.runtimeIdentity = runtimeIdentity;
+  const { budget, executionBudgetMs, ...longShape } = short;
+  const long = { ...longShape, id: WINDOWS_LONG_FLAC_FAMILY_ID, resourcePolicy: WINDOWS_LONG_FLAC_RESOURCE_POLICY };
+
+  function fromSource({ width = 1280, rate = 60, duration = 32, startUs = 1000000, endUs = duration * 1000000,
+    resolution = 'source', pair = runtimeIdentity, mutate } = {}) {
+    const size = '20799872';
+    const h = flac({ width, rate, duration, runtimeIdentity: pair, families: [short, long],
+      overrides: { resolution, range: { startUs, endUs } },
+      identity: { size, canonicalPath: path.resolve('synthetic-long-flac', 'input.mov') },
+      output: path.resolve('synthetic-long-flac', 'output.mkv'),
+      mutate(source) {
+        source.format.size = size;
+        Object.assign(source.streams[0], { time_base: '1/15360', duration_ts: duration * 15360 });
+        mutate?.(source);
+      },
+    });
+    h.bindings.budget = usesProportionalEncodeBudget(h.plan, CPU) ? null : budget;
+    h.bindings.executionBudgetMs = executionBudgetMs;
+    return h;
+  }
+
+  const exactlyThirty = fromSource({ endUs: 31000000 });
+  const fixed = exactlyThirty.selector.requireCurrent(exactlyThirty.selector.select(exactlyThirty.bindings), exactlyThirty.bindings);
+  assert.equal(fixed.sourcePolicy.id, WINDOWS_FLAC_RANGE);
+  assert.deepEqual(fixed.budget, BUDGET);
+  const standardShort = { ...exactlyThirty.bindings, budget: require('../src/operation-controls.cjs').EVIDENCE_BUDGET,
+    executionBudgetMs: require('../src/operation-controls.cjs').EXECUTION_BUDGET_MS };
+  assert.equal(standard.requireCurrent(standard.select(standardShort), standardShort).sourcePolicy.id, WINDOWS_FLAC_RANGE);
+  for (const endUs of [31000001, 32000000]) {
+    const candidate = fromSource({ endUs });
+    candidate.policy = WINDOWS_LONG_FLAC_FAMILY_ID;
+    const token = candidate.selector.select(candidate.bindings);
+    const selected = candidate.selector.requireCurrent(token, candidate.bindings);
+    const derived = deriveWindowsLongFlacResources({ sourceExtentUs: 32000000, selectedExtentUs: endUs - 1000000,
+      sourceBytes: candidate.bindings.sourceIdentity.size });
+    assert.equal(candidate.bindings.budget, null);
+    assert.equal(isProportionalFamilySelection(selected, candidate.plan), true);
+    assert.equal(selected.resourcePolicy, WINDOWS_LONG_FLAC_RESOURCE_POLICY);
+    const standardSelection = standard.requireCurrent(standard.select(candidate.bindings), candidate.bindings);
+    assert.equal(standardSelection.sourcePolicy.id, WINDOWS_LONG_FLAC_FAMILY_ID);
+    assert.equal(standardSelection.resourcePolicy, WINDOWS_LONG_FLAC_RESOURCE_POLICY);
+    assert.deepEqual(selected.sourcePolicy, { id: WINDOWS_LONG_FLAC_FAMILY_ID, rate: 60, maximumExtentUs: 32000000 });
+    assert.deepEqual(selected.budget, derived.budget);
+    assert.deepEqual(selected.resources, derived.resources);
+    assert.equal(selected.executionBudgetMs, derived.executionBudgetMs);
+    assert.equal(selected.budget.timeoutMs, 1056620);
+    assert.equal(selected.resources.evidenceReserveBytes, 52428800);
+    assert.equal(selected.budget.maxSpoolBytes, 27000832);
+    assert.equal(selected.resources.telemetryRecords, 16896);
+    assert.equal(selected.resources.telemetryBytes, 4325376);
+    assert.equal(selected.budget.maxRecords, 28192);
+    assert(candidate.selector.verifyCollectedSource(token, receipt(candidate)));
+    const partial = receipt(candidate);
+    const audio = partial.completeSource.audio[0];
+    audio.sampleCount = '1535999';
+    audio.endTime = { n: audio.sampleCount, d: '48000' };
+    badSource(() => candidate.selector.verifyCollectedSource(token, partial));
+    required(() => candidate.selector.select({ ...candidate.bindings, budget }));
+  }
+
+  for (const candidate of [
+    fromSource({ rate: 30 }), fromSource({ width: 1920, resolution: '720' }), fromSource({ pair: RUNTIME }),
+    fromSource({ mutate: p => { p.format.tags.major_brand = 'isom'; } }),
+    fromSource({ mutate: p => { p.streams[0].time_base = '1/90000'; p.streams[0].duration_ts = 32 * 90000; } }),
+    fromSource({ mutate: p => { p.streams[1].duration_ts--; p.streams[1].duration = '31.999979'; } }),
+  ]) required(() => candidate.selector.select(candidate.bindings));
+  const longer = fromSource({ duration: 181 });
+  const longerSelection = longer.selector.requireCurrent(longer.selector.select(longer.bindings), longer.bindings);
+  assert.equal(longerSelection.budget.maxRecords, 93184);
+  assert.equal(longerSelection.budget.maxFrameBytes, 95420416);
+  assert.equal(longerSelection.resources.telemetryRecords, 93184);
+  assert.ok(longerSelection.budget.maxRecords > 20000 + 181 * 256);
+
+  const oversized = fromSource({ duration: 1000000, endUs: 32000000 });
+  assert.throws(() => oversized.selector.select(oversized.bindings),
+    { code: 'OPERATION_QUALIFICATION_REQUIRED', message: /Child deadline exceeds/ });
+  const changedQuality = clone(long);
+  changedQuality.settings.quality = 26;
+  invalid(() => new OperationFamilySelector({ families: [changedQuality], policyIdentity: POLICY }));
+  const clonedResources = clone(long);
+  clonedResources.resourcePolicy = 'cfr720p30-flac-resources-v1';
+  invalid(() => new OperationFamilySelector({ families: [clonedResources], policyIdentity: POLICY }));
+});
+
 test('FLAC ranges select their own family across both rates, geometries and backends with exact source coverage', () => {
   for (const config of [CPU, NVIDIA]) for (const rate of [30, 60]) for (const width of [1280, 1920]) {
     for (const resolution of width === 1920 ? ['source', '720'] : ['source']) {

@@ -98,7 +98,7 @@ test('non-UHD selectors preserve early no-precondition orientation return for108
  }
 });
 
-test('default Windows factory derives only the measured resize budgets on the exact pair', () => {
+test('default Windows factory derives measured UHD and 1440p resize budgets on the exact pair', () => {
   const manifest = require('../resources/regular-windows-engine-manifest.json');
   const stateDir = path.resolve('inert-state');
   const runtime = { verified: manifest.binaries, ffmpeg: path.resolve('inert-ffmpeg.exe'), ffprobe: path.resolve('inert-ffprobe.exe') };
@@ -116,7 +116,7 @@ test('default Windows factory derives only the measured resize budgets on the ex
     const token = selected.operationQualifications.select(bindings);
     const observed = selected.operationQualifications.requireCurrent(token, bindings);
     assert.equal(observed.proportional, true);
-    assert.match(observed.policyIdentity, /^encode-windows-9\.1-v1:/);
+    assert.match(observed.policyIdentity, /^encode-windows-9\.1-v[1-9]\d*:/);
     assert.equal(observed.qualification.tolerances.sampleCount, 0);
     assert.equal(observed.budget.sourceDecode, 'complete');
     assert.deepEqual(service.resolveEncodeControls(h.plan, { ...settings, quality: 26 }),

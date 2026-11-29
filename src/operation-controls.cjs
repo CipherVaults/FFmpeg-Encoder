@@ -17,7 +17,8 @@ const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALI
   WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
   WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_CLOCK } = require('./operation-aac-discard-clock.cjs');
 const { FAMILIES, POLICY_ID } = require('./operation-catalog.cjs');
-const { UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY } =
+const { UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY,
+  WINDOWS_LONG_FLAC_FAMILY_ID, WINDOWS_LONG_FLAC_RESOURCE_POLICY } =
   require('./operation-resource-budget.cjs');
 const { HdrOperations } = require('./hdr-operation.cjs');
 const { HDR_POLICIES, HDR_POLICY_ID } = require('./hdr-catalog.cjs');
@@ -114,11 +115,12 @@ function windowsFullCopy(settings, environment, evidence, corroboratingEvidence)
   });
 }
 
-function windowsFlacRange(settings, environment, primary, companion) {
+function windowsFlacRange(settings, environment, primary, companion, resourceBinding = {
+  id: WINDOWS_FLAC_RANGE, budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+}) {
   const endpoint = primary + ':exact-endpoints', interior = primary + ':exact-interior';
   return Object.freeze({
-    id: WINDOWS_FLAC_RANGE, runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment,
-    budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+    ...resourceBinding, runtimeIdentity: REGULAR_WINDOWS_PAIR, settings, environment,
     qualification: Object.freeze({ evidenceId: endpoint, runtimeIdentity: REGULAR_WINDOWS_PAIR,
       containerDuration: 'end-timestamp', tolerances: RESIZE_TOLERANCES }),
     timingQualification: Object.freeze({ evidenceId: interior, runtimeIdentity: REGULAR_WINDOWS_PAIR,
@@ -128,7 +130,7 @@ function windowsFlacRange(settings, environment, primary, companion) {
 }
 
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v8:2026-11-29:precision-flac',
+  policyIdentity: 'encode-windows-9.1-v9:2026-11-29:long-precision-flac',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
@@ -144,19 +146,25 @@ const REGULAR_WINDOWS_ENCODE = Object.freeze({
       'a3fcc152-0107-4e61-8c00-18014aafedff', 'abdcd9b0-1e47-4521-8c22-ce35cf0458cc:verified-a-b-c-d'),
     windowsFlacRange(WINDOWS_NVENC_AAC_SETTINGS, WINDOWS_NVIDIA_AAC_RANGE.environment,
       '8ade06b5-8f0d-437a-ae64-3b52e661c05f', 'aa90c87a-e6b4-461a-a69f-e3823d3a077f:verified-a-b-c'),
+    windowsFlacRange(RESIZE_SETTINGS, null,
+      'ca07041e-6e08-4b06-96df-346bec027df3', 'ca07041e-6e08-4b06-96df-346bec027df3:native-corroboration',
+      { id: WINDOWS_LONG_FLAC_FAMILY_ID, resourcePolicy: WINDOWS_LONG_FLAC_RESOURCE_POLICY }),
   ]),
 });
 
 // Only choose the kind of budget here. The selector still requires a genuine
 // plan, exact source family, runtime observation and frozen quality settings.
-function usesRegularResizeBudget(plan, settings) {
+function usesRegularEncodeBudget(plan, settings) {
   if (plan?.runtimeIdentity !== REGULAR_WINDOWS_PAIR || plan.compatibilityPath
       || plan.expectedOutput?.color?.classification !== 'sdr'
       || settings?.profileId !== RESIZE_SETTINGS.profileId
       || settings.preset !== RESIZE_SETTINGS.preset || settings.quality !== RESIZE_SETTINGS.quality) return false;
   const { request, geometry, range } = plan.contract;
-  if (request.target !== 'matroska' || request.audioPolicy !== 'precision-flac' || !geometry.filterRequired) return false;
+  if (request.target !== 'matroska' || request.audioPolicy !== 'precision-flac') return false;
   const { width, height } = geometry.source;
+  if (!geometry.filterRequired) return range.kind === 'range'
+    && request.resolution === 'source' && width === 1280 && height === 720
+    && range.resolved.endUs - range.resolved.startUs > 30000000;
   return (range.kind === 'full' && width === 3840 && height === 2160 && ['1440', '1080', '720'].includes(request.resolution))
     || (range.kind === 'range' && width === 2560 && height === 1440 && request.resolution === '720');
 }
@@ -182,7 +190,7 @@ function createOperationControls({ runtime, stateDir, families, policyIdentity,
     ? (regularWindows ? REGULAR_WINDOWS_ENCODE : { families: FAMILIES, policyIdentity: POLICY_ID })
     : { families, policyIdentity };
   return { operationQualifications: new OperationFamilySelector(encodeCatalog),
-    ...(encodeCatalog === REGULAR_WINDOWS_ENCODE ? { usesProportionalEncodeBudget: usesRegularResizeBudget } : {}),
+    ...(encodeCatalog === REGULAR_WINDOWS_ENCODE ? { usesProportionalEncodeBudget: usesRegularEncodeBudget } : {}),
     remuxOperations: new RemuxOperations({ runtimeIdentity,
       policies: remuxPolicies ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICIES : REMUX_POLICIES),
       policyIdentity: remuxPolicyIdentity ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICY_ID : REMUX_POLICY_ID) }),

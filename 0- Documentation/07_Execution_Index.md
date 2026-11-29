@@ -1,3 +1,5 @@
+- **November 29, 2026 — Longer Windows Precision FLAC.** A 31-second prospective result and a 180-second standard factory save matched exact selected PCM and native timing. Read-only recovery completed all 10,800 video checks. [Longer Windows Precision FLAC](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#qualify-the-longer-cpu-precision-flac-route)
+
 - **November 29, 2026 — Offline Noble receiver.** Verified all 163 staged paths and five signatures, with exact receiver and engine plans. [Receiver evidence](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-complete-offline-noble-receiver-stage)
 
 - **November 29, 2026 — Signed ncursesw source and patches.** Verified the signed GNU source, recipe and notices. Both Chromium patches applied to the two exact source targets. [Native input custody](Execution%20Summaries/2026-11-29_Regular_Linux_Historical_Input_Custody.md#verify-the-gnu-source-and-chromium-patches-for-ncursesw)

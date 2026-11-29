@@ -740,3 +740,11 @@ The timing harness now accepts a dedicated wide owned-fixture mode while retaini
 | Test-only full decode `wide-decode-1795921736750-230012` | `4b0685f9d983bf14a80f6df4627746383f2a72d753ef3f3555b307dbcec82dc0` |
 | Timing script during measurement | `e78c07ee3ea5de866f4403b609f524318581a46a37783d4f6faf3d1536870e2f` |
 | Ownership helper during measurement | `dce1b061d6b577282b2e61ef44e5ba320039ee39ee5a694435eed618d1cdf180` |
+
+## Test overlapping stock FFprobe intervals
+
+Three bounded read-only FFprobe 9.1 children read the same sealed 287,546,564-byte wide source. The whole-file projection returned 4,614 ordered packet records. The `%35` head returned 2,577 identical prefix records. The `28%` tail returned only two records. They match zero-based whole-file rows 2,041 and 2,042 and were already in the head. The pair therefore missed 2,037 records, including 794 video and 1,243 AAC, although both children exited 0 with empty stderr.
+
+The covering whole-file child took 1,299.762 ms. The incomplete pair took 898.730 ms including its capture handling, so the difference earns no speed credit. The tested interval split cannot replace the existing complete probe. The wider whole-service fit remains 16.529 s/GB against 6 s/GB. No product change followed from this pilot.
+
+Independent readback matched the complete source and runtime hashes, all three capture and packet-array seals, and the three child closures. The media lease released and there were zero Starts and publications. Receipt `artifacts/v0.7/q2o-regular-performance/stock-interval-pilot-1795925637982/report.json`, SHA-256 `71c3b3b4372e1f0b79c17a0bf73a4eef893648f436f98cd9a61b30abf55d4cda`. The test source and runtime bytes are unchanged.

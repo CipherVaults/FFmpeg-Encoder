@@ -273,3 +273,19 @@ The durable V8 overlay now holds all 65 final touched bodies and maps every unch
 | Final source manifest | `80fb94a1d334622b27dd06a7b07776d99bb95c5eb5ef54e6db95d2d583d9fb3d` |
 | Ordered patch identities and evidence | `65928781c9e8ef4850499c3cd32e8e1e76b91d48e60140310cc31bec2a8e006b` |
 | Sealed custody receipt | `acba46ed32a548532704f8d9342549633eed46e156eaa41c9be75d1180d1384d` |
+
+### Bind the patched ICU data to the held Linux Electron archive
+
+The held Chromium DEPS pins ICU `d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738`, tree `1a597ddb83a0d67c5138b9ef1554a45d5d152ec7`. Reconstructing the 55,877,829-byte official Gitiles archive identified all 146 trees and 7,118 paths, totaling 229,197,947 content bytes, and matched the exact root object. The ordinary-file modes and binary preimage matched the pinned tree and patch. No source files were extracted or executed during intake. [Official ICU archive](https://chromium.googlesource.com/chromium/deps/icu/+archive/d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738.tar.gz)
+
+The only Electron ICU patch applied 101 exact text hunks and a Git binary delta. The binary reverse replay reproduced the original blob. The sealed overlay preserves five final bodies, and the complete manifest reconstructs the 7,118-path final tree `3c26cf5b5e41a32ec0260e4328e9c342fc1f0298`. Its 10,875,024-byte `icudtl.dat` is byte-identical to the member of the official held Electron 44.7.0 Linux x64 release ZIP, with SHA-256 `da53f0b69843aaa43315f0f210a67e4a874b0be338f3dae08ff57b8afe76ab0d`. This proves exact correspondence for that member. The remaining Chromium and Electron build closure and native Linux QA remain open. [Exact Electron ICU patch](https://github.com/electron/electron/blob/61f55c4ce540416b3e43f75f6c0f125d22e5e908/patches/icu/update_tzdata_to_2026d.patch)
+
+| ICU custody record | SHA-256 |
+| --- | --- |
+| Original archive | `c9c16d9d3e016ca0dcfbe725784b3d3a2ef72f1f41818de0e6fbbd1936cc9c4c` |
+| Base readback | `3cb95d8bba7874714661df74243b54e6770980fe62aa9fe1682c55b72bc4ed1d` |
+| Patched source manifest | `56a7bf4c4ec268a06d444db77c6a2c4f1d7101037730b1f4b52e5a13fc5169e7` |
+| Ordered patch evidence | `22e4316147d6912bc8be54f41f987d585f5d268e8e1d7157a89cb2a4197071dd` |
+| Sealed overlay receipt | `3af25b22d59c13994b1f0ab1d711d2e1c54fc41d6fd3d90edf31ea66904dfa2e` |
+
+Independent readback rehashed all base files, all five stored overlay bodies, the complete release ZIP and the exact patch. It reproduced the binary delta in both directions using a separate reader, then reconstructed all root and intermediate directory objects and compared the ZIP member again.

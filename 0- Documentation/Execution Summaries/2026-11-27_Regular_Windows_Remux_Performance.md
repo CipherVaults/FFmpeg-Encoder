@@ -766,3 +766,18 @@ The three published round-zero outputs from the wider timing campaign were reope
 | High | 688 ms | 193 ms | 150 ms | 335,334,205 | 280,899,203 |
 
 The first wide-output replay took 2,233 ms, including 930 ms in sample retrieval. The two later passes took 688 and 619 ms under a different cache and process-warmth state. These are exact saved-output reads without the live concurrent FFprobe, coded-header child or full-service storage lifecycle. In the nine live timing jobs, assigning zero time to the entire paired coded-header and packet phase would still leave all three high runs above their 4.725 s envelope. The best isolated source byte-tail projection also falls short of the observed deficit. Keep the full proof path and the measured 16.529 s/GB result. Treat read-ahead or a split source probe as potential component improvements only.
+
+## Compare identical input bytes on D: and F:
+
+The wider run kept its source and output on F:. To isolate source placement, two rotated passes used the same sealed D: fixtures and exact F: copies, 14,335,940 and 110,020,420 bytes. The current normal Windows 9.1 service used fresh state on F: for each case and kept all destinations and evidence on F:. The source identity read warmed each case before timing. All eight jobs matched the sealed source and the recorded complete packet, codec and clock proofs, and all eight protected outputs verified. The test closed 88 children, at most two concurrently, all eight diagnostic owners and the lease. Peak RSS was 224,583,680 bytes. No application code changed.
+
+| Source → output | Pass | Prepare low / high | Full low / high, excluding copy | Fixed | Rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D: → F: | 1 | 0.862 / 1.150 s | 3.179 / 3.814 s | 3.084 s | 6.630 s/GB |
+| F: → F: | 1 | 0.847 / 1.162 s | 3.080 / 3.840 s | 2.966 s | 7.944 s/GB |
+| D: → F: | 2 | 1.040 / 1.439 s | 3.793 / 4.942 s | 3.620 s | 12.009 s/GB |
+| F: → F: | 2 | 1.021 / 1.137 s | 3.577 / 4.163 s | 3.490 s | 6.121 s/GB |
+
+Every fit missed the 6 s/GB full-service target and the placement ranking reversed between passes. The second F: high case was 779 ms faster than the matching D: case, mainly in Prepare and pre-copy work. In the first pass the same F: high case was 26 ms slower. Keep both separate receipts and the wider 16.529 s/GB measurement. This experiment provides no stable source-placement speed improvement and keeps the full verification route in place. Retained report `351376db-6ba5-4eb3-ae8c-c6499e1e65fc` has SHA-256 `7b599af54d8fde76e5f50ca9cad2b21ee57f771d249f2ef66bbd0e9e2a0a10b3`.
+
+Independent readback rehashed all four source files, the eight protected outputs and all 32 endpoint clips. It verified the source/output rows against the complete baseline, all 88 child closure and timing joins, each diagnostic owner and the required volume reserves, and recomputed all fitted results from the raw timings.

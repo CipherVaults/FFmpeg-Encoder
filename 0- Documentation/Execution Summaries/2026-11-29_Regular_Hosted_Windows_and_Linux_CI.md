@@ -62,3 +62,5 @@ At `47880f1aa971f9512478d529332b311129849d19`, Ubuntu passed. Hosted Windows rea
 The fixture now waits between up to three actual permission transitions when the filesystem reports the same ctime. Before testing the collector it requires changed ctime, identical bytes, and unchanged file identity, link count, birth time and mtime. Ten consecutive Windows passes across all four fixtures confirmed both the pre-collection refusal and the in-collection warning. The change is confined to the test helper.
 
 Both Windows Server 2022 and Ubuntu 24.04 passed the rerun at `e958a4afd403456b7dfcdc8bfa67a0365dcb5695`, including the four ctime checks. [Exact fixed hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46311988758)
+
+Both hosted jobs also passed on the resource-derived Windows v11 tip `b76e1f77e897fd210e784aa94bbc3ddd7ca0e6f6`. The physical 150-second Encode proof has its own receipt. [Exact v11 hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46314712995)

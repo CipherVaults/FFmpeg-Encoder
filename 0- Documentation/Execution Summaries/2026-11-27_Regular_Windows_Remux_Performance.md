@@ -904,3 +904,16 @@ November 29, 2026 Cairo. The timing harness has its own storage walk before tool
 The scan-only improvement at 30 entries is small relative to the fixed overhead miss. The measured benefit grows with the number of retained entries. This lab leaves the full-service result at 14.964 s/GB and 4.381 s fixed. The 6 s/GB and 3 s targets still need a complete normal-service result. No product code or full-service timing receipt changed.
 
 Receipt `a8f5af79-4e25-4f5d-aea2-5ea7e883ee46`, SHA-256 `b903a5750265d9b451d13d9761ff9c9b827a8c2a59540ac92aa272d113c9eb3a`. The 78,440-byte receipt shows zero media children, zero Starts, zero publications and zero open handles. Harness SHA-256 `e502baceba688110a71da9f2f40499c9a55708b74c61eb0b81564af87163a61a`.
+
+## Verify coded-header checking and packet hashes in one FFmpeg read
+
+November 29, 2026 Cairo. The test reused two byte-identical copies of protected stock MP4 outputs. For each size it used the exact coded-header command once and added a separate stream-copy framehash output on a second run. The framehash outputs joined the pinned complete FFprobe ledgers in global order. Both sizes matched all 4,614 rows by stream mapping, size, SHA-256, DTS, PTS and duration. Both streams kept their exact time bases of 1/90,000 for video and 1/48,000 for audio. The retained FFprobe ledgers provide the full original packet positions, flags and side data.
+
+| Held MP4 tier | Exact stock coded-header child | Combined child | Added time |
+| --- | ---: | ---: | ---: |
+| Low | 79.940 ms | 105.308 ms | 25.368 ms |
+| High | 821.813 ms | 1,039.195 ms | 217.381 ms |
+
+Each tier used one pair. When the two output children overlap, comparing their longer measured lifetimes projects only 22.059 ms of high-to-low improvement. An optimistic replay of the six stock endpoint jobs projects 13.998 s/GB and 4.330 s fixed before the new join costs. These estimates keep both targets open. A normal-service prototype therefore needs a separate complete FFprobe metadata ledger, actual demuxed SHA-256 from the combined child, and a held native byte comparison. Complete raw payload and canonical identity, clocks, coded headers, source validation, cancellation and publication still need to pass on that prototype. Attribute speed from matched whole-service timings. The retained full-service result is still 14.964 s/GB and 4.381 s fixed.
+
+Receipt `63d0611c-78c9-49c2-9726-481bde4e9193`, 58,322 bytes, SHA-256 `d675d7e073eba721e68194be088a5307a67bf26de9ad1dda6c8cf8dea8922a31`. The four FFmpeg children all closed, zero Starts were accepted, and the lease released. Runner SHA-256 `783ef8d946fe83ae664470a19465c102137c5408bbcdd038362c0197cbbe5b11`.

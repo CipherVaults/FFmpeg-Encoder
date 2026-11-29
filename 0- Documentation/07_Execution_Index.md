@@ -1,3 +1,5 @@
+- **November 29, 2026 — Remux combined coded-header and packet-hash test.** Each of two held outputs matched all 4,614 original packet hashes and clocks. [Output hash evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#verify-coded-header-checking-and-packet-hashes-in-one-ffmpeg-read)
+
 - **November 29, 2026 — Resource-derived Windows v11 Full AAC copy.** The normal factory saved and independently verified the 150-second CPU holdout using derived resource admission. [Windows v11 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#use-resource-derived-admission-for-longer-windows-full-aac-copy)
 
 - **November 29, 2026 — Remux timing harness storage scan.** Compared 198 scans with exact byte parity and zero media calls. [Harness scan evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#measure-the-timing-harness-storage-scan)

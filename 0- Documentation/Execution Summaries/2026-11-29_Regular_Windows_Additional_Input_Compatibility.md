@@ -37,6 +37,14 @@ The constructor-only Windows 9.1 pilot took a known BT.709 H.264 plus one AAC-LC
 
 An independent isolated readback of the same stage retained the tag only in the diagnostic sink. It emitted a clean witness and reproduced the previous sink's decoded hash and byte count. Source and staged output matched exactly over 480,000 decoded stereo sample frames and 3,840,000 PCM bytes. The readback gives a narrowly scoped change to test. In a fresh prospective service run, bind the sink option to the verified runtime and role, require complete clean diagnostics and the full independent A/V proof, then test the negative boundaries. The active Remux catalog has no new route.
 
+## Verify the scoped PCM command correction
+
+The wrapper-only control retained the Matroska-generated `DURATION` tag in the staged AAC verification process. The real Windows 9.1 service saved one owned synthetic file with complete packet-identity proof. The tracked collector then repeated the test without the wrapper. Exactly one child, the staged Matroska AAC raw PCM verifier, received the added option. All 16 children closed, there was one accepted Start and one verified scratch save, and the media lease was released.
+
+The input and output PCM each contain 480,000 stereo sample frames and 3,840,000 bytes with SHA-256 `2dcab0c98766d07608cc77c0f3e3eca6c9d8723364b6d02516feac2ed3893af2`. Strict diagnostics, audio format checks and trim validation remain in force. The fixture is square-pixel, explicitly limited BT.709 and H.264 with one AAC-LC track. Broader holdouts, pre-Start negatives and a reviewed runtime-specific catalog entry precede default app admission. The recorded producer hashes in the current Linux source closure and inert package list follow the tracked bytes. Historical policy pins and failure receipts keep their original identities.
+
+Four focused Remux and runtime suites passed 124 checks. Packet, audio-trim, service and transport suites passed 201 checks. The added scoped-argument check passed with four neighboring controls. Eight platform-neutral Linux source closure, inert plan and relocation checks passed on Windows. Linux-native factory and package checks require the hosted Linux runner.
+
 ## Retained receipt digests
 
 | Receipt | SHA-256 |
@@ -50,3 +58,5 @@ An independent isolated readback of the same stage retained the tag only in the 
 | Withheld one-AAC service stage | `9df2419c0455de7b19323319dd376bfb1f79a0baf290ddccab5848fccd6b12a0` |
 | Independent PCM and first synthetic readback | `b32f7830626ddab0cf9a68acfe393e31dc92213b2f9e3fe88b924122768f99a1` |
 | Synthetic geometry and range readback | `6aa4cdc8114181be814fe011a251487d945c68e9c3f3ba070fd4b126a891e30d` |
+| Wrap-only prospective service publication | `7c4f0fa5b86880b77ee1aaa4f47badf899ba7f8361fc4cc3e682f5653a103fc2` |
+| Tracked collector prospective service publication | `b3c169cfd20263b34c0e05225e3099e282384e5a8f2646dcbc7beb72f3203b10` |

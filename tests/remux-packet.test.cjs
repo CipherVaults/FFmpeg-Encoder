@@ -15,6 +15,7 @@ const { EVIDENCE_BUDGET } = require('../src/operation-controls.cjs');
 const { MARKER_KEY, OUTPUT_ID_KEY } = require('../src/provenance.cjs');
 const { RemuxOperations, fingerprintRemuxSourceIdentity } = require('../src/remux-operation.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const admission = require('./helpers/remux-admission-fixture.cjs');
 const HASH = 'a'.repeat(64), OUTPUT = '715e278f-1b7e-4d19-948d-a952b68c328e';
 const clone = structuredClone, sha = n => createHash('sha256').update(String(n)).digest('hex');
@@ -198,6 +199,19 @@ test('packet identity: one combined hash/header child per file, bounded native w
     e => { e.streams[0].output.admission.configurationSha256 = HASH; }, e => { e.streams[1].source.admission.nativeStartFrames = 257; },
     e => { e.streams[0].output.admission.seiUnits = -1; }, e => { e.streams[1].source.admission.nativeStartFrames = 0; },
     e => { e.streams[0].source.decodedWindows.end.frameCount = 2; }]) assert.equal(s.validate(receipt, mutate).valid, false);
+});
+
+test('regular Windows ISO-to-Matroska retains DURATION only in the output PCM verification sink', async t => {
+  const s = await setup(t);
+  const receipt = await s.collect({ runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  assert.equal(receipt.status, 'completed', JSON.stringify(receipt.failure));
+  const tagged = s.calls.filter(call => call.args.includes('-keep_metadata'));
+  assert.equal(tagged.length, 1);
+  assert.equal(tagged[0].side, 'output');
+  assert.deepEqual(tagged[0].args.slice(-10),
+    ['-keep_metadata', 'DURATION', '-vn', '-sn', '-dn', '-c:a', 'pcm_f32le', '-f', 'f32le', 'pipe:1']);
+  assert.ok(s.calls.filter(call => call.args.includes('pcm_f32le'))
+    .every(call => call.args[call.args.indexOf('-reinit_filter') + 1] === '0'));
 });
 
 test('main-owned paired acquisition overlaps at two children, drains both sides and deduplicates hash-bound initialization', async t => {

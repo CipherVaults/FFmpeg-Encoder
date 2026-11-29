@@ -1839,6 +1839,10 @@ async function collectRemuxEvidence(options) {
             budget.maxDurationSeconds * Number(stream.sample_rate) * stream.channels * representation.bytesPerSample);
           need(Number.isSafeInteger(maximum) && maximum > 0, 'Complete PCM file budget is exhausted.', 'REMUX_EVIDENCE_LIMIT');
           const pcmArgs = ffmpegArgs(file, stream.index); pcmArgs.splice(pcmArgs.indexOf('-i'), 0, '-reinit_filter', '0');
+          // The Windows 9.1 Matroska muxer adds this track counter. Keep it
+          // in the raw PCM sink so every diagnostic can still be treated strictly.
+          if (side === 'output' && runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.inputFamily === 'isobmff'
+            && outputFamily === 'matroska' && stream.codec_name === 'aac') pcmArgs.push('-keep_metadata', 'DURATION');
           const pcm = await invoke(side + '-' + stream.index + '-native-audio', ffmpeg, [...pcmArgs, '-vn', '-sn', '-dn',
             '-c:a', 'pcm_' + representation.format, '-f', representation.format, 'pipe:1'], maximum, true, null, sink);
           const sampleBytes = stream.channels * representation.bytesPerSample;

@@ -220,7 +220,8 @@ async function moduleSeals(io, regularProof = false) {
   return Promise.all(names.map(async file => { const target = path.join(ROOT, file), stat = await io.lstat(target); assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 2 * MiB);
     return { file, sha256: sha(await readBoundedFile(target, 2 * MiB, { io })) }; }));
 }
-function createOwnedSession({ kind, limits, dependencies = {}, regularProof = false, readOnlyInputs = [], useFScratch = false }) {
+function createOwnedSession({ kind, limits, dependencies = {}, regularProof = false, readOnlyInputs = [], useFScratch = false,
+  freshPerformanceFixtures = false }) {
   const { fs: io = fs, runTool: execute = runTool,
     verifyCandidateRuntime: verify = regularProof ? verifyRegularWindowsRuntime : verifyCandidateRuntime,
     assertOrdinaryPath: checkPath = assertOrdinaryPath, randomUUID: uuid = randomUUID, platform = process.platform } = dependencies;
@@ -229,7 +230,10 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
   const retainedFiles = ['high', 'low'].map(id => path.join(retainedRoot, id, 'input', 'ts-av.ts'));
   assert(Array.isArray(readOnlyInputs) && (!readOnlyInputs.length || regularProof === 'remux-performance'
     && readOnlyInputs.length === 2 && retainedFiles.every(file => readOnlyInputs.includes(file))));
-  assert(!useFScratch || kind === 'smoke' && (regularProof === true || regularProof === 'remux-performance' && readOnlyInputs.length === 2));
+  assert(typeof freshPerformanceFixtures === 'boolean');
+  assert(!freshPerformanceFixtures || useFScratch && kind === 'smoke' && regularProof === 'remux-performance' && !readOnlyInputs.length);
+  assert(!useFScratch || kind === 'smoke' && (regularProof === true
+    || regularProof === 'remux-performance' && (readOnlyInputs.length === 2 || freshPerformanceFixtures)));
   const retainedInputs = new Set(readOnlyInputs);
   const id = uuid();
   const ownedRoot = useFScratch ? REGULAR_F_SCRATCH : regularProof ? path.join(ROOT, 'artifacts/v0.7') : OWNED;

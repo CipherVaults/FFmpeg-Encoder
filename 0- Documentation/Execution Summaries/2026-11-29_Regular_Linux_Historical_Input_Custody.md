@@ -158,3 +158,19 @@ A fresh isolated checkout then applied the actual upstream `git am --3way` seque
 | Complete Chromium build source `7132fe25-b6d7-4c59-8940-b05581f3794e` | `dcc480582bbd69ccaf17d82a5c8ccf70a73c9899b04f503bf7406713e3d81a96` |
 | Retained Windows checkout refusal `0e750c60-25c1-4cbb-b0e3-e30502773092` | `e95619009981a42755af3325ebf85c85f8d43177ed54294dda630361dfe4dca4` |
 | Actual Siso replay `0b0abbf3-6403-4542-88ad-03a26c17f710` | `197bf84519ec935a9fade1f3e94c5609fd534ee11d19ef182f77fb141e376f8a` |
+
+## Stage the locked Siso Go inputs and Chromium build tree
+
+The Go version declared by the exact patched Siso source is 1.26.5. Both the official Linux amd64 toolchain archive and its corresponding source archive match exact upstream sizes and SHA-256 values. They remain unopened as executable inputs. The locked Siso proxy holds 909 exact paths and 184,758,578 raw bytes. It includes 245 ZIPs, 332 module files and 332 version metadata files. All 577 Go `h1` entries match the selected source lock from the patched tree. ZIP verification streamed 747,083,954 uncompressed bytes without extracting members. Official path/version and a retained raw SHA-256 bind each version metadata file. A clean admitted Linux build still needs to exercise this staged proxy offline. [Go release hashes](https://go.dev/dl/#go1.26.5) · [Go module authentication](https://go.dev/ref/mod#authenticating) · [Go directory hash implementation](https://raw.githubusercontent.com/golang/mod/master/sumdb/dirhash/hash.go)
+
+Chromium's fixed `build/` subtree `9f0de54ea904b8016003de9821025cbbb03304f1` has complete byte custody. The mirror catalog independently reconstructed 315 exact Git trees and 1,484 file entries, including 1,422 distinct Git blobs. The 1,924,073-byte official Gitiles archive matched every path, mode, byte count and Git blob ID. No member was extracted. Other Chromium subtrees, realized Electron build and native Linux qualification remain open. [Fixed Chromium build archive](https://chromium.googlesource.com/chromium/src/+archive/2c592105bbcd9490a9894df48d0fe59b2c512651/build.tar.gz)
+
+| Local record | SHA-256 |
+| --- | --- |
+| Go 1.26.5 Linux amd64 archive, 66,879,095 bytes | `5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053` |
+| Go 1.26.5 source archive, 34,140,216 bytes | `495be4bc87176ac567392e5b4116abd98466d33d7b49d41e764ccc6976b2dc42` |
+| Go toolchain receipt `fe4f6143-3b5e-4b15-998a-79c7913451f1` | `3e1c463aa070d4e8ec0d9f91a5a4217675c50dadf88d3d1ff7d452f180313b8a` |
+| Go source receipt `f512c66a-39a9-404a-8c07-4d615dbdf47e` | `6bb8ab3dce2553596985ce5b5e08a3f1a1b3f2838243ef236bfd91c2ff4d54ec` |
+| Locked proxy `go-proxy-eccfff816eb8` | `87ae54c5902f8cc1457f1cd2bb6d4e32701fd4502ab2ad1f202c37e8e242a849` |
+| Chromium build subtree archive | `ab7dff21d2d59a04fa51e93cfffec225fa4b238865df3c0e415f61d946a29ecf` |
+| Chromium build subtree `0a7fef43-e991-44ca-a3e3-6d9d0a8ec920` | `acb4c03d2b7f0a5e18e06cb44f150537d25b3d59ef74f60609c6c2f219d1605f` |

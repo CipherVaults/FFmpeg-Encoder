@@ -18,14 +18,29 @@ const FIXTURES = Object.freeze([
   { id: 'low', rate: '1600k', cap: 20 * MiB },
   { id: 'high', rate: '14000k', cap: 120 * MiB },
 ]);
-const SECONDS = 60, MINIMUM_SPREAD = 64 * MiB;
+const WIDE_FIXTURES = Object.freeze([
+  Object.freeze({ id: 'low', rate: '1600k', minBytes: 10 * MiB, cap: 30 * MiB }),
+  Object.freeze({ id: 'middle', rate: '13500k', minBytes: 85 * MiB, cap: 160 * MiB }),
+  Object.freeze({ id: 'high', rate: '37000k', minBytes: 230 * MiB, cap: 320 * MiB }),
+]);
+const WIDE_ORDER = Object.freeze([
+  ['high', 'middle', 'low'],
+  ['low', 'high', 'middle'],
+  ['middle', 'low', 'high'],
+].map(Object.freeze));
+const WIDE_LIMITS = Object.freeze({ ...LIMITS, totalMs: 900000, childMs: 180000, maxChildren: 128, maxStarts: 9,
+  forecastBytes: 3 * 1024 * MiB, marginBytes: 128 * MiB, reportBytes: 16 * MiB });
+const WIDE_DETAIL_FILTER = ',noise=alls=12:allf=t+u:all_seed=314159';
+const SECONDS = 60, MINIMUM_SPREAD = 64 * MiB, WIDE_SPREAD = 200000000;
 const TARGET = Object.freeze({ fixedSeconds: 3, secondsPerDecimalGB: 6 });
 const targetSeconds = byteCount => TARGET.fixedSeconds + TARGET.secondsPerDecimalGB * byteCount / 1e9;
 
-function fixtureArgs(file, { rate, cap }) {
+function fixtureArgs(file, { rate, cap }, wide = false) {
   const spec = TS_FIXTURES.find(item => item.id === 'TS_AV');
   const args = [...generationArgs(spec, file)];
-  args[args.findIndex(value => value.startsWith('color='))] = 'testsrc2=size=1920x1080:rate=30:duration=' + SECONDS;
+  const video = args.findIndex(value => value.startsWith('color='));
+  args[video] = 'testsrc2=size=1920x1080:rate=30:duration=' + SECONDS + (wide ? WIDE_DETAIL_FILTER : '');
+  if (wide) args.splice(args.indexOf('-pix_fmt:v'), 0, '-level:v', '4.1');
   const tone = args.findIndex(value => value.startsWith('aevalsrc='));
   args[tone] = args[tone].replace(/:d=\d+$/, ':d=' + SECONDS);
   args.splice(args.indexOf('-crf:v'), 2, '-b:v', rate, '-maxrate:v', rate, '-bufsize:v', rate);
@@ -47,6 +62,34 @@ function fit([low, high], metric) {
     withinFixed: fixedSeconds >= 0 && fixedSeconds <= TARGET.fixedSeconds,
     withinRate: secondsPerDecimalGB >= 0 && secondsPerDecimalGB <= TARGET.secondsPerDecimalGB,
     bothUnderEnvelope: [low, high].every(row => row.timing[metric] / 1000 <= row.targetSeconds) };
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  assert.equal(sorted.length, WIDE_ORDER.length);
+  return sorted[1];
+}
+
+function wideFit(cases, metric) {
+  const cohorts = WIDE_FIXTURES.map(({ id }) => {
+    const repeated = cases.filter(row => row.id === id);
+    const [first] = repeated;
+    assert(repeated.every(row => row.source.sha256 === first.source.sha256 && row.source.bytes === first.source.bytes));
+    return { source: first.source, targetSeconds: first.targetSeconds,
+      timing: { [metric]: median(repeated.map(row => row.timing[metric])) } };
+  });
+  const [low, middle, high] = cohorts;
+  const samples = cohorts.map(row => ({ x: row.source.bytes / 1e9, y: row.timing[metric] / 1000 }));
+  const averageX = samples.reduce((sum, row) => sum + row.x, 0) / samples.length;
+  const averageY = samples.reduce((sum, row) => sum + row.y, 0) / samples.length;
+  const variance = samples.reduce((sum, row) => sum + (row.x - averageX) ** 2, 0);
+  const regressionRate = samples.reduce((sum, row) => sum + (row.x - averageX) * (row.y - averageY), 0) / variance;
+  const regressionFixed = averageY - regressionRate * averageX;
+  return { ...fit([low, high], metric), regressionRate, regressionFixed, cohorts: cohorts.map(row => row.timing[metric]),
+    allUnderEnvelope: cases.every(row => row.timing[metric] / 1000 <= row.targetSeconds),
+    middleErrorMs: middle.timing[metric] - (regressionFixed + regressionRate * middle.source.bytes / 1e9) * 1000,
+    rounds: WIDE_ORDER.map((_, round) => fit(cases.filter(row => row.round === round && row.id !== 'middle')
+      .sort((a, b) => a.source.bytes - b.source.bytes), metric)) };
 }
 
 function durationOf(intervals) {
@@ -87,55 +130,109 @@ async function retainedSources() {
   return result;
 }
 
-async function run(reuse, useFScratch) {
+async function run(reuse, useFScratch, wide) {
   const retained = reuse ? await retainedSources() : null;
-  const limits = reuse ? { ...LIMITS, marginBytes: 32 * MiB } : LIMITS;
-  const forecast = reuse ? 800 * MiB : FORECAST;
-  const session = createOwnedSession({ kind: 'smoke', limits, regularProof: 'remux-performance', useFScratch,
+  const limits = wide ? WIDE_LIMITS : reuse ? { ...LIMITS, marginBytes: 32 * MiB } : LIMITS;
+  const forecast = wide ? limits.forecastBytes + limits.marginBytes : reuse ? 800 * MiB : FORECAST;
+  const session = createOwnedSession({ kind: 'smoke', limits, regularProof: 'remux-performance', useFScratch, freshPerformanceFixtures: wide,
     ...(retained ? { readOnlyInputs: [...retained.values()].map(row => row.source.file) } : {}) });
   const { report, io, controller: { signal } } = session;
   report.target = TARGET;
   if (retained) report.baseline = { id: BASELINE, sha256: BASELINE_SHA, inputOrder: ['high', 'low'], marginBytes: limits.marginBytes };
-  report.scope = 'Normal Windows 9.1 MPEG-TS to MP4, two 60-second 1080p30 owned files with different coded byte sizes';
-  report.limitations.push('One measurement at each size on the selected storage layout. Source hashing warmed the cache. Per-child guard and receipt costs are included in raw times.',
+  report.scope = wide
+    ? 'Normal Windows 9.1 MPEG-TS to MP4 with three owned 60-second 1080p30 coded sizes, three balanced passes'
+    : 'Normal Windows 9.1 MPEG-TS to MP4, two 60-second 1080p30 owned files with different coded byte sizes';
+  report.limitations.push(wide
+    ? 'Seeds and outputs use F:. Content has a fixed temporal-detail filter. Coded rate and size vary by tier.'
+    : 'One measurement at each size on the selected storage layout.',
+    'Source hashing warmed the cache. Per-child guard and receipt costs are included in raw times.',
     'Only the chosen Windows transport route and byte range are measured. No drive speed, fixed overhead or slope may be generalized across routes.');
-  if (useFScratch) report.limitations.push('Retained sources are on D: and new writes are on F:. The earlier timing used D: for both.');
-  let service;
+  if (retained && useFScratch) report.limitations.push('Retained sources are on D: and new writes are on F:. The earlier timing used D: for both.');
+  let service, activeRound;
+  async function closeService(status) {
+    if (!service) return;
+    await service.cancelCurrent();
+    await service.closeOperationResources();
+    const closure = await service.closeDiagnostics(status);
+    assert.equal(closure.persisted, true);
+    service = null;
+    return closure;
+  }
   try {
     report.sameVolumeAdmission = { availableBytes: await available(io, path.parse(session.owned).root),
       requiredBytes: MINIMUM_FREE + forecast, floorBytes: MINIMUM_FREE, forecastBytes: forecast };
     assert(report.sameVolumeAdmission.availableBytes >= report.sameVolumeAdmission.requiredBytes, 'Same-volume forecast would consume the 25 GiB reserve.');
     await session.open();
-    const { runtime } = session, stateDir = path.join(session.owned, 'state');
-    const factoryOptions = { runtime, stateDir };
-    report.factoryInputs = Object.keys(factoryOptions).sort();
-    await io.mkdir(stateDir);
-    const controls = createOperationControls(factoryOptions), { operationRuntime } = controls;
-    for (const method of ['invoke', 'invokeRemux']) {
-      const invoke = operationRuntime[method].bind(operationRuntime);
-      operationRuntime[method] = (token, tool, args, options) => session.run(runtime[tool], args, options,
-        (_file, argv, owned) => invoke(token, tool, argv, owned));
-    }
-    service = new EncoderService({ ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, stateDir, inspectionWorkers: 1,
-      runtimeIdentity: REGULAR_WINDOWS_PAIR, run: session.run, ...controls });
-    await service.initializeDiagnostics();
-    signal.addEventListener('abort', () => { void service.cancelCurrent(); }, { once: true });
-
-    for (const fixture of reuse ? [...FIXTURES].reverse() : FIXTURES) {
-      const prior = retained?.get(fixture.id);
-      const root = path.join(session.owned, fixture.id), output = path.join(root, 'output');
-      const input = prior ? path.dirname(prior.source.file) : path.join(root, 'input');
-      for (const dir of prior ? [root, output] : [root, input, output]) await io.mkdir(dir);
-      const source = prior?.source.file ?? path.join(input, TS_FIXTURES.find(item => item.id === 'TS_AV').name);
-      const row = { id: fixture.id, plannedVideoRate: fixture.rate, hardSourceCapBytes: fixture.cap };
-      report.cases.push(row);
-      if (!prior) {
-        assert(await available(io, session.owned) >= MINIMUM_FREE + fixture.cap + limits.marginBytes, 'Owned generation needs room above the scratch floor.');
-        await session.run(runtime.ffmpeg, fixtureArgs(source, fixture));
+    const { runtime } = session;
+    async function openService(round) {
+      const stateDir = path.join(session.owned, wide ? 'state-' + round : 'state');
+      const factoryOptions = { runtime, stateDir };
+      report.factoryInputs = Object.keys(factoryOptions).sort();
+      await io.mkdir(stateDir);
+      const controls = createOperationControls(factoryOptions), { operationRuntime } = controls;
+      for (const method of ['invoke', 'invokeRemux']) {
+        const invoke = operationRuntime[method].bind(operationRuntime);
+        operationRuntime[method] = (token, tool, args, options) => session.run(runtime[tool], args, options,
+          (_file, argv, owned) => invoke(token, tool, argv, owned));
       }
-      row.source = { file: source, ...await hashFile(source, { io, signal }) };
+      service = new EncoderService({ ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, stateDir, inspectionWorkers: 1,
+        runtimeIdentity: REGULAR_WINDOWS_PAIR, run: session.run, ...controls });
+      await service.initializeDiagnostics();
+    }
+    signal.addEventListener('abort', () => { void service?.cancelCurrent(); }, { once: true });
+    if (wide) report.roundDiagnosticClosures = [];
+    else await openService();
+
+    const sourceName = TS_FIXTURES.find(item => item.id === 'TS_AV').name;
+    async function generate(file, fixture) {
+      assert(await available(io, session.owned) >= MINIMUM_FREE + fixture.cap + limits.marginBytes,
+        'Owned generation needs room above the scratch floor.');
+      await session.run(runtime.ffmpeg, fixtureArgs(file, fixture, wide));
+      const source = { file, ...await hashFile(file, { io, signal }) };
+      assert(source.bytes >= (fixture.minBytes || 1) && source.bytes < fixture.cap, 'Fixture is outside its frozen byte envelope.');
+      return source;
+    }
+    const fixtures = new Map(WIDE_FIXTURES.map(fixture => [fixture.id, fixture]));
+    const plan = wide
+      ? WIDE_ORDER.flatMap((order, round) => order.map(id => ({ fixture: fixtures.get(id), round })))
+      : (reuse ? [...FIXTURES].reverse() : FIXTURES).map(fixture => ({ fixture }));
+    const seeds = new Map();
+    if (wide) {
+      report.inputOrder = WIDE_ORDER;
+      report.seed = [];
+      const sourceFolder = path.join(session.owned, 'sources');
+      await io.mkdir(sourceFolder);
+      for (const fixture of [...WIDE_FIXTURES].reverse()) {
+        const dir = path.join(sourceFolder, fixture.id);
+        await io.mkdir(dir);
+        const input = await generate(path.join(dir, sourceName), fixture);
+        seeds.set(fixture.id, input);
+        report.seed.push({ id: fixture.id, ...input });
+        await session.save();
+      }
+      const bytes = WIDE_FIXTURES.map(fixture => seeds.get(fixture.id).bytes);
+      assert(bytes[0] < bytes[1] && bytes[1] < bytes[2] && bytes[2] - bytes[0] >= WIDE_SPREAD,
+        'The generated cohort does not meet its frozen size spread.');
+      for (const [round] of WIDE_ORDER.entries()) await io.mkdir(path.join(session.owned, 'round-' + round));
+    }
+    for (const { fixture, round } of plan) {
+      if (wide && round !== activeRound) {
+        if (service) report.roundDiagnosticClosures.push({ round: activeRound, ...await closeService('completed') });
+        activeRound = round;
+        await openService(round);
+      }
+      const prior = retained?.get(fixture.id);
+      const pinned = prior?.source || seeds.get(fixture.id);
+      const parent = wide ? path.join(session.owned, 'round-' + round) : session.owned;
+      const root = path.join(parent, fixture.id), output = path.join(root, 'output');
+      const input = pinned ? path.dirname(pinned.file) : path.join(root, 'input');
+      for (const dir of pinned ? [root, output] : [root, input, output]) await io.mkdir(dir);
+      const source = pinned?.file ?? path.join(input, sourceName);
+      const row = { id: fixture.id, ...(wide ? { round } : {}), plannedVideoRate: fixture.rate, hardSourceCapBytes: fixture.cap };
+      report.cases.push(row);
+      row.source = pinned ? { file: source, ...await hashFile(source, { io, signal }) } : await generate(source, fixture);
+      if (pinned) assert.deepEqual(row.source, pinned);
       assert(row.source.bytes < fixture.cap, 'Fixture generation reached the hard byte cap.');
-      if (prior) assert.deepEqual(row.source, prior.source);
       row.targetSeconds = targetSeconds(row.source.bytes);
       const [a, b] = [await service.registerFolder(input, 'input'), await service.registerFolder(output, 'output')];
       const firstCall = report.invocations.length, preparedAtWall = Date.now(), preparedAt = performance.now();
@@ -158,6 +255,7 @@ async function run(reuse, useFScratch) {
         reservedBytes: selected.resources.outputReserveBytes + selected.resources.evidenceReserveBytes + limits.marginBytes };
       assert(Number.isSafeInteger(row.storage.reservedBytes) && row.storage.availableBytes >= MINIMUM_FREE + row.storage.reservedBytes,
         'Current output and evidence forecasts would consume the 25 GiB reserve.');
+      assert(report.acceptedStarts < limits.maxStarts, 'The prospectively bounded Start count is exhausted.');
       const startWall = Date.now(), start = performance.now();
       service.startBatch({ planId: ready.planId, fileIds: [item.id] });
       report.acceptedStarts++;
@@ -167,6 +265,8 @@ async function run(reuse, useFScratch) {
       row.evidence = entry.operationEvidence;
       row.timing.startToTerminalMs = done - start;
       const calls = report.invocations.slice(firstCall);
+      if (wide) row.phaseTimes = { preparedAtWall, readyWall, startWall, doneWall,
+        firstInvocation: calls[0]?.ordinal, lastInvocation: calls.at(-1)?.ordinal };
       const copy = calls.find(call => call.file === runtime.ffmpeg && call.argv.some((value, i) => value === '-c' && call.argv[i + 1] === 'copy')
         && call.argv.some((value, i) => value === '-f' && call.argv[i + 1] === 'mp4'));
       if (copy) {
@@ -184,13 +284,22 @@ async function run(reuse, useFScratch) {
       await session.save();
       requireOutcome('ts-mp4', row.result, row.evidence);
       assert.equal(row.evidence.essenceEvidence.streams[0].source.unitCount, '1800');
-      if (prior) {
+      if (wide || prior) {
         assert(['packet-hash-and-native-pes', 'packet-hash-and-binary-demux'].includes(row.evidence.transport.sourceAcquisition.method));
         assert.equal(row.evidence.nativeTransportPayload.complete, true);
+      }
+      if (wide) {
+        const [video] = row.evidence.essenceEvidence.streams;
+        assert.equal(row.evidence.transport.sourceAcquisition.method, 'packet-hash-and-native-pes');
+        assert.equal(video.source.admission.headerSyntax.fillerBytes, 0);
+        assert.equal(video.output.admission.headerSyntax.fillerBytes, 0);
+      }
+      const earlier = prior || report.cases.find(other => other.id === row.id && other !== row);
+      if (earlier) {
         const identity = result => result.evidence.essenceEvidence.streams.map(({ source, output, timestamps }) =>
           [source.unitCount, source.contentSha256, source.metadataSha256, source.decoderParametersSha256,
             output.unitCount, output.contentSha256, output.metadataSha256, output.decoderParametersSha256, timestamps]);
-        assert.deepEqual(identity(row), identity(prior), 'The acquisition change must preserve the entire source and output proof transcript.');
+        assert.deepEqual(identity(row), identity(earlier), 'The complete packet and clock proof must match the recorded comparison.');
       }
       assert(copy?.closed?.code === 0 && row.timing.postCopyMs >= 0, 'The protected copy child must have observed timing and closure.');
       row.output = { file: entry.destination, ...await hashFile(entry.destination, { io, signal }) };
@@ -199,13 +308,14 @@ async function run(reuse, useFScratch) {
       await session.save();
     }
     const bySize = [...report.cases].sort((a, b) => a.source.bytes - b.source.bytes);
-    const [low, high] = bySize;
-    report.byteSpread = high.source.bytes - low.source.bytes;
-    assert(report.byteSpread >= MINIMUM_SPREAD, 'The recorded coded byte spread is insufficient to estimate a rate.');
+    report.byteSpread = bySize.at(-1).source.bytes - bySize[0].source.bytes;
+    assert(report.byteSpread >= (wide ? WIDE_SPREAD : MINIMUM_SPREAD), 'The recorded coded byte spread is insufficient to estimate a rate.');
     report.fit = ['postCopyMs', 'wallExcludingCopyMs', 'preparePlusPostCopyMs', 'postCopyWithMeasuredWrappersExcludedMs']
-      .map(metric => fit(bySize, metric));
+      .map(metric => wide ? wideFit(bySize, metric) : fit(bySize, metric));
     const raw = report.fit.slice(0, 2);
-    report.status = raw.every(metric => metric.withinFixed && metric.withinRate && metric.bothUnderEnvelope)
+    report.status = raw.every(metric => metric.withinFixed && metric.withinRate && metric.bothUnderEnvelope
+      && (!wide || metric.allUnderEnvelope && metric.regressionFixed >= 0 && metric.regressionFixed <= TARGET.fixedSeconds
+        && metric.regressionRate >= 0 && metric.regressionRate <= TARGET.secondsPerDecimalGB))
       ? 'measured-within-target' : 'measured-target-miss';
   } catch (error) {
     report.status = 'failed-retained';
@@ -214,10 +324,9 @@ async function run(reuse, useFScratch) {
   } finally {
     try {
       if (service) {
-        await service.cancelCurrent();
-        await service.closeOperationResources();
-        report.diagnosticClosure = await service.closeDiagnostics(report.status.startsWith('measured') ? 'completed' : 'failed');
-        assert.equal(report.diagnosticClosure.persisted, true);
+        const closure = await closeService(report.status.startsWith('measured') ? 'completed' : 'failed');
+        if (wide) report.roundDiagnosticClosures.push({ round: activeRound, ...closure });
+        else report.diagnosticClosure = closure;
       }
     } catch (error) { report.status = 'failed-retained'; report.serviceClosureFailure = fault(error); }
     finally { await session.close(); }
@@ -226,10 +335,11 @@ async function run(reuse, useFScratch) {
 }
 
 if (require.main === module) {
-  const [mode, reuse, scratch, ...extra] = process.argv.slice(2);
-  assert(mode === '--run-owned-remux-performance' && (reuse === undefined || reuse === '--reuse-pinned-baseline')
-    && (scratch === undefined || reuse === '--reuse-pinned-baseline' && scratch === '--use-f-scratch') && extra.length === 0);
-  run(reuse !== undefined, scratch !== undefined).then(report => {
+  const [mode, profile, scratch, ...extra] = process.argv.slice(2);
+  const reuse = profile === '--reuse-pinned-baseline', wide = profile === '--wide-matched-fixtures';
+  assert(mode === '--run-owned-remux-performance' && (profile === undefined || reuse || wide)
+    && (scratch === undefined && !wide || scratch === '--use-f-scratch' && (reuse || wide)) && extra.length === 0);
+  run(reuse, scratch !== undefined, wide).then(report => {
     console.log(JSON.stringify({ id: report.id, status: report.status, closed: report.childrenClosed, starts: report.acceptedStarts,
       report: path.join(report.directory, 'report.json'), failure: report.failure, fit: report.fit,
       closureFailures: report.closureFailures, serviceClosureFailure: report.serviceClosureFailure }));

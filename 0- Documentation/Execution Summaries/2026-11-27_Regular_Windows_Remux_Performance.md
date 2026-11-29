@@ -715,3 +715,28 @@ The output experiment reduced the spread by 3.172 ms. The current product paths 
 | Retained setup refusal `live-source-split-1795920203800-152006` | `697afd059e6c88354aa22f5b67df7f7cbf975f2b2bb40721fa23d02cc0273372` |
 | Live Prepare comparison `live-source-split-1795920240241-873327` | `60a7831c07e08a60989c2283465ffb44e71403891ac2d6da320f035c9605a03d` |
 | Stock output drain `live-stock-output-drain-1795920431206-190789` | `bd8046b3e6f815c7dadae7375ba50d9fb20e9d3be4f183aed330d192565abc50` |
+
+## Measure three wider matched source sizes
+
+The regular Windows 9.1 service generated three project-owned 60.032-second 1080p30 sources on the owned scratch volume. They used the same fixed picture and detail recipe, H.264 High Level 4.1, GOP, 48 kHz stereo AAC and BT.709 limited-range settings. Target video rate varied. All nine recorded jobs carried 1,800 video and 2,814 AAC units, zero H.264 filler and the same exact tuple. The byte spread was 273,216,452. Selected packet bytes accounted for 97.87% of it.
+
+Each of three passes opened fresh diagnostic and inspection state and used normal singleton Prepare and Start. The order balanced each size's position across the three passes. Predecessor effects and warmed sources remain part of this experiment. All nine protected outputs passed the same current packet, exact timing, codec, held-native and publication guards. Their repeated per-tier proof transcripts match. The campaign had 102 closed children, two maximum live, 219,963,392 bytes of sampled main peak RSS and 1,637,185,792 owned bytes under its 3 GiB monitored ceiling. All three diagnostic owners closed and the media lease released.
+
+| Source bytes | Prepare median | Post-copy median | Full median excluding copy | Unchanged per-file envelope |
+| ---: | ---: | ---: | ---: | ---: |
+| 14,330,112 | 0.903 s | 2.641 s | 4.075 s | 3.086 s |
+| 106,182,776 | 1.379 s | 2.703 s | 4.870 s | 3.637 s |
+| 287,546,564 | 2.522 s | 5.180 s | 8.591 s | 4.725 s |
+
+The endpoint medians fit 3.838 seconds fixed and 16.529 s/GB. All three paired rates missed at 13.384, 9.087 and 16.529 s/GB. The three-tier regression fit is 3.521 seconds fixed and 17.087 s/GB. The full median spread is 4.516 seconds against 1.639 seconds allowed. The measured target-miss exit 2 is retained. The source hashed FFprobe child grows from 286 ms to 1,400 ms by median. The post-copy hashed probe grows from 528 to 1,463 ms, and the coded-header child from 122 to 1,044 ms. Their overlapping lifetimes prevent adding those medians as a critical path. The wider source recipe and shared host variability limit direct comparison with the earlier D:-to-F: pair.
+
+A separate test-only full decode read one sealed source and its round-zero output per tier. All 13,842 source/output frame and PCM row pairs match byte sizes, SHA-256, absolute start and exact relative PTS, DTS and duration. Each audio side contains 2,881,536 samples per channel at original decoded float32 precision. All six children closed separately with zero Starts and an empty tracked census. Full independent decoding was outside the timing campaign.
+
+The timing harness now accepts a dedicated wide owned-fixture mode while retaining the legacy and retained-file invocations. The first focused harness check exposed a broadened F: admission. The final guard admits fresh F: generation only for this explicit profile, keeps the legacy refusal, and passed all 45 ownership and fixture checks. The timed run identifies the earlier harness bytes below. The subsequent admission correction and History renderer change do not enter the measured service path.
+
+| Local record | SHA-256 |
+| --- | --- |
+| Wide timing `6cba4e28-d6f7-4b79-b16c-ba57acea4703` | `44f03ead22313d0a6d2c63aaa606a1f37fcd9974d404fea0f1deb0eef7e5ff27` |
+| Test-only full decode `wide-decode-1795921736750-230012` | `4b0685f9d983bf14a80f6df4627746383f2a72d753ef3f3555b307dbcec82dc0` |
+| Timing script during measurement | `e78c07ee3ea5de866f4403b609f524318581a46a37783d4f6faf3d1536870e2f` |
+| Ownership helper during measurement | `dce1b061d6b577282b2e61ef44e5ba320039ee39ee5a694435eed618d1cdf180` |

@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43607,
-      "sha256": "99541d48b74f0456596f0474bda93c963be3b00e219ea0fca471fb454324933f"
+      "sha256": "98fb6d5ea3aabdd0a082958dd83cfc00313e4fe00ac96542883c47b894c49ea9"
     },
     {
       "root": "source",
@@ -1044,8 +1044,8 @@
       "source": "src/encode-operation.cjs",
       "target": "electron/resources/app/src/encode-operation.cjs",
       "group": "application",
-      "bytes": 59039,
-      "sha256": "4e671e0bff4d70d4d38fd450a738a6322176651ff6d0b492e6b79144f7c250f1"
+      "bytes": 66731,
+      "sha256": "bc4f963e74b2d4a51ffe9b5c0caeec3fc65862aff84feb1a9a0ff4eddbbf8afa"
     },
     {
       "root": "source",
@@ -1460,24 +1460,24 @@
       "source": "src/operation-storage.cjs",
       "target": "electron/resources/app/src/operation-storage.cjs",
       "group": "application",
-      "bytes": 28430,
-      "sha256": "fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226"
+      "bytes": 28795,
+      "sha256": "2c22b5d11fc0b1119f64671a0517a8f4c787fa404ec6b3d0ddaf2142f1c7355b"
     },
     {
       "root": "source",
       "source": "src/operation-subrip.cjs",
       "target": "electron/resources/app/src/operation-subrip.cjs",
       "group": "application",
-      "bytes": 19018,
-      "sha256": "8d022a3a4c0692b34c90ebc2adcd0600a9e0a4e3f30a1cfe61987eafaf5791da"
+      "bytes": 27819,
+      "sha256": "379e558dd7d4476a5ba13b74e42b50032ad14d0c05a420fe3b5518c4cbdd3793"
     },
     {
       "root": "source",
       "source": "src/operation-telemetry.cjs",
       "target": "electron/resources/app/src/operation-telemetry.cjs",
       "group": "application",
-      "bytes": 18149,
-      "sha256": "ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814"
+      "bytes": 18261,
+      "sha256": "40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02"
     },
     {
       "root": "source",
@@ -1684,8 +1684,8 @@
       "source": "src/remux-native-reader.cjs",
       "target": "electron/resources/app/src/remux-native-reader.cjs",
       "group": "application",
-      "bytes": 7105,
-      "sha256": "b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1"
+      "bytes": 9010,
+      "sha256": "29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b"
     },
     {
       "root": "source",

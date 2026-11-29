@@ -1,16 +1,21 @@
 'use strict';
 
-// Q06/Q2m component only. Inspect one explicitly selected S_TEXT/UTF8 track
-// of a small immutable Matroska snapshot. This is not source admission, a
-// workbench route, a rendered-text oracle or authority to omit other streams.
+// Read one explicitly selected S_TEXT/UTF8 track. Cue text and native clocks
+// stay bound to complete bytes before any clipping or stage comparison.
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { walkMatroskaMetadata } = require('./remux-ebml-reader.cjs');
 const { MATROSKA_SCHEMA } = require('./remux-native-inventory.cjs');
+const { readNativeMetadata } = require('./remux-native-reader.cjs');
+const { readFileStamp, sameStamp } = require('./source-identity.cjs');
+const { resolveTimeRange } = require('./operation-contract.cjs');
 
 const LIMITS = Object.freeze({ sourceBytes: 4 * 1024 * 1024, elements: 65536, metadata: 16384,
   packets: 32768, tracks: 32, cues: 4096, cueBytes: 16384, textBytes: 512 * 1024 });
+const MAX_COMPLETE_FILE_BYTES = 512 * 1024 * 1024;
 const observations = new WeakSet();
 const clipSources = new WeakMap();
+const fileRangePlans = new WeakMap();
 const fail = (code,message) => { throw Object.assign(new Error(message),{code:'SUBRIP_'+code}); };
 const freeze = value => {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -61,83 +66,106 @@ async function observeSubRip(snapshotBase64,expectedSha256,trackNumber) {
   if (file.toString('base64') !== snapshotBase64) fail('SNAPSHOT_INVALID','Subtitle snapshot is not canonical base64.');
   const sourceSha256 = createHash('sha256').update(file).digest('hex');
   if (sourceSha256 !== expectedSha256) fail('SOURCE_CHANGED','Subtitle source does not match the expected byte identity.');
-  if (typeof trackNumber !== 'string' || !/^[1-9]\d{0,19}$/.test(trackNumber)) fail('TRACK_INVALID','Expected an exact native Matroska track number.');
-
-  const roots = [], nodes = [], seen = new Set();
-  let nElements=0, blockGroups=0, blocks=0, simple=0;
+  const nodes = [], typeCounts = new Map();
+  let nElements=0;
+  const read = (at, size) => file.subarray(at, at + size);
   const walk = await walkMatroskaMetadata({
     end:file.length, maxRecords:LIMITS.packets, seekRecords:true, stop(){},
-    read(at,n) { return file.subarray(at,at+n); },
+    read,
     add(type,body,end,path,parent) {
       if (nodes.length>=LIMITS.metadata) fail('LIMIT','Too many Matroska metadata elements.');
-      const node={type,body,end,path,parent,children:[]}; nodes.push(node); (parent?parent.children:roots).push(node); return node;
+      const node={type,body,end,path,parent,children:[]}; nodes.push(node); if(parent) parent.children.push(node); return node;
     },
     seenTypes:{add(type) {
       if (++nElements>LIMITS.elements) fail('LIMIT','Too many Matroska elements in the complete source.');
-      seen.add(type); if(type==='0xa0') blockGroups++; else if(type==='0xa1') blocks++; else if(type==='0xa3') simple++;
+      typeCounts.set(type,(typeCounts.get(type)||0)+1);
     }},
   });
+  return interpretSubRip({ sourceSha256, trackNumber, nodes, typeCounts, walk, read, stop() {} });
+}
+
+async function observeSubRipFile({ file, identity, trackNumber, videoTrackNumber, expectedSha256, signal, timeoutMs }) {
+  if (signal?.aborted) throw Object.assign(new Error('Subtitle observation cancelled.'), { code: 'CANCELLED' });
+  const current = await readFileStamp(file);
+  if (!sameStamp(current, identity)) fail('SOURCE_CHANGED', 'The Matroska file no longer matches its selected identity.');
+  return readNativeMetadata({ file: current.canonicalPath, identity: current,
+    completeContent: { maxBytes: MAX_COMPLETE_FILE_BYTES, maxElements: LIMITS.elements, maxNodes: LIMITS.metadata },
+    maxRecords: LIMITS.packets, family: 'matroska', seekRecords: true, signal, timeoutMs,
+    async withMetadata({ fileBytes, contentSha256, nodes, typeCounts, ebmlWalk, read, stop }) {
+      if (expectedSha256 !== undefined && expectedSha256 !== contentSha256)
+        fail('SOURCE_CHANGED', 'The complete native read no longer matches the expected SHA-256.');
+      return interpretSubRip({ sourceSha256: contentSha256, fileBytes, trackNumber, videoTrackNumber,
+        nodes, typeCounts, walk: ebmlWalk, read, stop });
+    } });
+}
+
+async function interpretSubRip({ sourceSha256, fileBytes, trackNumber, videoTrackNumber, nodes, typeCounts, walk, read, stop }) {
+  if (typeof trackNumber !== 'string' || !/^[1-9]\d{0,19}$/.test(trackNumber)) fail('TRACK_INVALID','Expected an exact native Matroska track number.');
   function one(parent,name,code,required=false) {
     const found=parent.children.filter(n=>n.name===name);
     if (found.length>1 || (required&&!found.length)) fail(code,'A required or unique '+name+' field is missing or ambiguous.');
     return found[0];
   }
-  function number(node,code) {
+  async function number(node,code) {
     const size=node.end-node.body;
     if (size<1 || size>8) fail(code,'Invalid native integer width.');
-    return BigInt('0x'+file.toString('hex',node.body,node.end));
+    return BigInt('0x'+(await read(node.body,size)).toString('hex'));
   }
-  function label(node,code,max) {
+  async function label(node,code,max) {
     if (node.end-node.body>max) fail('LIMIT','Subtitle metadata exceeds the bounded text limit.');
-    return decode(file.subarray(node.body,node.end),code);
+    return decode(await read(node.body,node.end-node.body),code);
   }
+  const roots=nodes.filter(node=>!node.parent);
   const doc={children:roots}, header=one(doc,'EBML','CONTAINER_UNSUPPORTED',true), segment=one(doc,'Segment','CONTAINER_UNSUPPORTED',true);
-  if (roots.indexOf(header)>roots.indexOf(segment) || label(one(header,'DocType','CONTAINER_UNSUPPORTED',true),'CONTAINER_UNSUPPORTED',32)!=='matroska')
+  if (roots.indexOf(header)>roots.indexOf(segment) || await label(one(header,'DocType','CONTAINER_UNSUPPORTED',true),'CONTAINER_UNSUPPORTED',32)!=='matroska')
     fail('CONTAINER_UNSUPPORTED','Only native Matroska subtitle packets are observed.');
   for (const [key,maximum] of [['EBMLReadVersion',1n],['DocTypeReadVersion',4n],['EBMLMaxIDLength',4n],['EBMLMaxSizeLength',8n]]) {
-    const f=one(header,key,'CONTAINER_UNSUPPORTED');if(f){const x=number(f,'CONTAINER_UNSUPPORTED');if(x<1n||x>maximum)fail('CONTAINER_UNSUPPORTED','Unsupported Matroska reader declaration.');}
+    const f=one(header,key,'CONTAINER_UNSUPPORTED');if(f){const x=await number(f,'CONTAINER_UNSUPPORTED');if(x<1n||x>maximum)fail('CONTAINER_UNSUPPORTED','Unsupported Matroska reader declaration.');}
   }
   if (header.children.some(n=>!['CRC-32','Void','EBMLVersion','EBMLReadVersion','EBMLMaxIDLength','EBMLMaxSizeLength','DocType','DocTypeVersion','DocTypeReadVersion'].includes(n.name))
       || segment.children.some(n=>!['CRC-32','Void','Info','Tracks','SeekHead','Cues','Tags','Cluster','Attachments'].includes(n.name)))
     fail('TIMELINE_UNSUPPORTED','Linked, chapter-driven or extended presentation has no verified subtitle clock here.');
   const info=one(segment,'Info','CLOCK_INVALID',true);
   if (info.children.some(n=>!infoFields.has(n.name))) fail('TIMELINE_UNSUPPORTED','Non-local segment controls are unverified.');
-  const scaleNode=one(info,'TimestampScale','CLOCK_INVALID'), scale=scaleNode?number(scaleNode,'CLOCK_INVALID'):1000000n;
+  const scaleNode=one(info,'TimestampScale','CLOCK_INVALID'), scale=scaleNode?await number(scaleNode,'CLOCK_INVALID'):1000000n;
   if (!scale || segment.children.some(n=>n.name==='Cluster'&&n.blocksSeen&&n.timestamp===undefined)) fail('CLOCK_INVALID','Native packet clock is missing or zero.');
-  if (blockGroups!==blocks || (blocks+simple)!==walk.packets.length || [...seen].some(t=>unsupportedCluster.has(t)))
+  const total = type => typeCounts.get(type) || 0;
+  if (total('0xa0')!==total('0xa1') || (total('0xa1')+total('0xa3'))!==walk.packets.length || [...typeCounts.keys()].some(t=>unsupportedCluster.has(t)))
     fail('PACKET_UNSUPPORTED','Block grouping or supplemental packet presentation cannot be applied safely.');
 
   const entries=one(segment,'Tracks','TRACK_INVALID',true).children.filter(n=>n.name==='TrackEntry');
   if (entries.length>LIMITS.tracks) fail('LIMIT','Too many tracks in the bounded observation.');
-  const numbers=new Set(), uids=new Set(); let entry,uid;
+  const numbers=new Set(), uids=new Set(), nativeKinds=[]; let entry,uid,video;
   for (const t of entries) {
-    const n=number(one(t,'TrackNumber','TRACK_INVALID',true),'TRACK_INVALID').toString();
-    const id=number(one(t,'TrackUID','TRACK_INVALID',true),'TRACK_INVALID').toString();
+    const n=(await number(one(t,'TrackNumber','TRACK_INVALID',true),'TRACK_INVALID')).toString();
+    const id=(await number(one(t,'TrackUID','TRACK_INVALID',true),'TRACK_INVALID')).toString();
     if(n==='0'||id==='0'||numbers.has(n)||uids.has(id)) fail('TRACK_INVALID','Native track identity is ambiguous.');
     numbers.add(n);uids.add(id); if(n===trackNumber){entry=t;uid=id;}
+    if(n===videoTrackNumber)video={number:n,uid:id,entry:t};
+    if(videoTrackNumber!==undefined)nativeKinds.push(await number(one(t,'TrackType','TRACK_INVALID',true),'TRACK_INVALID'));
   }
   if (!entry || walk.blockTrackIds.some(n=>!numbers.has(n))) fail('TRACK_INVALID','A native track reference does not resolve.');
-  if (number(one(entry,'TrackType','TRACK_INVALID',true),'TRACK_INVALID')!==17n
-      || label(one(entry,'CodecID','TRACK_INVALID',true),'TRACK_INVALID',64)!=='S_TEXT/UTF8')
+  if (await number(one(entry,'TrackType','TRACK_INVALID',true),'TRACK_INVALID')!==17n
+      || await label(one(entry,'CodecID','TRACK_INVALID',true),'TRACK_INVALID',64)!=='S_TEXT/UTF8')
     fail('CODEC_UNSUPPORTED','Only plain SubRip is observed; styled ASS/SSA, bitmap and other codecs are not transformed.');
   if (entry.children.some(n=>!trackFields.has(n.name))) fail('TRACK_CONTROL','Unverified subtitle codec, timing or track controls.');
   function scalar(name,fallback) {const n=one(entry,name,'TRACK_CONTROL');return n?number(n,'TRACK_CONTROL'):fallback;}
-  function flag(name,defaultValue) {
-    const value=scalar(name,BigInt(defaultValue)); if(value!==0n&&value!==1n)fail('TRACK_CONTROL','Invalid subtitle disposition.');return value===1n;
+  async function flag(name,defaultValue) {
+    const value=await scalar(name,BigInt(defaultValue)); if(value!==0n&&value!==1n)fail('TRACK_CONTROL','Invalid subtitle disposition.');return value===1n;
   }
-  if (!flag('FlagEnabled',1) || scalar('MaxBlockAdditionID',0n)!==0n) fail('TRACK_CONTROL','Disabled or supplemental subtitle presentations are unverified.');
-  flag('FlagLacing',1); // capability alone is not an actually laced packet.
+  if (!await flag('FlagEnabled',1) || await scalar('MaxBlockAdditionID',0n)!==0n) fail('TRACK_CONTROL','Disabled or supplemental subtitle presentations are unverified.');
+  await flag('FlagLacing',1); // capability alone is not an actually laced packet.
   function trackText(key,max,fallback) {const n=one(entry,key,'TRACK_CONTROL');return n?label(n,'TRACK_CONTROL',max):fallback;}
-  const language=trackText('Language',64,'eng'), languageBCP47=trackText('LanguageBCP47',128,null), name=trackText('Name',512,null);
+  const language=await trackText('Language',64,'eng'), languageBCP47=await trackText('LanguageBCP47',128,null), name=await trackText('Name',512,null);
   if (!/^[a-z]{3}$/.test(language) || (languageBCP47!==null && !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(languageBCP47))
       || (name!==null && /[\u0000-\u001f\u007f]/u.test(name))) fail('TRACK_CONTROL','Unsupported track language or name.');
   if (languageBCP47!==null) {
     try { Intl.getCanonicalLocales(languageBCP47); } catch { fail('TRACK_CONTROL','Malformed or unsupported BCP 47 subtitle language.'); }
   }
   // BCP 47 takes precedence over the legacy field; do not normalize either.
-  const track={number:trackNumber,uid,codec:'S_TEXT/UTF8',language,languageBCP47,effectiveLanguage:languageBCP47??language,name,default:flag('FlagDefault',1),forced:flag('FlagForced',0),
-    original:flag('FlagOriginal',0),hearingImpaired:flag('FlagHearingImpaired',0),visualImpaired:flag('FlagVisualImpaired',0),
-    descriptions:flag('FlagTextDescriptions',0),commentary:flag('FlagCommentary',0)};
+  const track={number:trackNumber,uid,codec:'S_TEXT/UTF8',language,languageBCP47,effectiveLanguage:languageBCP47??language,name,default:await flag('FlagDefault',1),forced:await flag('FlagForced',0),
+    original:await flag('FlagOriginal',0),hearingImpaired:await flag('FlagHearingImpaired',0),visualImpaired:await flag('FlagVisualImpaired',0),
+    descriptions:await flag('FlagTextDescriptions',0),commentary:await flag('FlagCommentary',0)};
   const cues=[];let bytes=0,previous=null;
   for(const p of walk.packets){
     if(p.trackId!==trackNumber)continue;
@@ -145,9 +173,41 @@ async function observeSubRip(snapshotBase64,expectedSha256,trackNumber) {
     if(cues.length>=LIMITS.cues || length>LIMITS.cueBytes || (bytes+=length)>LIMITS.textBytes) fail('LIMIT','Complete subtitle evidence exceeds its bounded budget.');
     if(p.lacing || !p.key || p.discardable || p.duration===null || BigInt(p.duration)<=0n) fail('PACKET_UNSUPPORTED','Each cue requires its own plain block and exact positive duration.');
     const start=BigInt(p.pts);if(previous!==null&&start<previous)fail('ORDER_UNSUPPORTED','Subtitle cues must already be in presentation order.');
-    previous=start; cues.push({ordinal:p.ordinal,startTicks:p.pts,endTicks:String(start+BigInt(p.duration)),text:cueText(file.subarray(p.body,p.end))});
+    stop(); previous=start; cues.push({ordinal:p.ordinal,startTicks:p.pts,endTicks:String(start+BigInt(p.duration)),text:cueText(await read(p.body,length))});
   }
-  const result=freeze({sourceSha256,track,timestampScaleNs:String(scale),cues}); observations.add(result); return result;
+  let videoTimeline;
+  if (videoTrackNumber !== undefined) {
+    const code = 'VIDEO_TIMELINE';
+    if (!video || video.number === trackNumber || await number(one(video.entry,'TrackType',code,true),code) !== 1n)
+      fail(code, 'A separate selected native video track is required for the subtitle range.');
+    if (nativeKinds.filter(kind=>kind===1n).length!==1 || nativeKinds.filter(kind=>kind===17n).length!==1)
+      fail(code, 'This range needs one unambiguous native video track and one native subtitle track.');
+    const codec = await label(one(video.entry,'CodecID',code,true),code,64);
+    if (!['V_MPEG4/ISO/AVC','V_MPEGH/ISO/HEVC'].includes(codec)) fail(code, 'The video codec needs a verified Matroska presentation clock.');
+    const blocked = ['TrackTimestampScale', 'TrackOffset', 'CodecDelay', 'SeekPreRoll', 'ContentEncodings'];
+    if (video.entry.children.some(node=>blocked.includes(node.name))) fail(code, 'The video track changes the native Segment presentation clock.');
+    const enabled = one(video.entry,'FlagEnabled',code);
+    if (enabled && await number(enabled,code) !== 1n) fail(code, 'The selected video track is disabled.');
+    const stepNs = await number(one(video.entry,'DefaultDuration',code,true),code);
+    if (stepNs < 1n || stepNs % scale) fail(code, 'The video frame interval is not exact on the native Segment grid.');
+    const positions = [];
+    for (const packet of walk.packets) if (packet.trackId === video.number) {
+      stop();
+      if (packet.lacing || packet.discardable || packet.end <= packet.body
+          || packet.duration !== null && BigInt(packet.duration) * scale !== stepNs)
+        fail(code, 'A selected video block has an unverified presentation interval.');
+      positions.push(BigInt(packet.pts) * scale);
+    }
+    positions.sort((left,right)=>left<right?-1:left>right?1:0);
+    if (!positions.length || positions.some((value,index)=>index>0&&value-positions[index-1]!==stepNs))
+      fail(code, 'The complete video timeline contains a gap, duplicate time or changing frame interval.');
+    const startNs = positions[0], endNs = positions.at(-1) + stepNs;
+    videoTimeline = { trackNumber:video.number, trackUid:video.uid, codec, count:positions.length,
+      startNs:String(startNs), endNs:String(endNs), stepNs:String(stepNs) };
+  }
+  const result=freeze({sourceSha256,track,timestampScaleNs:String(scale),cues,
+    ...(fileBytes === undefined ? {} : { fileBytes }), ...(videoTimeline ? { videoTimeline } : {})});
+  observations.add(result); return result;
 }
 
 // Accept only this module's fully inspected observations, never caller-built
@@ -267,4 +327,73 @@ function verifySubRipRangeTranscript(clip, currentSourceSha256, staged, stagedSh
     cueCount: staged.cues.length, clippedOrdinals: clip.clipped.map(cue => cue.ordinal), omittedOrdinals: [...clip.omitted] });
 }
 
-module.exports={observeSubRip,clipSubRip,buildSubRipRangeCarrier,verifySubRipRangeTranscript,cueText,LIMITS};
+async function prepareSubRipFileRange({ file, identity, trackNumber, videoTrackNumber, range, probeFingerprint, signal }) {
+  if (!range || !videoTrackNumber) fail('RANGE_INVALID', 'A subtitle export needs a Time Range and one selected native video track.');
+  const selected = { file, identity: { ...identity }, trackNumber, videoTrackNumber };
+  const source = await observeSubRipFile({ ...selected, signal });
+  const timeline = source.videoTimeline;
+  const known = value => ({ state: 'known', value });
+  const resolved = resolveTimeRange({ timeline: {
+    timeBase: known({ numerator: '1', denominator: '1000000000' }), startPts: known(timeline.startNs),
+    durationTicks: known(String(BigInt(timeline.endNs) - BigInt(timeline.startNs))),
+  } }, range);
+  const rational = time => `${time.numerator}/${time.denominator}`;
+  const clip = clipSubRip(source, source.sourceSha256, rational(resolved.absoluteStart), rational(resolved.absoluteEnd));
+  const stepNs = BigInt(timeline.stepNs);
+  const requestedOffset = BigInt(resolved.resolved.startUs) * 1000n;
+  const requestedEnd = BigInt(resolved.resolved.endUs) * 1000n;
+  const first = (requestedOffset + stepNs - 1n) / stepNs, afterLast = (requestedEnd + stepNs - 1n) / stepNs;
+  if (afterLast <= first) fail('VIDEO_TIMELINE', 'The requested subtitle range contains no native video frame.');
+  const videoOutput = { count:Number(afterLast-first), startNs:String(first*stepNs-requestedOffset),
+    endNs:String(afterLast*stepNs-requestedOffset), stepNs:String(stepNs) };
+  const { sha256, changes } = buildSubRipRangeCarrier(clip, source.sourceSha256);
+  const plan = freeze({ range: resolved, videoTimeline: timeline, sourceSha256: source.sourceSha256, carrierSha256: sha256,
+    videoOutput, subtitleTrack: source.track, cueCount: clip.cues.length, changes });
+  fileRangePlans.set(plan, { selected, clip, probeFingerprint });
+  return plan;
+}
+
+function requireFileRangePlan(plan) {
+  const owned = fileRangePlans.get(plan);
+  if (!owned) fail('RANGE_PLAN_INVALID', 'Use the original selected file’s prepared subtitle range.');
+  return owned;
+}
+
+function buildSubRipFileRangeCarrier(plan) {
+  const { clip } = requireFileRangePlan(plan);
+  return buildSubRipRangeCarrier(clip, plan.sourceSha256);
+}
+
+function requireSubRipFileRangeBinding(plan, { input, range, probeFingerprint }) {
+  const { selected, probeFingerprint: expected } = requireFileRangePlan(plan);
+  if (selected.file !== input || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)
+      || expected !== probeFingerprint || !isDeepStrictEqual(plan.range.requested, range)) {
+    fail('RANGE_PLAN_INVALID', 'The prepared subtitle range must match this source, inspected streams and requested interval.');
+  }
+}
+
+async function requireCurrentSubRipFileRange(plan, signal) {
+  const { selected } = requireFileRangePlan(plan);
+  return observeSubRipFile({ ...selected, expectedSha256: plan.sourceSha256, signal });
+}
+
+async function verifySubRipFileRange({ plan, output, outputIdentity, trackNumber, videoTrackNumber, expectedSha256, signal }) {
+  const { selected, clip } = requireFileRangePlan(plan);
+  if (!videoTrackNumber || typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedSha256)
+      || !outputIdentity || selected.identity.dev === outputIdentity.dev && selected.identity.ino === outputIdentity.ino) {
+    fail('OUTPUT_UNBOUND', 'Subtitle verification needs a separate output and its independent complete-file seal.');
+  }
+  const source = await requireCurrentSubRipFileRange(plan, signal);
+  let stage;
+  try { stage = await observeSubRipFile({ file: output, identity: outputIdentity, trackNumber, videoTrackNumber, expectedSha256, signal }); }
+  catch (error) {
+    if (error.code === 'SUBRIP_SOURCE_CHANGED') fail('OUTPUT_UNBOUND', 'The subtitle stage no longer matches its independent file seal.');
+    throw error;
+  }
+  if (Object.keys(plan.videoOutput).some(key=>plan.videoOutput[key]!==stage.videoTimeline[key]))
+    fail('OUTPUT_VIDEO_CLOCK', 'The staged native video grid does not match the selected presentation frames.');
+  return verifySubRipRangeTranscript(clip, source.sourceSha256, stage, expectedSha256);
+}
+
+module.exports={observeSubRip,observeSubRipFile,clipSubRip,buildSubRipRangeCarrier,verifySubRipRangeTranscript,cueText,LIMITS,
+  prepareSubRipFileRange,requireSubRipFileRangeBinding,requireCurrentSubRipFileRange,buildSubRipFileRangeCarrier,verifySubRipFileRange};

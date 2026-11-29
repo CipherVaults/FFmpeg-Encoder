@@ -17,6 +17,7 @@ const MAX_WALK_ATTEMPTS = 3;
 const PROCESS_TOKEN = randomUUID();
 const REMUX_SANITY_BYTES = 64 * 1024 ** 4;
 const remuxAllowances = new WeakMap();
+const storageOwners = new WeakSet();
 // Main-only capability: a JSON copy or arbitrary byte ceiling cannot enlarge
 // retention. Re-derive the forecast from a genuine main-private assessment.
 function createRemuxStorageAllowance(assessment, sourceBytes, verificationMethod = 'packet-identity-v1') {
@@ -291,7 +292,7 @@ async function openEvidenceStorage(options = {}) {
     if (leaseHandle) { try { await releaseLease(); } catch (releaseError) { failure.leaseReleaseFailure = errorRecord(releaseError); } }
     throw failure;
   }
-  return Object.freeze({
+  const owner = Object.freeze({
     admit(request) { return serial(async () => {
       need(request && [Object.prototype, null].includes(Object.getPrototypeOf(request))
         && Reflect.ownKeys(request).every(key => ['forecastBytes', 'remuxAllowance'].includes(key)
@@ -385,6 +386,13 @@ async function openEvidenceStorage(options = {}) {
     snapshot() { return serial(async () => { try { return await walk(); } catch (error) { throw attach(error); } }); },
     close() { return serial(async () => { if (closed) return; await releaseLease(); }); },
   });
+  storageOwners.add(owner);
+  return owner;
 }
 
-module.exports = { openEvidenceStorage, LIMITS, createRemuxStorageAllowance, REMUX_SANITY_BYTES };
+function assertOwnedEvidenceReservation(owner, reservation) {
+  need(storageOwners.has(owner), 'Only the original evidence storage owner can verify this reservation.', 'OPERATION_STORAGE_PATH');
+  return owner.assertReservation(reservation);
+}
+
+module.exports = { openEvidenceStorage, assertOwnedEvidenceReservation, LIMITS, createRemuxStorageAllowance, REMUX_SANITY_BYTES };

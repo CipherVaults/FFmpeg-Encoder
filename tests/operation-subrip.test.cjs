@@ -2,7 +2,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { observeSubRip, clipSubRip, buildSubRipRangeCarrier, verifySubRipRangeTranscript, LIMITS } = require('../src/operation-subrip.cjs');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { readFileStamp } = require('../src/source-identity.cjs');
+const { buildEncodeOperation, fingerprintEncodeSource, withEncodeOperationTelemetry, createEncodeSubRipCarrier,
+  requireCurrentEncodeSubRipCarrier, resolveEncodeSubRipInvocation } = require('../src/encode-operation.cjs');
+const { openEvidenceStorage } = require('../src/operation-storage.cjs');
+const { createOperationTelemetry, assertTelemetryReady, closeOperationTelemetry } = require('../src/operation-telemetry.cjs');
+const { resolveFileRequest } = require('../src/operation-contract.cjs');
+const { classifyColor } = require('../src/media.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+const { observeSubRip, observeSubRipFile, clipSubRip, buildSubRipRangeCarrier, verifySubRipRangeTranscript, LIMITS,
+  prepareSubRipFileRange, buildSubRipFileRangeCarrier, verifySubRipFileRange } = require('../src/operation-subrip.cjs');
 const { element: el, uint } = require('./helpers/matroska-fixture.cjs');
 const u = (id,n) => el(id,uint(n)), s = (id,v) => el(id,Buffer.from(v));
 const master = (id,children) => el(id,Buffer.concat(children));
@@ -26,6 +38,129 @@ function file(blocks,opts={}) {
 const observe = (b,n='1') => observeSubRip(b.toString('base64'),sha(b),n);
 const clipped = (o,a,b) => clipSubRip(o,o.sourceSha256,a,b);
 const refusals = c=>({code:c});
+
+async function checkedSubtitleFixture(t) {
+  const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'subrip-complete-file-'));
+  const files = [];
+  t.after(async () => {
+    for (const file of files) await fs.unlink(file);
+    await fs.rmdir(dir);
+  });
+  return async (name, bytes) => {
+    const file = path.join(dir, name);
+    await fs.writeFile(file, bytes, { flag: 'wx' });
+    files.push(file);
+    return { file, identity: await readFileStamp(file), expectedSha256: sha(bytes) };
+  };
+}
+
+const nativeVideo = extra => track(1, { kind: 1, codec: 'V_MPEG4/ISO/AVC', uid: 101,
+  extra: [u(0x23e383, 40000000), ...(extra ?? [])] });
+const videoBlock = at => block(at, null, 'opaque video fixture bytes', 1, { simple: true, flags: 128 });
+
+test('a held SubRip file range beyond the snapshot limit binds exact video bounds, carrier and a separate stage', async t => {
+  const save = await checkedSubtitleFixture(t);
+  const make = (packets, language = 'ara') => file(packets, { tracks: [nativeVideo(), track(2, { lang: language })] });
+  const padding = el(0xec, Buffer.alloc(LIMITS.sourceBytes));
+  const source = await save('source.mkv', Buffer.concat([make([videoBlock(0), videoBlock(40), videoBlock(80),
+    block(5,55,'First line',2), block(65,110,'آخر',2)]), padding]));
+  const stage = await save('stage.mkv', Buffer.concat([make([videoBlock(0), block(0,15,'First line',2), block(25,40,'آخر',2)]), padding]));
+  const selection = { ...source, trackNumber: '2', videoTrackNumber: '1' };
+  const plan = await prepareSubRipFileRange({ ...selection, range: { startUs: 40000, endUs: 80000 } });
+  assert.equal(plan.sourceSha256, source.expectedSha256);
+  assert.deepEqual(plan.videoTimeline, { trackNumber: '1', trackUid: '101', codec: 'V_MPEG4/ISO/AVC', count: 3,
+    startNs: '0', endNs: '120000000', stepNs: '40000000' });
+  assert.deepEqual(plan.changes.map(c=>[c.ordinal,c.output.startMs,c.output.endMs]), [[1,'0','15'],[2,'25','40']]);
+  assert.equal(JSON.stringify(plan).includes('First line'), false);
+  const carrier = buildSubRipFileRangeCarrier(plan);
+  assert.equal(carrier.sha256, plan.carrierSha256);
+  assert.deepEqual((await observe(carrier.bytes)).cues.map(c=>c.text), ['First line','آخر']);
+  const verify = (target, overrides) => verifySubRipFileRange({ plan, output: target.file, outputIdentity: target.identity,
+    trackNumber: '2', videoTrackNumber: '1', expectedSha256: target.expectedSha256, ...overrides });
+  assert.equal((await verify(stage)).cueCount, 2);
+  assert.equal((await observeSubRipFile({ ...stage, trackNumber: '2', videoTrackNumber: '1' })).videoTimeline.endNs, '40000000');
+  await assert.rejects(verify(stage, { plan: { ...plan } }), refusals('SUBRIP_RANGE_PLAN_INVALID'));
+  await assert.rejects(verify(source), refusals('SUBRIP_OUTPUT_UNBOUND'));
+  await assert.rejects(verify(stage, { expectedSha256: source.expectedSha256 }), refusals('SUBRIP_OUTPUT_UNBOUND'));
+  const otherLanguage = await save('wrong-language.mkv', make([videoBlock(0), block(0,15,'First line',2), block(25,40,'آخر',2)], 'eng'));
+  await assert.rejects(verify(otherLanguage), refusals('SUBRIP_OUTPUT_TRACK'));
+  const longerStage = await save('wrong-video.mkv', make([videoBlock(0),videoBlock(40),block(0,15,'First line',2),block(25,40,'آخر',2)]));
+  await assert.rejects(verify(longerStage), refusals('SUBRIP_OUTPUT_VIDEO_CLOCK'));
+  await assert.rejects(prepareSubRipFileRange({ ...selection, range:{startUs:1000,endUs:39000} }), refusals('SUBRIP_VIDEO_TIMELINE'));
+  await fs.appendFile(source.file, el(0xec, Buffer.alloc(2)));
+  await assert.rejects(verify(stage), refusals('SUBRIP_SOURCE_CHANGED'));
+});
+
+test('held subtitle selection refuses absent video evidence, discontinuous native clocks and cancellation', async t => {
+  const save = await checkedSubtitleFixture(t);
+  const source = await save('gap.mkv', file([videoBlock(0), videoBlock(80), block(15,30,'line',2)], { tracks: [nativeVideo(),track(2)] }));
+  for (const videoTrackNumber of ['1','2','3']) {
+    await assert.rejects(observeSubRipFile({ ...source, trackNumber: '2', videoTrackNumber }), refusals('SUBRIP_VIDEO_TIMELINE'));
+  }
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(observeSubRipFile({ ...source, trackNumber: '2', signal: controller.signal }), refusals('CANCELLED'));
+});
+
+test('the held subtitle carrier resolves only for its exact Encode plan and evidence reservation', async t => {
+  const save = await checkedSubtitleFixture(t);
+  const source = await save('source.mkv', file([videoBlock(0), videoBlock(40), videoBlock(80), block(5,110,'Cue text stays private',2)],
+    { tracks:[nativeVideo(),track(2)] }));
+  const probe = { format:{ format_name:'matroska,webm', duration:'0.120', start_time:'0', size:source.identity.size,
+    nb_streams:2, nb_programs:0, nb_stream_groups:0 }, programs:[], stream_groups:[], chapters:[], streams:[
+    { index:0, id:'0x1', codec_type:'video', codec_name:'h264', width:160, height:96, pix_fmt:'yuv420p', field_order:'progressive',
+      color_transfer:'bt709', color_primaries:'bt709', color_space:'bt709', color_range:'tv', sample_aspect_ratio:'1:1',
+      display_aspect_ratio:'5:3', avg_frame_rate:'25/1', r_frame_rate:'25/1', time_base:'1/1000', start_pts:0, start_time:'0', disposition:{default:1} },
+    { index:1, id:'0x2', codec_type:'subtitle', codec_name:'subrip', time_base:'1/1000',
+      tags:{language:'ara',title:'Captions'}, disposition:{ default:1, forced:1 } },
+  ] };
+  const request = resolveFileRequest({ fileId:'owned-subrip', identityRevision:1, draftRevision:1, operation:'encode',
+    overrides:{ range:{startUs:40000,endUs:80000} } });
+  const subRipRange = await prepareSubRipFileRange({ ...source, trackNumber:'2', videoTrackNumber:'1', range:request.range,
+    probeFingerprint:fingerprintEncodeSource(probe) });
+  const options = { input:source.file, output:path.join(path.dirname(source.file),'output.mkv'),
+    settings:{profileId:'h265-cpu',preset:'slow',quality:25}, inspection:{probe,color:classifyColor(probe)},
+    request, runtimeIdentity:REGULAR_WINDOWS_PAIR, subRipRange };
+  const plan = withEncodeOperationTelemetry(buildEncodeOperation(options));
+  assert.throws(() => buildEncodeOperation({ ...options, subRipRange:{...subRipRange} }), refusals('SUBRIP_RANGE_PLAN_INVALID'));
+  assert.equal(plan.args[plan.args.indexOf('-map_metadata:s:1')+1], '0:s:1');
+  assert.ok(plan.args.includes('1:0'));
+  assert.equal(JSON.stringify(plan).includes('Cue text stays private'), false);
+  const temp = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(temp,'subrip-storage-check-'));
+  const storage = await openEvidenceStorage({ root, minFreeBytes:0 });
+  const held = [];
+  t.after(async () => {
+    for (const telemetry of held) await closeOperationTelemetry(telemetry,{childClosed:true});
+    await storage.close();
+    assert.equal(path.dirname(await fs.realpath(root)), temp);
+    assert.ok(path.basename(root).startsWith('subrip-storage-check-'));
+    await fs.rm(root,{recursive:true,force:true});
+  });
+  const reservation = await storage.admit({forecastBytes:4096});
+  const unrelated = await storage.admit({forecastBytes:4096});
+  const telemetryFor = async location => {
+    const telemetry = await createOperationTelemetry({stageDirectory:location.directory,runtimeIdentity:REGULAR_WINDOWS_PAIR,
+      planFingerprint:plan.planFingerprint,streams:plan.instrumentation.streams});
+    held.push(telemetry);
+    await assertTelemetryReady(telemetry);
+    return telemetry;
+  };
+  const telemetry = await telemetryFor(reservation), other = await telemetryFor(unrelated);
+  await assert.rejects(createEncodeSubRipCarrier(plan,{ storage:{assertReservation:async()=>true},reservation }), refusals('OPERATION_STORAGE_PATH'));
+  const subRipCarrier = await createEncodeSubRipCarrier(plan,{storage,reservation});
+  const bind = (token, instrument) => resolveEncodeSubRipInvocation(plan,{output:options.output,telemetry:instrument,subRipCarrier:token});
+  await assert.rejects(bind({...subRipCarrier}, telemetry), refusals('ENCODE_SUBTITLE_CARRIER_UNBOUND'));
+  await assert.rejects(bind(subRipCarrier, other), refusals('TELEMETRY_INVALID'));
+  const command = await bind(subRipCarrier, telemetry);
+  const carrierFile = path.join(reservation.directory,'subrip-range-carrier.mkv');
+  assert.ok(command.includes(carrierFile));
+  assert.equal((await readFileStamp(carrierFile)).size, String(buildSubRipFileRangeCarrier(subRipRange).bytes.length));
+  await assert.rejects(bind(subRipCarrier, telemetry), refusals('ENCODE_SUBTITLE_CARRIER_UNBOUND'));
+  await fs.appendFile(carrierFile, el(0xec,Buffer.alloc(1)));
+  await assert.rejects(requireCurrentEncodeSubRipCarrier(plan,subRipCarrier), refusals('SUBRIP_SOURCE_CHANGED'));
+});
+
 test('exact half-open range; changed, omitted and surviving source ordinals; text and track remain intact',async()=>{
   const bytes=file([[0,500,'gone'],[250,750,'يسار'],[500,1500,'A\nB'],[1250,1750,'right'],[1500,1700,'gone']].map(args=>block(...args)));
   const o=await observe(bytes); const r=clipped(o,'1/2','3/2');

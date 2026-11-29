@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ToolError } = require('./process-runner.cjs');
 const { PROFILES, validateSettings, selectVideo, mappedStreams, buildEncodeArgs } = require('./media.cjs');
@@ -11,6 +12,9 @@ const { FORMATS, assertTelemetryBinding, assertCollectedTelemetry } = require('.
 const { validateContainerClock } = require('./container-clock.cjs');
 const { EXPLICIT_AAC_DISCARD_CLOCK } = require('./operation-aac-discard-clock.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
+const { readFileStamp } = require('./source-identity.cjs');
+const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
 const PACKET_CLOCK = 'matroska-packet-end-plus-codec-delay';
 const usesPacketClock = value => value === PACKET_CLOCK || value === EXPLICIT_AAC_DISCARD_CLOCK;
 // Record 47 Q2b: Matroska stores a copied AAC stream's end plus its own codec
@@ -22,6 +26,8 @@ const COPY_CLOCK = 'matroska-copy-end-plus-codec-delay';
 // tolerances; an executable argv is not itself execution authority or acceptance.
 const ENCODE_OPERATION_VERSION = 1;
 const plans = new WeakMap();
+const subRipCarriers = new WeakMap();
+const SUBRIP_INPUT = '<main-owned subtitle input assigned at start>';
 const own = (value, key) => Object.hasOwn(value, key);
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -178,23 +184,63 @@ function buildCompatibility(options) {
 }
 
 function buildEncodeOperation(options) {
-  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection'];
+  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection', 'subRipRange'];
   record(options, allowed, ['input', 'output', 'settings', 'inspection', 'request'], 'Encode operation');
-  const { input, output, outputId, generationDescription, runtimeIdentity = null } = options;
+  const { input, output, outputId, generationDescription, runtimeIdentity = null, subRipRange } = options;
   record(options.inspection, ['probe', 'color', 'duration', 'evidence', 'summary', 'warnings', 'sampling', 'cache'], ['probe', 'color'], 'Inspection');
   if (own(options, 'preservationSelection')) {
-    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
+    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined || subRipRange !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
     require('./encode-preservation.cjs').assertEncodePreservationBuilder(options.preservationSelection,
       { probe: options.inspection.probe, input: options.input, settings: options.settings, request: options.request, runtimeIdentity: options.runtimeIdentity });
     return buildCompatibility(options);
   }
   if (ordinaryRequest(options.request)) {
     if (options.identityOrientationQualification !== undefined) fail('INVALID_ENCODE_OPERATION', 'Keep Source does not consume an orientation override.');
+    if (subRipRange !== undefined) fail('INVALID_ENCODE_OPERATION', 'Full Keep Source does not consume a subtitle range.');
     return buildCompatibility(options);
   }
   const probe = normalizeProbe(options.inspection.probe), color = structuredClone(options.inspection.color);
   const settings = validateSettings(options.settings), video = selectVideo(probe), mapped = mappedStreams(probe, video);
   const videoEvidence = structuredClone(probe.mediaEvidence.streams.find(stream => stream.index === video.index));
+  let subtitleInputIndex;
+  if (subRipRange !== undefined) {
+    requireSubRipFileRangeBinding(subRipRange, { input, range: options.request.range, probeFingerprint: hash(probe) });
+    const subtitles = mapped.filter(stream => stream.codec_type === 'subtitle');
+    const subtitle = subtitles[0];
+    if (runtimeIdentity !== REGULAR_WINDOWS_PAIR || !options.request.range || options.request.resolution !== 'source'
+        || probe.format.format_name !== 'matroska,webm' || subtitles.length !== 1 || subtitle.codec_name !== 'subrip'
+        || video.codec_name !== 'h264' || subRipRange.videoTimeline.codec !== 'V_MPEG4/ISO/AVC' || subtitle.time_base !== '1/1000'
+        || (subtitle.tags?.language ?? 'und') !== subRipRange.subtitleTrack.language
+        || (subtitle.tags?.title ?? null) !== subRipRange.subtitleTrack.name) {
+      fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'This prepared subtitle range requires the measured Windows Matroska path and its original plain SubRip track.');
+    }
+    for (const [field, metadata] of Object.entries({ default:'default', forced:'forced', original:'original',
+      hearing_impaired:'hearingImpaired', visual_impaired:'visualImpaired', descriptions:'descriptions', comment:'commentary' })) {
+      if (Boolean(subtitle.disposition?.[field]) !== subRipRange.subtitleTrack[metadata])
+        fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'The original subtitle track dispositions disagree with the native selection.');
+    }
+    subtitleInputIndex = subtitle.index;
+    for (const [stream, trackNumber] of [[video,subRipRange.videoTimeline.trackNumber],[subtitle,subRipRange.subtitleTrack.number]]) {
+      if (stream.id !== undefined && stream.id !== 'N/A' && (!/^(?:[1-9]\d{0,19}|0x[0-9a-f]{1,16})$/i.test(stream.id)
+          || BigInt(stream.id) !== BigInt(trackNumber))) {
+        fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'The inspected stream identity differs from the held native track.');
+      }
+    }
+    if (videoEvidence.timeline.timeBase.state !== 'known') fail('ENCODE_TIME_BASE_UNKNOWN', 'A known filter time base is required for the held subtitle range.');
+    const base = rat(videoEvidence.timeline.timeBase.value);
+    if (base.n <= 0n) fail('ENCODE_TIME_BASE_UNKNOWN', 'A positive filter time base is required for the held subtitle range.');
+    const scale = base.n * 1000000000n;
+    const nativeStart = BigInt(subRipRange.videoTimeline.startNs) * base.d;
+    const nativeExtent = (BigInt(subRipRange.videoTimeline.endNs) - BigInt(subRipRange.videoTimeline.startNs)) * base.d;
+    if (nativeStart % scale || nativeExtent % scale)
+      fail('ENCODE_TIME_BASE_UNKNOWN', 'The selected native video extent must agree exactly with the inspected filter time base.');
+    for (const [field, value] of [['startPts', nativeStart / scale], ['durationTicks', nativeExtent / scale]]) {
+      const reported = videoEvidence.timeline[field];
+      if (reported.state !== 'unknown' && (reported.state !== 'known' || BigInt(reported.value) !== value))
+        fail('RANGE_TIMELINE_CONFLICT', 'The reported video timing conflicts with the held native extent.');
+      videoEvidence.timeline[field] = { state:'known', value:String(value) };
+    }
+  }
   let orientationQualification = null;
   if (options.identityOrientationQualification !== undefined) {
     const value = options.identityOrientationQualification;
@@ -234,7 +280,14 @@ function buildEncodeOperation(options) {
     if (typeof runtimeIdentity !== 'string' || !/^[A-Za-z0-9._:+-]{1,256}$/.test(runtimeIdentity)) fail('ENCODE_RUNTIME_UNBOUND', 'A changed operation must bind its qualified paired runtime identity.');
     if (probe.mediaEvidence.container.relationships.state !== 'known' || probe.programs?.length || probe.stream_groups?.length) fail('ENCODE_RELATIONSHIPS_UNQUALIFIED', 'Changed operations require complete, unambiguous stream relationships with no unhandled program or group.');
     if (probe.streams.filter(stream => stream.codec_type === 'video' && Number(stream.disposition?.attached_pic || 0) !== 1).length !== 1) fail('ENCODE_ALTERNATE_VIDEO_UNQUALIFIED', 'Changed operations with alternate video need a separately qualified selection contract.');
-    if ((isRange || resize) && mapped.some(stream => stream.codec_type === 'subtitle')) fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'This subtitle needs a qualified range or resized-canvas policy; it cannot be dropped or burned in silently.');
+    if ((isRange || resize) && mapped.some(stream => stream.codec_type === 'subtitle') && subtitleInputIndex === undefined) fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'This subtitle needs a qualified range or resized-canvas policy; it cannot be dropped or burned in silently.');
+    if (subtitleInputIndex !== undefined) {
+      const map = args.findIndex((value, index) => value === '-map' && args[index + 1] === `0:${subtitleInputIndex}`);
+      if (map < 0) fail('ENCODE_SUBTITLE_TRANSFORM_UNQUALIFIED', 'The prepared subtitle stream has no canonical output mapping.');
+      args[map + 1] = '1:0';
+      args.splice(args.indexOf('-map'), 0, '-protocol_whitelist', 'file', '-format_whitelist', 'matroska', '-i', SUBRIP_INPUT);
+      requirements.push('complete-held-subrip-range-transcript-and-clipped-cue-disclosure');
+    }
     if (isRange && probe.chapters.length) fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter intersection/rebasing must be qualified before this range can be prepared.');
     if (isRange && contract.audio.streams.some(stream => stream.mode === 'copy')) fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'Packet-copy audio is an explicit alternative whose range/container boundaries are not yet qualified.');
     for (const audio of contract.audio.streams) if (audio.mode === 'precision-flac') audioPrecision.push(flacPrecision(audio, audioEvidence.find(stream => stream.index === audio.index)));
@@ -328,9 +381,9 @@ function buildEncodeOperation(options) {
   };
   const result = freeze({ version: ENCODE_OPERATION_VERSION, args, contract, expectedOutput: expected, compatibilityPath,
     runtimeIdentity, planFingerprint: hash({ settings, probe, color, request: contract.request, runtimeIdentity, outputId: outputId ?? null,
-      ...(isRange ? { timestampOrigins } : {}) }),
+      ...(isRange ? { timestampOrigins } : {}), ...(subRipRange ? { subtitleInputIndex, source:subRipRange.sourceSha256, carrier:subRipRange.carrierSha256 } : {}) }),
     qualificationRequirements: requirements, executionAuthority: 'main-owned-prepared-plan-required' });
-  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration });
+  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration, ...(subRipRange ? { subRipRange } : {}) });
   return result;
 }
 
@@ -636,16 +689,67 @@ function withEncodeOperationTelemetry(plan) {
   plans.set(result, { ...state, instrumentation }); return result;
 }
 
-function resolveEncodeOperationInvocation(plan, { output, telemetry }) {
+async function createEncodeSubRipCarrier(plan, { storage, reservation, signal }) {
+  assertEncodeOperationPlan(plan);
+  const range = plans.get(plan).subRipRange;
+  if (!range || !plan.instrumentation)
+    fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'A prepared subtitle range and its active evidence reservation are required.');
+  await assertOwnedEvidenceReservation(storage, reservation);
+  await requireCurrentSubRipFileRange(range, signal);
+  const carrier = buildSubRipFileRangeCarrier(range);
+  const file = path.join(reservation.directory, 'subrip-range-carrier.mkv');
+  await assertOwnedEvidenceReservation(storage, reservation);
+  if (signal?.aborted) fail('CANCELLED', 'Subtitle carrier creation cancelled.');
+  const held = await fs.open(file, 'wx');
+  try {
+    await assertOwnedEvidenceReservation(storage, reservation);
+    const opened = await held.stat({ bigint:true }), named = await fs.lstat(file, { bigint:true });
+    if (!opened.isFile() || !named.isFile() || opened.nlink !== 1n || named.nlink !== 1n || !opened.dev || !opened.ino
+        || opened.dev !== named.dev || opened.ino !== named.ino || opened.birthtimeNs !== named.birthtimeNs) {
+      fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'The exclusive subtitle carrier no longer occupies its reserved name.');
+    }
+    await held.writeFile(carrier.bytes, { signal });
+    await held.sync();
+  } finally { await held.close(); }
+  await assertOwnedEvidenceReservation(storage, reservation);
+  const identity = await readFileStamp(file);
+  await observeSubRipFile({ file, identity, trackNumber:'1', expectedSha256:carrier.sha256, signal });
+  const token = Object.freeze({});
+  subRipCarriers.set(token, { plan, file, sha256:carrier.sha256, identity, storage, reservation, used:false });
+  return token;
+}
+
+async function requireCurrentEncodeSubRipCarrier(plan, token, signal) {
+  const bound = subRipCarriers.get(token);
+  if (!bound || bound.plan !== plan)
+    fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'Use the original carrier for this prepared Encode job.');
+  await assertOwnedEvidenceReservation(bound.storage, bound.reservation);
+  await observeSubRipFile({ file:bound.file, identity:bound.identity, trackNumber:'1', expectedSha256:bound.sha256, signal });
+}
+
+function resolveEncodeOperationInvocation(plan, options) {
+  return resolveBoundEncodeInvocation(plan, options, null);
+}
+
+async function resolveEncodeSubRipInvocation(plan, { output, telemetry, subRipCarrier, signal }) {
+  await requireCurrentEncodeSubRipCarrier(plan, subRipCarrier, signal);
+  return resolveBoundEncodeInvocation(plan, { output, telemetry }, subRipCarriers.get(subRipCarrier));
+}
+
+function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier) {
   assertEncodeOperationPlan(plan);
   const state = plans.get(plan);
   if (!state.instrumentation || typeof output !== 'string' || !path.isAbsolute(output) || /[\0\r\n]/.test(output)) {
     fail('INVALID_ENCODE_OPERATION', 'An instrumented genuine plan and owned absolute staging output are required.');
   }
+  if (state.subRipRange ? carrier?.plan !== plan || carrier.used : carrier !== null)
+    fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'Only this prepared Encode job’s original unused subtitle carrier can resolve its input.');
   const actual = assertTelemetryBinding(telemetry, { runtimeIdentity: plan.runtimeIdentity,
-    planFingerprint: plan.planFingerprint, streams: state.instrumentation.streams });
+    planFingerprint: plan.planFingerprint, streams: state.instrumentation.streams, ...(carrier ? { stageDirectory:carrier.reservation.directory } : {}) });
   const paths = state.instrumentation.streams.map((_, index) => actual[index * 4 + 1]);
+  if (carrier) carrier.used = true;
   const args = plan.args.map(value => {
+    if (value === SUBRIP_INPUT) return carrier.file;
     const index = state.instrumentation.placeholders.indexOf(value); return index < 0 ? value : paths[index];
   });
   args[args.length - 1] = output; return freeze(args);
@@ -690,4 +794,5 @@ function validateEncodeOperationTelemetry(plan, telemetry, evidence) {
 }
 
 module.exports = { ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
-  withEncodeOperationTelemetry, resolveEncodeOperationInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource };
+  withEncodeOperationTelemetry, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier, resolveEncodeOperationInvocation,
+  resolveEncodeSubRipInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource };

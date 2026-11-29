@@ -225,12 +225,15 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // Current per-file Remux journal settlement does not requalify the old source.
  // Windows integration changes current shared bytes without replacing the old Linux proof.
  const regularWindowsSourceDeltas={
+   'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9010,'29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b'],
+   'src/operation-telemetry.cjs': ['ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814',18261,'40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02'],
+   'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',28795,'2c22b5d11fc0b1119f64671a0517a8f4c787fa404ec6b3d0ddaf2142f1c7355b'],
    'src/capabilities.cjs': ['88b697955e5f938c98455faf0f2b98e51b98295cf0237da7dab9ecd360f31aca',13289,'d7784aeae2535d49a8619ded8aee8ccbcfd3fd41662493952018c9d91e7c0be0'],
    'src/container-clock.cjs': ['b823f1e41c4cca19a0b06d82dadf1941f4e0a0326b6d16bd910691c702763857',14696,'b945f2c3c9c5082705f16b573fece0890e9b339a80a9458ad512dde0e2c01690'],
    'src/operation-evidence.cjs': ['5ec5452881d01789f7f181e4540cfcca268371f13f6abdd7f59fa9ad57e8b8d4',57827,'b9bc49742b011929e4015d8441bea3101d12331f076717661c734568665971bc'],
    'src/operation-family.cjs': ['3e27335e4228969d670545b0fb6aeb77a6fd9303529c248ae7560d0c9e4fade3',59500,'e342056e7b896a1cd61cf4da3c84c33d16ab792186d4a1ae4c30e5ddadbaf591'],
    'src/candidate-runtime.cjs': ['9566a7691feab7cb65f5c739a723f99c48833064aea2edfe8cf410cc5dc0d712',11835,'92b8b5169302bfe0225ea5d5ca4802cec62c239b367605ce6f400f19eb0b50a9'],
-   'src/encode-operation.cjs': ['aae37c5479897a13f9ee66b1ea1a8a9a6a46d2c57f76d36bdebdedf21569a5de',59039,'4e671e0bff4d70d4d38fd450a738a6322176651ff6d0b492e6b79144f7c250f1'],
+   'src/encode-operation.cjs': ['aae37c5479897a13f9ee66b1ea1a8a9a6a46d2c57f76d36bdebdedf21569a5de',66731,'bc4f963e74b2d4a51ffe9b5c0caeec3fc65862aff84feb1a9a0ff4eddbbf8afa'],
    'src/inspection-cache.cjs': ['a8df2a0b65a4c4117e1efb903710ff159335424d4f3645adb53b99b278e55de1',14110,'b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f'],
    'src/encoder-service.cjs': ['5f1d0ed985bb82166f52b8498f69e72e30e018973f7c1ee361f745a26e643dc7',178631,'b02c195530ff8376ec4ca7f4ddd9745b8365786e3d97c7ade6c53bd5370a0ed2'],
    'src/inspection.cjs': ['948559c31919629326f02ebabe30a3a6918677c91cf9bba338bf382b3401c491',34123,'441551923f7b6dde45e08e57ae53e52876ddd1f712d6662dd967ec0a1389e089'],
@@ -293,7 +296,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,29);
+ assert.equal(changed,32);
  assert.equal(historicalOnly,1);
 });
 

@@ -166,10 +166,11 @@ async function assertTelemetryReady(handle) {
   }
   state.armed = true; return true;
 }
-function assertTelemetryBinding(handle, { runtimeIdentity, planFingerprint, streams }) {
+function assertTelemetryBinding(handle, { runtimeIdentity, planFingerprint, streams, stageDirectory }) {
   const state = sessions.get(handle);
   need(state && !state.collected && !state.closed && handle.runtimeIdentity === runtimeIdentity
     && handle.planFingerprint === planFingerprint
+    && (stageDirectory === undefined || state.armed && stageDirectory === state.stageDirectory)
     && JSON.stringify(state.files.map(({ outputIndex, kind, sampleRate }) => ({ outputIndex, kind, ...(sampleRate ? { sampleRate } : {}) }))) === JSON.stringify(streams),
   'Only the original main-owned telemetry reservation for this exact plan and encoded streams may bind an invocation.');
   return handle.ffmpegArgs;

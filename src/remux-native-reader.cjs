@@ -2,15 +2,20 @@
 // Metadata only, random access. Never open a media file for writing. Payload
 // extents are skipped, not read into a buffer or used as an atom scanner.
 const fs = require('node:fs/promises');
+const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { INVENTORY } = require('./remux-native-inventory.cjs');
 const ISO_TYPES=new Set(INVENTORY.filter(r=>r.container==='isobmff').map(r=>r.atom).filter(Boolean));
 const FIELDS = ['dev','ino','size','nlink','mtimeNs','ctimeNs','birthtimeNs'];
 const need = (v, text) => { if (!v) throw new ToolError('REMUX_NATIVE_STRUCTURE', text); };
-async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false}) {
+async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent}) {
   need(Number.isSafeInteger(maxRecords)&&maxRecords>0&&Number.isSafeInteger(maxRecords*256+8388608), 'Invalid native metadata budget.');
   need(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&Number.isSafeInteger(Date.now()+timeoutMs), 'Invalid native metadata deadline.');
+  if (completeContent !== undefined) need(family === 'matroska' && completeContent && identity?.canonicalPath === file
+    && [completeContent.maxBytes, completeContent.maxElements, completeContent.maxNodes]
+      .every(value => Number.isSafeInteger(value) && value > 0),
+    'A complete native observation needs a bound identity and a finite file size.');
   const deadline=Date.now()+timeoutMs,limit=maxRecords*256+8388608;
   const stop=()=>{if(signal?.aborted)throw new ToolError('CANCELLED','Native metadata inspection cancelled.');
     if(Date.now()>deadline)throw new ToolError('REMUX_NATIVE_TIMEOUT','Native metadata inspection exceeded its deadline.');};stop();
@@ -18,10 +23,14 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
   try{
     const before=await handle.stat({bigint:true});need(before.isFile()&&before.nlink===1n&&before.size>0n&&before.size<=BigInt(Number.MAX_SAFE_INTEGER)
       &&FIELDS.every(k=>before[k]===named[k])&&(!identity||FIELDS.filter(k=>k!=='nlink').every(k=>String(before[k])===identity[k])), 'Native metadata file identity changed.');
+    if (completeContent && (!before.dev || !before.ino || before.size > BigInt(completeContent.maxBytes))) {
+      throw new ToolError('REMUX_NATIVE_CONTENT_LIMIT', 'The complete native content read exceeds its bound or the file has no reliable identity.');
+    }
     let bytesRead=0,count=0;const nodes=[],seenTypes=new Set();
+    const typeCounts = completeContent ? new Map() : undefined;
     async function read(at,n){stop();need(Number.isSafeInteger(at)&&Number.isSafeInteger(n)&&at>=0&&n>=0&&n<=65536&&at+n<=Number(before.size)
       &&(bytesRead+=n)<=limit,'Native metadata byte/extent budget exceeded.');const b=Buffer.alloc(n);for(let p=0;p<n;){const r=await handle.read(b,p,n-p,at+p);stop();need(r.bytesRead>0,'Truncated native metadata.');p+=r.bytesRead;}return b;}
-    const add=(type,body,end,path,parent)=>{need(++count<=maxRecords*16+8192,'Native metadata element count exceeded.');seenTypes.add(type);
+    const add=(type,body,end,path,parent)=>{need(++count<=(completeContent?.maxNodes ?? maxRecords*16+8192),'Native metadata element count exceeded.');seenTypes.add(type);
       const node={type,body,end,path,parent,children:[]};if(parent)parent.children.push(node);nodes.push(node);return node;};
     const isoMasters=new Set(['moov','trak','mdia','minf','stbl','edts','tapt','dinf','udta','wave','mvex','moof','traf','mfra','tref','sinf','schi','iprp','ipco','ilst','sv3d','proj']);
     async function iso(start,end,depth,parent=null){need(depth<=12,'Native atom depth exceeded.');for(let at=start;at<end;){
@@ -62,9 +71,31 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
     }}
     let ebmlWalk;
     if(family==='isobmff')await iso(0,Number(before.size),0);
-    else if(family==='matroska')ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:Number(before.size),maxRecords,read,add,seenTypes,stop,seekRecords});
+    else if(family==='matroska'){
+      let elements = 0;
+      const seen = typeCounts ? { add(type) {
+        need(++elements <= completeContent.maxElements, 'The complete file exceeds its native element limit.');
+        seenTypes.add(type); typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
+      } } : seenTypes;
+      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:Number(before.size),maxRecords,read,add,seenTypes:seen,stop,seekRecords});
+    }
     else need(false,'Unknown native metadata family.');
-    const result=await arguments[0].withMetadata({nodes,seenTypes,read,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords});
+    let contentSha256;
+    if (completeContent) {
+      // Hash the complete file through the same held handle as the native walk.
+      // Payload bytes are streamed independently of the bounded metadata reads.
+      const digest = createHash('sha256'), scratch = Buffer.alloc(Math.min(Number(before.size), 1024 * 1024));
+      for (let offset = 0; offset < Number(before.size);) {
+        stop();
+        const { bytesRead } = await handle.read(scratch, 0, Math.min(scratch.length, Number(before.size) - offset), offset);
+        need(bytesRead > 0, 'Truncated complete native file read.');
+        digest.update(scratch.subarray(0, bytesRead));
+        offset += bytesRead;
+      }
+      contentSha256 = digest.digest('hex');
+    }
+    const result=await arguments[0].withMetadata({nodes,seenTypes,typeCounts,read,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords,contentSha256});
+    if (completeContent) await assertOrdinaryPath(file);
     stop();const after=await handle.stat({bigint:true}),namedAfter=await fs.lstat(file,{bigint:true});need(FIELDS.every(k=>before[k]===after[k]&&after[k]===namedAfter[k]),'Native metadata changed during inspection.');
     // Read callbacks cannot outlive the identity-bound handle. Consumers run
     // inside withMetadata; no writable or unbranded file capability is exposed.

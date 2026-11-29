@@ -82,6 +82,8 @@ The normal factory refused a two-AAC source, a variable-rate source and an incom
 
 Variable cadence, video-only or multitrack ISO-to-MKV, unlabelled or non-square sources and timed data are separate open coverage. Single-AAC ISO-to-MP4, ISO-to-MOV and the other remaining Q cells still need their own qualification.
 
+Hosted readback on the route commit passed Ubuntu. Windows refused the hosted fixture's abbreviated Temp path under the unchanged production ancestor check. The fixture now resolves its existing Temp base before creating files. All three scoped local checks passed with the corrected fixture. [Retained first hosted result](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46257630555)
+
 | Held receipt | Run | SHA-256 |
 | --- | --- | --- |
 | B | `405ba794` | `db572cda66525435a1445dd1cbd17fdffc40f97ec82a20f361187cbff58c13c3` |

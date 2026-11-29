@@ -80,8 +80,11 @@ function packets(stream, side) {
     flags: video && ![0, 4].includes(i) ? '___' : 'K__', data_hash: 'SHA256:' + (video ? admission.hash(admission.packet(i)) : sha(stream.codec_type + ':' + i)) }));
 }
 async function setup(t, { mutatePackets, mutateSource, mutateOutput, mutateHeaders, mutateNals, mutateAudioFrames, mutateRawPackets, mutateCodedHashes, extradata, window, pcm, abortAt, diagnostics, changeCapture, maxConcurrentChildren = 1, validatorApi = { createRemuxValidator }, api = { collectRemuxEvidence } } = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remux-packet-'));
-  t.after(async () => { assert.equal(path.dirname(root), os.tmpdir()); assert.ok(path.basename(root).startsWith('remux-packet-')); await fs.rm(root, { recursive: true, force: true }); });
+  // Hosted Windows may supply an abbreviated Temp path. Fixtures use the
+  // canonical directory so the production ancestor check remains exercised.
+  const temp = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(temp, 'remux-packet-'));
+  t.after(async () => { assert.equal(path.dirname(root), temp); assert.ok(path.basename(root).startsWith('remux-packet-')); await fs.rm(root, { recursive: true, force: true }); });
   const sourcePath = path.join(root, 'source.inert'), outputPath = path.join(root, 'output.inert');
   await fs.writeFile(outputPath, Buffer.alloc(16384, 2));
   const probe = source();

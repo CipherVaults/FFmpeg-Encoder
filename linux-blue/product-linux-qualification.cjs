@@ -509,8 +509,8 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/renderer.js": {
-    "bytes": 172430,
-    "sha256": "aedf19c8b38315b9e09f3222922e290434329ca67babd81aebcd15cddbc0b5ba"
+    "bytes": 172415,
+    "sha256": "40190434614f9037776bc8902ecc2c1658814655b638f5ad5cce911ac0222ffe"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,

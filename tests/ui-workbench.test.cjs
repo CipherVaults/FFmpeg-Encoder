@@ -561,6 +561,34 @@ test('History uses opaque page cursors and ID-only details/export with truthful 
   assert.equal(h.byId('history-export-text').value, '');
 });
 
+test('History removes a stale preview when selected records can no longer be exported', async () => {
+  const eventId = 'selected-job-failure';
+  let available = true;
+  const h = await harness({
+    getDiagnosticHistory: async () => ({ events: [{ id: eventId, at: 123, stage: 'encoding', reason: 'JOB_FAILED', severity: 'error' }],
+      nextCursor: null, status: { available: true } }),
+    getDiagnosticExportPreview: async () => available
+      ? { data: { notice: 'Review before sharing.' }, json: '{"reason":"JOB_FAILED"}', status: { available: true } }
+      : { data: null, json: null, status: { available: true } },
+  });
+  await h.byId('tab-history').click();
+  const selected = h.byId('history-items').querySelector('input[type="checkbox"]');
+  selected.checked = true; await selected.emit('change');
+  await h.byId('history-export').click();
+  assert.equal(h.byId('history-export-panel').hidden, false);
+  assert.equal(h.byId('history-export-text').value, '{"reason":"JOB_FAILED"}');
+  available = false;
+  await h.byId('history-export').click();
+  assert.match(h.byId('history-error').textContent, /Redacted preview could not be created/);
+  assert.equal(h.byId('history-export-panel').hidden, true);
+  assert.equal(h.byId('history-export-text').value, '');
+  assert.equal(h.byId('phase-badge').textContent, 'Ready');
+  assert.deepEqual(h.calls.filter(call => call.name === 'getDiagnosticExportPreview').map(call => call.args), [
+    [{ eventIds: [eventId] }], [{ eventIds: [eventId] }],
+  ]);
+  assert.equal(h.calls.some(call => ['startBatch', 'cancelBatch'].includes(call.name)), false);
+});
+
 const completedId = '21345678-1234-4234-8234-123456789abc';
 const completedItem = extra => ({ id: 'published-file', name: 'Source.mkv', outputName: 'Source_H265-CPU.mkv',
   status: 'success', summary: {}, outputDisposition: { published: true, kind: 'published', file: 'D:\\owned\\Source_H265-CPU.mkv' },

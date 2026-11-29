@@ -481,10 +481,10 @@
 
   async function previewHistoryExport() {
     if (!historySelection.size || historyExportLoading) return;
-    const request = ++historyExportRequest;
+    invalidateHistoryExport();
+    const request = historyExportRequest;
     const eventIds = [...historySelection];
     historyExportLoading = true; syncHistorySelection(); localError('history-error', null);
-    visible('history-export-panel', false);
     try {
       const result = await api.getDiagnosticExportPreview({ eventIds });
       if (request !== historyExportRequest) return;

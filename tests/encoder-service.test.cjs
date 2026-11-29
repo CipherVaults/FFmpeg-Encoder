@@ -1319,13 +1319,45 @@ test('invocation and disposition retain per-file requested/resolved decisions an
     assert.equal(exported.data.events[0].context.operation.resolved.range.kind, 'full');
     assert.equal(exported.json.includes(good.input), false);
   }
-  const bad = await harness(t, { names: ['a.mp4'], onEncode: async () => {
-    throw Object.assign(failure('TOOL_FAILED', 'Owned injected abnormal close'), { exitCode: null, exitSignal: 'SIGTERM' });
+  const privateName = 'private-roster-fixture.mp4';
+  const privateMessage = 'Synthetic owned close message for local review';
+  const privateStderr = 'SYNTHETIC_DIAGNOSTIC_MARKER=owned-inert-fixture';
+  const bad = await harness(t, { names: [privateName], onEncode: async () => {
+    throw Object.assign(failure('TOOL_FAILED', privateMessage), { exitCode: null, exitSignal: 'SIGTERM',
+      stderr: privateStderr, stderrCapture: { totalBytes: Buffer.byteLength(privateStderr) + 1, truncated: true } });
   } });
   const failurePlan = await bad.prepare(); const result = await bad.finish(failurePlan);
+  const failedId = failurePlan.items[0].id;
   assert.equal(result.items[0].status, 'failed');
-  const event = await diagnosticRecord(bad.service, 'JOB_FAILED', failurePlan.items[0].id);
+  const start = await diagnosticRecord(bad.service, 'ENCODE_STARTED', failedId);
+  const event = await diagnosticRecord(bad.service, 'JOB_FAILED', failedId);
+  const disposition = await diagnosticRecord(bad.service, 'JOB_DISPOSITION', failedId);
   assert.equal(event.context.signal, 'SIGTERM'); assert.equal(event.context.exitCode, null);
+  assert.equal(event.message, privateMessage);
+  assert.equal(event.stderr.text, privateStderr);
+  assert.ok(JSON.stringify(start).includes(privateName));
+  const ids = [start.id, event.id, disposition.id];
+  const preview = await bad.service.getDiagnosticExport({ eventIds: ids });
+  assert.deepEqual(preview.data.events.map(row => row.id), ids);
+  assert.equal(preview.data.coverage.selectedCaptureComplete, false);
+  const [redactedStart, redactedFailure, redactedDisposition] = preview.data.events;
+  for (const [field, kind] of [['batchId', 'BATCH'], ['planId', 'PLAN'], ['fileId', 'FILE']]) {
+    assert.match(redactedFailure[field], new RegExp('^\\[' + kind + '_\\d+\\]$'));
+    assert.equal(redactedStart[field], redactedFailure[field]);
+    assert.equal(redactedFailure[field], redactedDisposition[field]);
+  }
+  assert.equal(redactedStart.invocationId, redactedFailure.invocationId);
+  assert.match(redactedFailure.invocationId, /^\[INVOCATION_\d+\]$/);
+  assert.equal(redactedFailure.context.code, 'TOOL_FAILED');
+  assert.equal(redactedFailure.context.signal, 'SIGTERM');
+  assert.equal(redactedFailure.context.exitCode, null);
+  assert.equal(redactedFailure.capture.stderrTruncated, true);
+  assert.equal(redactedFailure.capture.stderrUpstreamUnknown, false);
+  assert.equal(redactedFailure.stderr.omitted, true);
+  for (const marker of [privateName, privateMessage, privateStderr, failedId]) assert.equal(preview.json.includes(marker), false);
+  const missing = await bad.service.getDiagnosticExport({ eventIds: [event.id, randomUUID()] });
+  assert.equal(missing.data, null);
+  assert.equal(missing.json, null);
   assert.deepEqual(await fs.readdir(bad.output), []);
 });
 

@@ -14,7 +14,10 @@ const { vendorGuard, vendorRefusal, vendorPublicItem, requireVendorRoute, declar
 const catalogSettings = request => { const resolved = resolveCatalogSettings(request); return resolved.settings || resolved; };
 const { encodeOutputName } = require('./operation-names.cjs');
 const { buildEncodeOperation, validateEncodeOperationOutput, fingerprintEncodeSource, withEncodeOperationTelemetry,
-  resolveEncodeOperationInvocation, validateEncodeOperationTelemetry } = require('./encode-operation.cjs');
+  resolveEncodeOperationInvocation, resolveEncodeSubRipInvocation, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier,
+  validateEncodeOperationTelemetry } = require('./encode-operation.cjs');
+const { prepareSubRipFileRange, requireCurrentSubRipFileRange, verifySubRipFileRange } = require('./operation-subrip.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { isProportionalFamilySelection, assertProportionalCollectionSelection } = require('./operation-family.cjs');
 const { collectOperationEvidence } = require('./operation-evidence.cjs');
 const { createOperationTelemetry, assertTelemetryReady, collectOperationTelemetry, closeOperationTelemetry } = require('./operation-telemetry.cjs');
@@ -23,7 +26,7 @@ const { inspectInput, inspectMetadata, finishInspection, parseProbeJson, validat
 const { rangeLimitUs } = require('./operation-contract.cjs');
 const { checkCapabilities } = require('./capabilities.cjs');
 const { projectVendorCapabilities, failedVendorCapabilities } = require('./vendor-capabilities.cjs');
-const { exists, createStage, sealStage, markStageValidated, retainSealedStage, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
+const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
 const { createOutputId, classifyMarker, historicalSuffix, ProvenanceJournal, generationDescriptionOf } = require('./provenance.cjs');
 const { readFileStamp, readSourceIdentity, sameStamp, sameIdentity, assertIdentityMatches, assessCompletedSource } = require('./source-identity.cjs');
 const { StorageEligibility } = require('./storage-eligibility.cjs');
@@ -1136,10 +1139,16 @@ class EncoderService extends EventEmitter {
       // qualification gate above, not merely a syntactically valid command.
       const encodePreservationSelection = prepareEncodePreservation.call(this, item, { probe: inspection.probe, identity, settings });
       if (encodePreservationSelection && !this.operationRuntime) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Full preservation needs the current pinned runtime observer.');
+      const request=item.operationRequest, subtitleProbe=inspection.probe;
+      const subRipRange=this.runtimeIdentity===REGULAR_WINDOWS_PAIR && this.operationQualifications && request?.range
+        && request.resolution==='source' && subtitleProbe.format.format_name==='matroska,webm'
+        && subtitleProbe.streams.some(stream=>stream.codec_type==='subtitle' && stream.codec_name==='subrip')
+        ? await prepareSubRipFileRange({ file,identity,streams:subtitleProbe.streams,range:request.range,probeFingerprint:fingerprintEncodeSource(subtitleProbe),signal }) : null;
       let operationPlan;
       try {
         operationPlan = buildEncodeOperation({ input: file, output: destination, settings, inspection,
           request: item.operationRequest, runtimeIdentity: this.runtimeIdentity, outputId, generationDescription,
+          ...(subRipRange ? { subRipRange } : {}),
           ...(encodePreservationSelection ? { preservationSelection: encodePreservationSelection } : {}),
           ...(this.operationQualifications?.orientationQualification?.({ inspection, request: item.operationRequest, runtimeIdentity: this.runtimeIdentity, settings }) || {}) });
       } catch (error) {
@@ -1186,13 +1195,16 @@ class EncoderService extends EventEmitter {
       const entry = { file, destination, inspection, fingerprint: identity, overridden: this.plan.overrides.has(item.id),
         reencodeAuthorized: item.reencodeAuthorized, sourceOutputId: marker.outputId || indexed?.outputId,
         outputId, generationDescription, operationPlan, preparedArgs, qualificationBindings, qualificationSelection, operationRuntimeToken,
+        ...(subRipRange ? { subRipRange } : {}),
         ...(preparedControls ? { encodeControls: preparedControls, encodeControlsOwner: preparedPlan,
           encodeControlsSettings: preparedControlSettings } : {}),
         ...(encodePreservationSelection ? { encodePreservation: true, encodePreservationSelection, encodePreservationOwner: this.plan,
           preparedPlanId: this.plan.id, encodePreservationRequest: item.operationRequest } : {}) };
       const ready = { status: 'ready', summary: inspection.summary, reason: item.reencodeAuthorized
         ? 'Explicit re-encoding authorized for this file and prepared batch only.'
-        : this.plan.overrides.has(item.id) ? 'Explicitly treated as original for this plan only.' : '' };
+        : this.plan.overrides.has(item.id) ? 'Explicitly treated as original for this plan only.' : '',
+        ...(subRipRange ? { subtitleChanges:clone(subRipRange.changes),
+          rangeLimitUs:Number((BigInt(subRipRange.videoTimeline.endNs)-BigInt(subRipRange.videoTimeline.startNs))/1000n) } : {}) };
       // Main-only host checks may refuse or bind this exact entry before it is
       // stored or shown as Ready. No request flag bypasses the shared checks.
       if (preparedPlan.operation === 'encode' && typeof this.bindPreparedEncodeEntry === 'function') {
@@ -1538,7 +1550,7 @@ class EncoderService extends EventEmitter {
       // A newly owned draft must never display the previous target's verdict
       // or proposed verification while its fresh inspection is still pending.
       if (remux) for (const field of ['remux', 'verificationMethod', 'verificationClaim']) delete item[field];
-      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
+      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'subtitleChanges', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
     }
     const signal = this.begin('preparing');
     this.state.preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
@@ -1872,7 +1884,7 @@ class EncoderService extends EventEmitter {
         let operationController;
         let operationExpired = false, remuxFailure = null, remuxGroup = null;
         let advanceRemux = () => {};
-        let storage, storageReservation, storageMonitor, storageFailure, telemetry;
+        let storage, storageReservation, storageMonitor, storageFailure, telemetry, subRipCarrier, subRipSeal;
         let storageWatch = Promise.resolve();
         try {
           const qualificationOwner = entry.remux ? this.remuxOperations : entry.hdr ? this.hdrOperations : this.operationQualifications;
@@ -2107,9 +2119,11 @@ class EncoderService extends EventEmitter {
               planFingerprint: entry.operationPlan.planFingerprint, streams: entry.operationPlan.instrumentation.streams,
               maxBytes: costLimits.telemetryBytes ?? 4 * 1024 * 1024, maxRecords: costLimits.telemetryRecords ?? 20000 });
             await assertTelemetryReady(telemetry);
+            if (entry.subRipRange) subRipCarrier=await createEncodeSubRipCarrier(entry.operationPlan,{storage,reservation:storageReservation,signal:jobSignal});
             args.splice(0, args.length, ...(entry.hdr
               ? this.hdrOperations.resolveInvocation(entry.operationPlan, { output: stage.file, telemetry })
-              : resolveEncodeOperationInvocation(entry.operationPlan, { output: stage.file, telemetry })));
+              : subRipCarrier ? await resolveEncodeSubRipInvocation(entry.operationPlan,{output:stage.file,telemetry,subRipCarrier,signal:jobSignal})
+                : resolveEncodeOperationInvocation(entry.operationPlan, { output: stage.file, telemetry })));
           }
           entry.actualArgs = Object.freeze([...args]);
           invocationId = randomUUID();
@@ -2125,6 +2139,10 @@ class EncoderService extends EventEmitter {
           }
           if (entry.mkvAacClock) {
             await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
+            requireQualification(); notCancelled(jobSignal);
+          }
+          if (subRipCarrier) {
+            await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
             requireQualification(); notCancelled(jobSignal);
           }
           const encodeResult = await run(this.ffmpeg, args, { signal: jobSignal, timeoutMs: 0, onProgress: record => {
@@ -2268,6 +2286,17 @@ class EncoderService extends EventEmitter {
             requireEncodePreservation.call(this, entry);
             validation = validateEncodeOperationOutput(entry.operationPlan, outputProbe);
           } else validation = this.verify(entry.inspection, outputProbe, entry.vendor ? entry.vendor.twinSettings : this.plan.settings);
+          if (subRipCarrier && validation.valid) {
+            await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
+            subRipSeal=await readSealedStageContent(stage,{signal:jobSignal});
+            const evidence=entry.operationEvidence;
+            if (!sameStamp(subRipSeal.identity,{ ...evidence.outputAfter, canonicalPath:evidence.outputPath }))
+              throw fail('SUBRIP_OUTPUT_UNBOUND','The subtitle stage differs from the independently decoded output.');
+            entry.subRipEvidence=await verifySubRipFileRange({plan:entry.subRipRange,output:stage.file,outputIdentity:subRipSeal.identity,
+              streams:outputProbe.streams,expectedSha256:subRipSeal.sha256,signal:jobSignal});
+            await storage.assertReservation(storageReservation);
+            await fs.writeFile(path.join(storageReservation.directory,'subrip-range-receipt.json'),JSON.stringify(entry.subRipEvidence,null,2),{flag:'wx'});
+          }
           const validationRecord = await this.recordIncident({ stage: 'validation', reason: 'OUTPUT_CHECKED', fileId: item.id, invocationId,
             severity: validation.valid ? 'info' : 'error', context: { validation } });
           if (protectedReceipt && !validationRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The output-validation record could not be saved. Output retained without publication.');
@@ -2319,6 +2348,18 @@ class EncoderService extends EventEmitter {
           if (storageFailure) throw storageFailure;
           if (entry.vendor) await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
           if (ordinaryGuard) { await ordinaryGuard.beforePublish(stage); notCancelled(jobSignal); }
+          if (subRipSeal) {
+            await requireCurrentEncodeSubRipCarrier(entry.operationPlan, subRipCarrier, jobSignal);
+            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
+            if (currentStage.sha256 !== subRipSeal.sha256 || !sameStamp(currentStage.identity, subRipSeal.identity))
+              throw fail('SUBRIP_OUTPUT_UNBOUND','The checked subtitle stage changed before publication.');
+            // Source assessment samples the file. This route also binds the
+            // complete source used to clip the cues to the publication attempt.
+            validatingSource = true;
+            await requireCurrentSubRipFileRange(entry.subRipRange, jobSignal);
+            validatingSource = false;
+            requireQualification(); notCancelled(jobSignal);
+          }
           if (entry.mp3Source) {
             await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });
             const receipt = entry.operationEvidence;
@@ -2342,6 +2383,7 @@ class EncoderService extends EventEmitter {
             severity: !published || assessment.kind === 'ctime-only' ? 'warning' : 'info', context: { destination: entry.destination, published, sourceAssessment: assessment } });
           item.status = published ? 'success' : 'skipped';
           if (published && checkedTiming) item.timing = checkedTiming;
+          if (!published && entry.subRipRange) delete item.subtitleChanges;
           item.outcome = published ? item.warnings?.length ? 'saved-with-warning' : 'saved' : 'destination-collision';
           item.outputDisposition = { kind: published ? 'published' : 'retained-completed', published, ...(published ? { file: entry.destination } : {}) };
           item.reason = published ? item.warnings?.length ? 'Output saved. ' + item.warnings.map(warning => warning.message).join(' ') : '' : 'Another output won the publication race.';
@@ -2392,6 +2434,7 @@ class EncoderService extends EventEmitter {
           if (item.status === 'cancelled') break;
           if (sharedFailure(error)) { stoppedByFailure = true; this.state.error = item.reason; break; }
         } finally {
+          if (entry.subRipRange && item.outputDisposition?.published !== true) delete item.subtitleChanges;
           if (ordinaryGuard) {
             try { await ordinaryGuard.close(); }
             catch (error) { ordinaryGuardClosureFailure = true; stoppedByFailure = true;
@@ -2529,28 +2572,32 @@ class EncoderService extends EventEmitter {
     // not leave the old Start capability live.
     const preparedHdr = this.plan?.entries && [...this.plan.entries.values()].some(entry => entry.hdr);
     const preparedPreservation = this.state.items.some(item => item.encodePreservation);
+    const preparedSubRip = this.plan?.entries && [...this.plan.entries.values()].some(entry=>entry.subRipRange);
     // A ready native plan holds selection tokens and contracts; Cancel revokes them (record 37 §3.5).
     const preparedNative = this.plan?.operation === 'native-encode';
-    if (!this.busy && (this.plan?.operation === 'remux' || preparedHdr || preparedPreservation || preparedNative) && this.state.phase === 'ready') {
+    if (!this.busy && (this.plan?.operation === 'remux' || preparedHdr || preparedPreservation || preparedNative || preparedSubRip) && this.state.phase === 'ready') {
       const remux = this.plan.operation === 'remux';
       if (remux) {
         this.remuxOperations.invalidate(); this.plan.remuxGrants.clear(); this.plan.remuxCandidates.clear();
         this.plan.remuxAudioOffers.clear(); this.plan.remuxAudioChoices.clear();
       }
       if (preparedNative) this.plan.nativeSelection = null;
+      if (preparedSubRip) this.operationQualifications.invalidate('Prepared SubRip range cancelled');
       this.hdrOperations?.invalidate(); this.plan.entries.clear();
       this.encodePreservationOperations?.invalidate(); this.plan.encodePreservationGrants.clear(); this.plan.encodePreservationCandidates.clear();
       this.plan = null; this.state.planId = null; this.state.operationDraft = null;
       for (const item of this.state.items) if (['ready', 'conflict'].includes(item.status)) {
+        delete item.subtitleChanges;
         item.status = 'cancelled'; item.reason = `Prepared ${remux ? 'Remux' : preparedPreservation ? 'Encode preservation' : 'HDR'} cancelled. Prepare again to create new authority.`;
         if (preparedNative) item.reason = NATIVE_MESSAGES.PREPARED_NATIVE_CANCELLED;
+        else if (preparedSubRip) item.reason = 'Prepared Time Range cancelled. Prepare again to start a new export.';
       }
       // Keep admission closed across asynchronous diagnostics and saved writes.
       // This cancellation must never fall through and abort a later batch.
       this.state.phase = 'cancelling';
       this.preparedCancellation = (async () => {
         try {
-          await this.recordIncident({ stage: 'cancellation', reason: preparedNative ? 'PREPARED_NATIVE_CANCELLED' : remux ? 'PREPARED_REMUX_CANCELLED' : preparedPreservation ? 'PREPARED_ENCODE_PRESERVATION_CANCELLED' : 'PREPARED_HDR_CANCELLED' });
+          await this.recordIncident({ stage: 'cancellation', reason: preparedNative ? 'PREPARED_NATIVE_CANCELLED' : remux ? 'PREPARED_REMUX_CANCELLED' : preparedPreservation ? 'PREPARED_ENCODE_PRESERVATION_CANCELLED' : preparedSubRip ? 'PREPARED_SUBRIP_CANCELLED' : 'PREPARED_HDR_CANCELLED' });
         } finally {
           await drainWrites();
           this.state.phase = 'cancelled'; this.finishedAt = Date.now(); this.emitState();

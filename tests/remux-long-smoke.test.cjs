@@ -99,10 +99,16 @@ test('fixture prospectus pins CPU argv, duration/byte shape, forecast and both v
   const floor = fixtures.LIMITS.minimumDFreeBytes, alternate = { ...f, bavail: f.bavail + BigInt(floor) };
   fixtures.requireSpace(d, alternate, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor);
   assert.throws(() => fixtures.requireSpace(d, { ...alternate, bavail: alternate.bavail - 1n }, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor));
+  fixtures.requireSpace(null, alternate, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor);
+  assert.throws(() => fixtures.requireSpace(null, { ...alternate, bavail: alternate.bavail - 1n }, fixtures.LIMITS, fixtures.LIMITS.forecastBytes, floor));
   assert.throws(() => fixtures.createOwnedSession({ kind: 'fixtures', limits: fixtures.LIMITS, useFScratch: true }));
   assert.throws(() => fixtures.createOwnedSession({ kind: 'smoke', limits: fixtures.LIMITS, regularProof: 'remux-performance', useFScratch: true }));
   const wide = { kind: 'smoke', limits: fixtures.LIMITS, regularProof: 'remux-performance', useFScratch: true, freshPerformanceFixtures: true };
-  assert.equal(fixtures.createOwnedSession(wide).report.scratch.floorBytes, floor);
+  const scratch = fixtures.createOwnedSession(wide);
+  assert.equal(scratch.report.scratch.floorBytes, floor);
+  assert.equal(scratch.report.scratch.receiptsOnScratch, true);
+  assert.equal(path.dirname(scratch.directory), path.dirname(scratch.owned));
+  assert.equal(path.dirname(path.dirname(scratch.directory)), scratch.report.scratch.root);
   assert.throws(() => fixtures.createOwnedSession({ ...wide, useFScratch: false }));
   assert.throws(() => fixtures.createOwnedSession({ ...wide, regularProof: true }));
 });

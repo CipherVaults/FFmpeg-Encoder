@@ -37,8 +37,8 @@ const same = (a, b) => a.dev !== 0n && a.ino !== 0n && JSON.stringify(stamp(a)) 
 const ordinary = stat => stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1n && stat.dev !== 0n && stat.ino !== 0n;
 const fault = error => ({ code: String(error.code || 'ERROR').slice(0, 128), message: String(error.message || error).slice(0, 2000) });
 function requireSpace(d, f, limits, remaining = limits.forecastBytes, ownedFloor = 0) {
-  for (const s of [d, f]) assert.ok(typeof s.bavail === 'bigint' && s.bavail >= 0n && typeof s.bsize === 'bigint' && s.bsize > 0n, 'Exact volume free space required.');
-  assert.ok(d.bavail * d.bsize >= BigInt(limits.minimumDFreeBytes), 'D: 25GiB free-space floor.');
+  for (const s of d === null ? [f] : [d, f]) assert.ok(typeof s.bavail === 'bigint' && s.bavail >= 0n && typeof s.bsize === 'bigint' && s.bsize > 0n, 'Exact volume free space required.');
+  if (d !== null) assert.ok(d.bavail * d.bsize >= BigInt(limits.minimumDFreeBytes), 'D: 25GiB free-space floor.');
   assert.ok(f.bavail * f.bsize >= BigInt(ownedFloor + remaining + limits.marginBytes), 'The owned fixture volume needs the forecast plus margin.');
 }
 function generationArgs(spec, output) {
@@ -245,8 +245,9 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     : regularProof === 'mkv-audio' ? 'q2k-regular-audio'
     : regularProof === 'resize' ? 'q2n-regular-resize' : regularProof === 'mp3-service' ? 'q2j-regular-mp3-service'
     : regularProof === 'mp3' ? 'q2j-regular-mp3' : regularProof ? 'q2j-regular' : 'q2i';
-  const directory = path.join(ROOT, 'artifacts/v0.7', campaign, kind, id);
-  const owned = useFScratch ? path.join(ownedRoot, campaign + '-' + id)
+  const scratchRun = useFScratch ? path.join(ownedRoot, campaign + '-' + id) : null;
+  const directory = scratchRun ? path.join(scratchRun, 'receipts') : path.join(ROOT, 'artifacts/v0.7', campaign, kind, id);
+  const owned = scratchRun ? path.join(scratchRun, 'owned')
     : regularProof ? path.join(directory, 'owned') : path.join(OWNED, kind === 'fixtures' ? 'fixtures' : 'outputs', 'remux-long-' + id);
   const storageRoots = new Set([path.parse(owned).root, ...readOnlyInputs.map(file => path.parse(file).root)]);
   const controller = new AbortController(), children = new Set(), report = { schema: 1, id, kind, status: 'running', directory, owned,
@@ -255,7 +256,7 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     limitations: ['Root-only owned synthetic proof; not native UI, clean-machine, owner or release acceptance.',
       'No process census is run here; root budgets fresh pre/post censuses separately.', 'Main RSS is sampled; child RSS is not measured.',
       'Polling observes growth, not an atomic hard filesystem quota. No failed media/evidence is deleted.'] };
-  if (useFScratch) report.scratch = { root: ownedRoot, floorBytes: ownedFloor };
+  if (useFScratch) report.scratch = { root: ownedRoot, floorBytes: ownedFloor, receiptsOnScratch: true };
   let runtime, lease, leaseStamp, reportHandle, reportStamp, timer, monitor, monitorTask = Promise.resolve(), checking = false, opened = false;
   let inFlight = 0, admitted = 0, saveTail = Promise.resolve();
   const directories = [];
@@ -299,9 +300,10 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
     // Namespace churn must never suppress the independent free-space floor or
     // conservative remaining-growth reserve while awaiting a stable sample.
     const beforeD = await io.statfs(ROOT, { bigint: true }), beforeF = await io.statfs(ownedRoot, { bigint: true });
-    requireSpace(beforeD, beforeF, limits, Math.max(0, limits.forecastBytes - (report.ownedBytes || 0)), ownedFloor);
+    requireSpace(useFScratch ? null : beforeD, beforeF, limits, Math.max(0, limits.forecastBytes - (report.ownedBytes || 0)), ownedFloor);
     const bytes = await ownedBytes(owned, io); assert.ok(bytes <= limits.forecastBytes, 'Actual owned growth exceeded the prospective forecast.'); report.ownedBytes = bytes;
-    const d = await io.statfs(ROOT, { bigint: true }), f = await io.statfs(ownedRoot, { bigint: true }); requireSpace(d, f, limits, Math.max(0, limits.forecastBytes - bytes), ownedFloor);
+    const d = await io.statfs(ROOT, { bigint: true }), f = await io.statfs(ownedRoot, { bigint: true });
+    requireSpace(useFScratch ? null : d, f, limits, Math.max(0, limits.forecastBytes - bytes), ownedFloor);
     report.freeBytes = { D: String(d.bavail * d.bsize), [regularProof ? 'ownedVolume' : 'F']: String(f.bavail * f.bsize) };
   };
   return { id, directory, owned, report, io, controller, children, get runtime() { return runtime; }, save: persist,
@@ -330,15 +332,28 @@ function createOwnedSession({ kind, limits, dependencies = {}, regularProof = fa
         assert.ok(scratch.dev !== 0n && scratch.dev === drive.dev, 'Scratch root must belong to F:.');
         report.scratch.volumeId = String(scratch.dev);
       }
-      requireSpace(await io.statfs(ROOT, { bigint: true }), await io.statfs(ownedRoot, { bigint: true }), limits, limits.forecastBytes, ownedFloor);
-      await io.mkdir(path.dirname(directory), { recursive: true }); await io.mkdir(directory);
+      // F: owns both media and receipts in this mode. Only the shared lease
+      // needs a repository write, so apply the full floor to scratch.
+      requireSpace(useFScratch ? null : await io.statfs(ROOT, { bigint: true }), await io.statfs(ownedRoot, { bigint: true }), limits, limits.forecastBytes, ownedFloor);
+      await bindDirectory(ownedRoot);
+      if (scratchRun) {
+        await checkPath(path.dirname(leasePath), 'directory');
+        await io.mkdir(scratchRun);
+        await bindDirectory(scratchRun);
+        assert.equal(String(directories.at(-1).stat.dev), report.scratch.volumeId);
+      } else {
+        await io.mkdir(path.dirname(directory), { recursive: true });
+      }
+      await io.mkdir(directory);
       if (!useFScratch) await io.mkdir(path.dirname(owned), { recursive: true });
       await checkPath(path.dirname(owned), 'directory'); await io.mkdir(owned);
-      await bindDirectory(ownedRoot);
-      if (path.dirname(owned) !== ownedRoot) await bindDirectory(path.dirname(owned));
+      if (!scratchRun && path.dirname(owned) !== ownedRoot) await bindDirectory(path.dirname(owned));
       await bindDirectory(owned);
       if (useFScratch) assert.equal(String(directories.at(-1).stat.dev), report.scratch.volumeId);
-      if (!regularProof || useFScratch) await bindDirectory(directory);
+      if (!regularProof || useFScratch) {
+        await bindDirectory(directory);
+        if (useFScratch) assert.equal(String(directories.at(-1).stat.dev), report.scratch.volumeId);
+      }
       reportHandle = await io.open(path.join(directory, 'report.json'), 'wx+'); reportStamp = await reportHandle.stat({ bigint: true }); assert.ok(ordinary(reportStamp));
       lease = await io.open(leasePath, 'wx+'); leaseStamp = await lease.stat({ bigint: true }); assert.ok(ordinary(leaseStamp));
       await lease.writeFile(JSON.stringify({ token: id, pid: process.pid, purpose: regularProof === 'remux-performance' ? 'Windows Q2o owned Remux performance'

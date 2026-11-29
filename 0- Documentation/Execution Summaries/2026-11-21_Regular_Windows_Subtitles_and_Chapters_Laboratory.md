@@ -162,3 +162,33 @@ On pushed source `df748f7`, two further private stages combined 25 fps H.264, on
 The first fixture command `db426e1b` was refused before launch because it permitted overwriting. `5bdfe65f` retained the early refusal for an unreported PCM channel layout. The two authored H.264 fixtures `244d90a1` and `d6e788fa` retained missing-transfer refusals. The successful new 720p fixture explicitly declared the synthetic source's known BT.709 color in its coded H.264 metadata. No original or failed receipt was edited.
 
 The Windows and Ubuntu contract jobs passed on exact source `df748f7f8d2a0ecdbc7b8b4d4f4e85df90cbf774`. Five local source and package-input checks passed. The frozen HDR producer seal is preserved with 42 of 69 current producers differing. [Hosted checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46267039363)
+
+## Qualify SubRip Time Range through the regular Windows service
+
+The rebuilt Windows 9.1 default Encode catalog selects the measured CPU HEVC Time Range using the Slow preset at quality 25. The source is square-pixel 25 fps progressive H.264 High BT.709 limited-range Matroska at 160×96 with or without the measured audio or at 1280×720 with one 48 kHz s16 stereo FLAC track. The output keeps source dimensions in Matroska. Audio uses precision FLAC when present. The eligibility ceiling is 120 seconds and 512 MiB, with the existing native walker counts and evidence limits. Both normal-save fixtures were 3.2 seconds long. Exact native and decoded checks apply to every admitted job.
+
+Prepare matches the original FFprobe stream order and codecs to the native Matroska tracks. Start uses a single carrier in the same reservation as the encode telemetry. Independent verification joins the staged SHA-256, native cue transcript and video grid to the decoded output and shows no applied cue changes on failure. On the current publication path, the carrier and stage are rechecked and the prepared source is read again before publication. The renderer exposes cue ordinals and original and rebased intervals in the current prepared row and after a confirmed save. Its simulated workbench check passed.
+
+| Current Windows 9.1 service receipt | Observed result | Receipt SHA-256 |
+| --- | --- | --- |
+| `fc080621` video only, 0.481–1.919 s | 35 frames at 0.039–1.439 s and five exact cues. Clipped cue 2 ends at 0.219 s and cue 6 covers 1.219–1.438 s. Saved file SHA matches the stage. | `310d3ddb3f1c33751adf48b9c96edf0f5dd4253e0ebebb928ec7fd1d5f578b9b` |
+| `4a820205` 720p stereo FLAC, 0.480–1.920 s | 36 frames at 0–1.440 s, five exact cues and all 69,120 stereo sample frames with matching PCM SHA-256. Clipped cue 2 ends at 0.220 s and cue 6 covers 1.220–1.440 s. Saved file SHA matches the stage. | `f993b7fff76f7408b64c9c29e750b091ea035b791c5c76afaf0400262436fb45` |
+| `1c29eaad` three Prepare refusals | A range with no cues, a range with no video frame and a fractional-millisecond cue boundary each refused with its own reason. Zero accepted Starts. | `fc4f264cccf70cfce4845a2ea4ef91b2ddea19e0e82593437a4761dcd82cd8eb` |
+| `0ee9bc13` changed source at publication | The proof appended one byte to a separately owned copy after the normal source assessment persisted. The service refused at the late source check, revoked re-encode permission and kept the checked stage with its original SHA. No destination or applied cue disclosure. | `20978bd57d7b68758343e275a914c002a47f4b6a5b69b05d09dfb67ca49ffb0f` |
+
+All 40 children closed across those four runs, with three accepted Starts and two output publications. The two saves and retained late-change output were rehashed against the receipts, which bind 122 production modules. The first late-source receipt `b93311d1` remains failed because the harness incorrectly expected an empty output directory even though the checked stage was correctly retained. The initial integration attempt `c7b79387` also remains failed and unpublished.
+
+Earlier service bytes passed active Cancel `87ea08f6` and an occupied destination `d96021ea`. An independent review reconciled the complete saved results and found the need for the final source recheck. Active Cancel attempt `2937de20` stayed failed and withheld its output after the D: 25 GiB floor was crossed. All six opened children closed and the lease released. The intended live child had yet to open.
+
+The 343 affected local checks passed. Five separate current Linux source and package-plan checks passed, with the 97 historical producer pins preserved. Those checks establish current source identity and do not qualify a Linux runtime. Native desktop and Narrator presentation, subtitle seeking, additional video and audio shapes, styled subtitles and subtitle Resize remain open beyond this verified route.
+
+### Complete Cancel and destination checks from F: scratch
+
+Ahmed approved owned F: test storage when D: is short. The F: harness now creates the test state, media and receipts in fresh directories on that volume. It keeps the single checkout media lease and applies the existing 25 GiB floor plus forecast and margin to F:. At closure, D: had 23,793,840,128 bytes free and F: had more than 586 GB free. Current app source matched every main module in the earlier four receipts. The two new receipts bind the revised scratch harness as well as that same app source.
+
+| Current Windows 9.1 service receipt | Observed result | Receipt SHA-256 |
+| --- | --- | --- |
+| `60f00146` live Cancel | The real encode child opened and settled after Cancel. Seven children closed in total. No destination or applied cue changes. | `b3f29c0da0f019d472361be9466ab6469e436c7eaef22bf2e838fd640502cc86` |
+| `5ec0c10a` occupied destination | The existing file stayed byte-identical. Fifteen children closed. The retained stage rehashed to its original verification seal and the app did not show applied cue changes. | `c560b347bb81bf28f8223d4979b53a059ecdcae45a31c5f64bcd1922116b1097` |
+
+Both F: receipts are in their unique owned campaign folders, under `receipts/report.json`. Both media leases released with zero live children. Across the six current main-code runs there were 62 closed children, five accepted Starts and two successful publications. The earlier attempts and results remain preserved separately. The retained tests exercise the regular service and simulated cue presentation. A separate desktop and Narrator run remains open.

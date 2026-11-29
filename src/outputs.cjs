@@ -332,6 +332,15 @@ async function sameCopiedDestination(record) {
     && copied.canonical === await fs.realpath(copied.file);
 }
 
+async function readSealedStageContent(stage, { signal } = {}) {
+  const record = recordOf(stage);
+  await requireSealed(stage, record);
+  const observed = await hashBoundFile(stage.file, { expected:record.sealed, signal });
+  await requireSealed(stage, record);
+  if (observed.canonical !== stage.file) throw failure('STAGE_CHANGED','The completed stage canonical name changed.');
+  return Object.freeze({ sha256:observed.hash, identity:publicationStamp(stage.file,observed.stat) });
+}
+
 function publicationStamp(file, stat) {
   return Object.freeze({ canonicalPath: file,
     ...Object.fromEntries(PUBLICATION_STAMP_FIELDS.map(field => [field, String(stat[field])])) });
@@ -527,4 +536,4 @@ async function publishOutput(stage, destination, { signal, link = fs.link, atomi
   return true;
 }
 
-module.exports = { exists, createStage, describeFreshServiceStage, sealStage, copyStageWithReplacedTail, requireRestoredStage, markStageValidated, retainSealedStage, cleanupStage, publishOutput, readPublishedOutputIdentity };
+module.exports = { exists, createStage, describeFreshServiceStage, sealStage, copyStageWithReplacedTail, requireRestoredStage, markStageValidated, retainSealedStage, readSealedStageContent, cleanupStage, publishOutput, readPublishedOutputIdentity };

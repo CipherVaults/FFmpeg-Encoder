@@ -942,6 +942,8 @@
       checkbox.checked = selectedIds.has(checkbox.dataset.fileId);
       checkbox.disabled = !canSelect || !eligibleIds.has(checkbox.dataset.fileId);
     }
+    const showPlannedSubtitles = canSelect && !hasOperationEdits();
+    for (const entry of itemRows.values()) renderSubtitleChanges(entry, showPlannedSubtitles);
     putStatusChange('selected-count', `${selectedIds.size} selected · ${(snapshot.items || []).length} found`);
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', `${hiddenSelected} selected hidden`);
@@ -1175,6 +1177,49 @@
     if (!Number.isSafeInteger(value) || value < 0) return '';
     const us = BigInt(value), fraction = String(us % 1000000n).padStart(6, '0').replace(/0+$/, '');
     return `${us / 1000000n}${fraction ? `.${fraction}` : ''}`;
+  }
+
+  function renderSubtitleChanges(entry, showPlanned) {
+    const { item, subtitleDetails, subtitleList, subtitleLabel } = entry;
+    const applied = item.status === 'success' && item.outputDisposition?.published === true;
+    const changes = applied || showPlanned && item.status === 'ready' ? item.subtitleChanges : null;
+    subtitleDetails.hidden = !Array.isArray(changes) || changes.length === 0;
+    if (subtitleDetails.hidden) {
+      if (entry.subtitleKey) {
+        entry.subtitleKey = null;
+        subtitleLabel.textContent = '';
+        subtitleList.replaceChildren();
+      }
+      return;
+    }
+    const label = applied ? 'Clipped subtitle cues' : 'Subtitle cues that will be clipped';
+    const key = JSON.stringify([label,changes]);
+    if (key === entry.subtitleKey) {
+      subtitleDetails.hidden = subtitleList.children.length === 0;
+      return;
+    }
+    entry.subtitleKey = key;
+    subtitleLabel.textContent = label;
+    subtitleList.setAttribute('aria-label', label);
+    function originalTime(ticks, scale) {
+      if (!/^-?\d{1,19}$/.test(ticks) || !/^[1-9]\d{0,19}$/.test(scale)) return null;
+      const ns = BigInt(ticks) * BigInt(scale), magnitude = ns < 0n ? -ns : ns;
+      const fraction = String(magnitude % 1000000000n).padStart(9, '0').replace(/0+$/, '');
+      return `${ns < 0n ? '−' : ''}${magnitude / 1000000000n}${fraction ? `.${fraction}` : ''}`;
+    }
+    const rows = [];
+    for (const cue of changes) {
+      if (!Number.isSafeInteger(cue?.ordinal) || cue.ordinal < 1 || !/^\d{1,12}$/.test(cue.output?.startMs)
+          || !/^\d{1,12}$/.test(cue.output?.endMs)) continue;
+      const from = originalTime(cue.original?.startTicks, cue.original?.timestampScaleNs);
+      const to = originalTime(cue.original?.endTicks, cue.original?.timestampScaleNs);
+      if (from === null || to === null) continue;
+      const row = document.createElement('li');
+      row.textContent = `Cue ${cue.ordinal}, ${from}–${to} s in the source → ${secondsText(Number(cue.output.startMs)*1000)}–${secondsText(Number(cue.output.endMs)*1000)} s in the export`;
+      rows.push(row);
+    }
+    subtitleList.replaceChildren(...rows);
+    subtitleDetails.hidden = rows.length === 0;
   }
 
   function readOperationEdits(entry) {
@@ -1742,6 +1787,12 @@
     timing.className = 'file-detail';
     timing.dataset.testid = 'operation-timing';
     timing.hidden = true;
+    const subtitleDetails = document.createElement('div');
+    const subtitleLabel = document.createElement('p'), subtitleList = document.createElement('ul');
+    subtitleDetails.className = 'file-detail';
+    subtitleDetails.dataset.testid = 'subtitle-range-changes';
+    subtitleDetails.hidden = true;
+    subtitleDetails.append(subtitleLabel, subtitleList);
     const verificationCoverage = document.createElement('p');
     verificationCoverage.className = 'file-detail';
     verificationCoverage.dataset.testid = 'remux-verification-coverage';
@@ -1827,7 +1878,7 @@
       const entry = itemRows.get(item.id);
       if (entry) loadEncodingDetails(entry);
     });
-    body.append(output, outputControls, outputNotice, summary, reason, timing, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
+    body.append(output, outputControls, outputNotice, summary, reason, timing, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
     details.append(name, body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
@@ -1849,7 +1900,8 @@
     untested.setAttribute('role', 'img');
     statusCell.append(status, untested);
     row.append(useCell, fileCell, statusCell);
-    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
+    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, subtitleDetails, subtitleLabel, subtitleList,
+      verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
       commandDetails, commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs, commandKey: null };

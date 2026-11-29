@@ -6,6 +6,8 @@ const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
+const { describeEncodeSubRipRange } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   isWindowsAacTuple, observeExplicitAacClock } = require('./operation-aac-discard-clock.cjs');
 const { assertProportionalCollectionSelection, verifyProportionalCollectedSource } = require('./operation-family.cjs');
@@ -235,7 +237,8 @@ async function collectOperationEvidence(options) {
     exact(sourcePolicy, ['id', 'rate', 'maximumExtentUs'], 'Decoded source policy');
     // Record 47 Q2b: the whole-file copied-audio family uses the same SDR source checks at 30 fps only.
     need((approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
-      || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30)
+      || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
+      || sourcePolicy.id === WINDOWS_SUBRIP_FAMILY && sourcePolicy.rate===25 && plan.runtimeIdentity===REGULAR_WINDOWS_PAIR && describeEncodeSubRipRange(plan))
       && sourcePolicy.maximumExtentUs === 120000000), 'Only bounded legacy policies or a privately bound proportional FLAC policy or Full-copy policy are implemented.');
   }
   const packetClock = own(options, 'containerClockPolicy');

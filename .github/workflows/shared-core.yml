@@ -48,6 +48,11 @@ jobs:
           tests/operation-subrip.test.cjs
           tests/diagnostics.test.cjs
           tests/remux-transport-seeking.test.cjs
+      - name: Check subtitle range disclosure and scratch storage admission
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test --test-name-pattern='^(Q06 subtitle cue|fixture prospectus pins)'
+          tests/ui-workbench.test.cjs tests/remux-long-smoke.test.cjs
       - name: Check shared chapter refusal before Start
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: node --test --test-name-pattern='^MOV chapter,' tests/remux-service.test.cjs

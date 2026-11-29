@@ -13,6 +13,9 @@ const { resolveTimeRange } = require('./operation-contract.cjs');
 const LIMITS = Object.freeze({ sourceBytes: 4 * 1024 * 1024, elements: 65536, metadata: 16384,
   packets: 32768, tracks: 32, cues: 4096, cueBytes: 16384, textBytes: 512 * 1024 });
 const MAX_COMPLETE_FILE_BYTES = 512 * 1024 * 1024;
+const WINDOWS_SUBRIP_FAMILY = 'windows-91-subrip-range-v1';
+const NATIVE_CODECS = Object.freeze({ h264: [1n, 'V_MPEG4/ISO/AVC'], hevc: [1n, 'V_MPEGH/ISO/HEVC'],
+  flac: [2n, 'A_FLAC'], subrip: [17n, 'S_TEXT/UTF8'] });
 const observations = new WeakSet();
 const clipSources = new WeakMap();
 const fileRangePlans = new WeakMap();
@@ -84,7 +87,7 @@ async function observeSubRip(snapshotBase64,expectedSha256,trackNumber) {
   return interpretSubRip({ sourceSha256, trackNumber, nodes, typeCounts, walk, read, stop() {} });
 }
 
-async function observeSubRipFile({ file, identity, trackNumber, videoTrackNumber, expectedSha256, signal, timeoutMs }) {
+async function observeSubRipFile({ file, identity, trackNumber, videoTrackNumber, streams, expectedSha256, signal, timeoutMs }) {
   if (signal?.aborted) throw Object.assign(new Error('Subtitle observation cancelled.'), { code: 'CANCELLED' });
   const current = await readFileStamp(file);
   if (!sameStamp(current, identity)) fail('SOURCE_CHANGED', 'The Matroska file no longer matches its selected identity.');
@@ -94,13 +97,13 @@ async function observeSubRipFile({ file, identity, trackNumber, videoTrackNumber
     async withMetadata({ fileBytes, contentSha256, nodes, typeCounts, ebmlWalk, read, stop }) {
       if (expectedSha256 !== undefined && expectedSha256 !== contentSha256)
         fail('SOURCE_CHANGED', 'The complete native read no longer matches the expected SHA-256.');
-      return interpretSubRip({ sourceSha256: contentSha256, fileBytes, trackNumber, videoTrackNumber,
+      return interpretSubRip({ sourceSha256: contentSha256, fileBytes, trackNumber, videoTrackNumber, streams,
         nodes, typeCounts, walk: ebmlWalk, read, stop });
     } });
 }
 
-async function interpretSubRip({ sourceSha256, fileBytes, trackNumber, videoTrackNumber, nodes, typeCounts, walk, read, stop }) {
-  if (typeof trackNumber !== 'string' || !/^[1-9]\d{0,19}$/.test(trackNumber)) fail('TRACK_INVALID','Expected an exact native Matroska track number.');
+async function interpretSubRip({ sourceSha256, fileBytes, trackNumber, videoTrackNumber, streams, nodes, typeCounts, walk, read, stop }) {
+  if (streams === undefined && (typeof trackNumber !== 'string' || !/^[1-9]\d{0,19}$/.test(trackNumber))) fail('TRACK_INVALID','Expected an exact native Matroska track number.');
   function one(parent,name,code,required=false) {
     const found=parent.children.filter(n=>n.name===name);
     if (found.length>1 || (required&&!found.length)) fail(code,'A required or unique '+name+' field is missing or ambiguous.');
@@ -135,14 +138,26 @@ async function interpretSubRip({ sourceSha256, fileBytes, trackNumber, videoTrac
 
   const entries=one(segment,'Tracks','TRACK_INVALID',true).children.filter(n=>n.name==='TrackEntry');
   if (entries.length>LIMITS.tracks) fail('LIMIT','Too many tracks in the bounded observation.');
+  if (streams && (streams.length !== entries.length || streams.length < 2 || streams.length > 3))
+    fail('TRACK_INVALID', 'The complete native track set must match the inspected Matroska streams.');
   const numbers=new Set(), uids=new Set(), nativeKinds=[]; let entry,uid,video;
-  for (const t of entries) {
+  for (const [index,t] of entries.entries()) {
     const n=(await number(one(t,'TrackNumber','TRACK_INVALID',true),'TRACK_INVALID')).toString();
     const id=(await number(one(t,'TrackUID','TRACK_INVALID',true),'TRACK_INVALID')).toString();
     if(n==='0'||id==='0'||numbers.has(n)||uids.has(id)) fail('TRACK_INVALID','Native track identity is ambiguous.');
+    if (streams) {
+      const stream=streams[index], codec=NATIVE_CODECS[stream.codec_name];
+      const kind=await number(one(t,'TrackType','TRACK_INVALID',true),'TRACK_INVALID');
+      if (!codec || stream.index!==index || kind!==codec[0] || await label(one(t,'CodecID','TRACK_INVALID',true),'TRACK_INVALID',64)!==codec[1]
+          || stream.id!==undefined && stream.id!=='N/A' && (!/^(?:[1-9]\d{0,19}|0x[0-9a-f]{1,16})$/i.test(stream.id) || BigInt(stream.id)!==BigInt(n)))
+        fail('TRACK_INVALID', 'The inspected stream and its ordered native Matroska track disagree.');
+      if (kind===1n) videoTrackNumber=n;
+      if (kind===17n) trackNumber=n;
+      nativeKinds.push(kind);
+    }
     numbers.add(n);uids.add(id); if(n===trackNumber){entry=t;uid=id;}
     if(n===videoTrackNumber)video={number:n,uid:id,entry:t};
-    if(videoTrackNumber!==undefined)nativeKinds.push(await number(one(t,'TrackType','TRACK_INVALID',true),'TRACK_INVALID'));
+    if(!streams&&videoTrackNumber!==undefined)nativeKinds.push(await number(one(t,'TrackType','TRACK_INVALID',true),'TRACK_INVALID'));
   }
   if (!entry || walk.blockTrackIds.some(n=>!numbers.has(n))) fail('TRACK_INVALID','A native track reference does not resolve.');
   if (await number(one(entry,'TrackType','TRACK_INVALID',true),'TRACK_INVALID')!==17n
@@ -327,11 +342,13 @@ function verifySubRipRangeTranscript(clip, currentSourceSha256, staged, stagedSh
     cueCount: staged.cues.length, clippedOrdinals: clip.clipped.map(cue => cue.ordinal), omittedOrdinals: [...clip.omitted] });
 }
 
-async function prepareSubRipFileRange({ file, identity, trackNumber, videoTrackNumber, range, probeFingerprint, signal }) {
-  if (!range || !videoTrackNumber) fail('RANGE_INVALID', 'A subtitle export needs a Time Range and one selected native video track.');
-  const selected = { file, identity: { ...identity }, trackNumber, videoTrackNumber };
+async function prepareSubRipFileRange({ file, identity, trackNumber, videoTrackNumber, streams, range, probeFingerprint, signal }) {
+  if (!range || (!videoTrackNumber&&!streams)) fail('RANGE_INVALID', 'A subtitle export needs a Time Range and one selected native video track.');
+  const selected = { file, identity: { ...identity }, trackNumber, videoTrackNumber,
+    ...(streams?{streams:streams.map(({index,codec_name,id})=>({index,codec_name,id}))}:{}) };
   const source = await observeSubRipFile({ ...selected, signal });
   const timeline = source.videoTimeline;
+  if (!timeline) fail('VIDEO_TIMELINE','The selected file has no native video timeline.');
   const known = value => ({ state: 'known', value });
   const resolved = resolveTimeRange({ timeline: {
     timeBase: known({ numerator: '1', denominator: '1000000000' }), startPts: known(timeline.startNs),
@@ -377,23 +394,23 @@ async function requireCurrentSubRipFileRange(plan, signal) {
   return observeSubRipFile({ ...selected, expectedSha256: plan.sourceSha256, signal });
 }
 
-async function verifySubRipFileRange({ plan, output, outputIdentity, trackNumber, videoTrackNumber, expectedSha256, signal }) {
+async function verifySubRipFileRange({ plan, output, outputIdentity, trackNumber, videoTrackNumber, streams, expectedSha256, signal }) {
   const { selected, clip } = requireFileRangePlan(plan);
-  if (!videoTrackNumber || typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedSha256)
+  if ((!videoTrackNumber&&!streams) || typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedSha256)
       || !outputIdentity || selected.identity.dev === outputIdentity.dev && selected.identity.ino === outputIdentity.ino) {
     fail('OUTPUT_UNBOUND', 'Subtitle verification needs a separate output and its independent complete-file seal.');
   }
   const source = await requireCurrentSubRipFileRange(plan, signal);
   let stage;
-  try { stage = await observeSubRipFile({ file: output, identity: outputIdentity, trackNumber, videoTrackNumber, expectedSha256, signal }); }
+  try { stage = await observeSubRipFile({ file: output, identity: outputIdentity, trackNumber, videoTrackNumber, streams, expectedSha256, signal }); }
   catch (error) {
     if (error.code === 'SUBRIP_SOURCE_CHANGED') fail('OUTPUT_UNBOUND', 'The subtitle stage no longer matches its independent file seal.');
     throw error;
   }
-  if (Object.keys(plan.videoOutput).some(key=>plan.videoOutput[key]!==stage.videoTimeline[key]))
+  if (!stage.videoTimeline || Object.keys(plan.videoOutput).some(key=>plan.videoOutput[key]!==stage.videoTimeline[key]))
     fail('OUTPUT_VIDEO_CLOCK', 'The staged native video grid does not match the selected presentation frames.');
   return verifySubRipRangeTranscript(clip, source.sourceSha256, stage, expectedSha256);
 }
 
 module.exports={observeSubRip,observeSubRipFile,clipSubRip,buildSubRipRangeCarrier,verifySubRipRangeTranscript,cueText,LIMITS,
-  prepareSubRipFileRange,requireSubRipFileRangeBinding,requireCurrentSubRipFileRange,buildSubRipFileRangeCarrier,verifySubRipFileRange};
+  WINDOWS_SUBRIP_FAMILY,prepareSubRipFileRange,requireSubRipFileRangeBinding,requireCurrentSubRipFileRange,buildSubRipFileRangeCarrier,verifySubRipFileRange};

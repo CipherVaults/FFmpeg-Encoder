@@ -10,7 +10,8 @@ const { ToolError } = require('./process-runner.cjs');
 const { validateSettings, selectVideo } = require('./media.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { resolveTimeRange, resolveAudio, resolveGeometry } = require('./operation-contract.cjs');
-const { assertEncodeOperationPlan, describeEncodeOperationSource, fingerprintEncodeSource } = require('./encode-operation.cjs');
+const { assertEncodeOperationPlan, describeEncodeOperationSource, describeEncodeSubRipRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
+const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
@@ -61,7 +62,7 @@ const FAMILY = 'short-sdr-range-v1', MAX_EXTENT_US = 120000000, MAX_BYTES = 512 
 // were measured on a 10 s and a 31 s file, so video, audio, container and the
 // decoded source must all last 10 to 31 s, and audio must end within one AAC
 // frame of the video (as measured). No budget raised.
-const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY]);
+const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY]);
 const AAC_FRAME = Object.freeze({ n: 1024n, d: 48000n });
 const AMBIGUOUS = 'OPERATION_FAMILY_AMBIGUOUS';
 const INVALID = 'INVALID_OPERATION_QUALIFICATION', REQUIRED = 'OPERATION_QUALIFICATION_REQUIRED', STALE = 'OPERATION_QUALIFICATION_STALE';
@@ -169,8 +170,13 @@ function family(value) {
   need(config.profileId !== 'h265-cpu' || value.environment === null, 'The trusted CPU family must explicitly store a null environment.');
   if (proportional) need(config.profileId === 'h265-cpu', 'The proportional family is CPU-only.');
   const explicitDiscard = value.id === WINDOWS_AAC_FAMILY;
+  const subRip = value.id === WINDOWS_SUBRIP_FAMILY;
   const endpoint = qualification(value.qualification, runtimeIdentity);
-  const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac, explicitDiscard);
+  const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac || subRip, explicitDiscard);
+  if (subRip) need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === 'h265-cpu'
+    && endpoint.containerDuration === 'end-timestamp' && Object.values(endpoint.tolerances).every(value=>value===0)
+    && timing.videoDurationUs === 0 && timing.audioTimelineUs === 0,
+  'SubRip Time Range requires the measured Windows CPU pair and exact clocks and decoded samples.');
   need((endpoint.containerDuration === EXPLICIT_AAC_DISCARD_CLOCK) === explicitDiscard,
     'Only the measured Windows AAC range family uses its explicit-discard clock.');
   if (explicitDiscard) {
@@ -259,6 +265,35 @@ function streamSideData(video, audio) {
   // The typed geometry policy separately parses and verifies all nine matrix
   // entries and any legacy representation. Unknown original side-data fields
   // remain in normalizeProbe and are refused here, rather than silently ignored.
+}
+
+function subRipSourceFacts(plan, probe, sourceBytes) {
+  const clipped=describeEncodeSubRipRange(plan), { range, geometry, audio, request }=plan.contract;
+  const [video]=probe.streams, sound=probe.streams.find(stream=>stream.codec_type==='audio');
+  const subtitle=probe.streams.at(-1);
+  need(clipped && plan.runtimeIdentity===REGULAR_WINDOWS_PAIR && range.kind==='range' && geometry.requested==='source'
+    && !geometry.filterRequired && request.target==='matroska' && request.omissionRequestIds.length===0
+    && (!sound?audio.streams.length===0:audio.streams.length===1 && audio.streams[0].mode==='precision-flac'),
+  'The measured Windows SubRip family requires a held Time Range, Keep Source and precision FLAC when audio is present.');
+  need(probe.format.format_name==='matroska,webm' && probe.streams.length===(sound?3:2)
+    && video?.codec_type==='video' && subtitle?.codec_type==='subtitle' && subtitle.codec_name==='subrip'
+    && probe.chapters.length===0 && !probe.programs.length && !probe.stream_groups.length
+    && sourceBytes>0n && sourceBytes<=BigInt(MAX_BYTES)
+    && String(probe.format.size)===String(sourceBytes), 'The native source must match the complete measured Matroska stream set.');
+  const width=video.width,height=video.height;
+  need(video.codec_name==='h264' && video.profile==='High' && video.pix_fmt==='yuv420p' && video.field_order==='progressive'
+    && video.avg_frame_rate==='25/1' && video.r_frame_rate==='25/1' && video.time_base==='1/1000'
+    && (width===160 && height===96 || sound && width===1280 && height===720)
+    && video.sample_aspect_ratio==='1:1' && video.color_transfer==='bt709' && video.color_primaries==='bt709'
+    && video.color_space==='bt709' && video.color_range==='tv' && video.chroma_location==='left'
+    && clipped.videoTimeline.startNs==='0' && clipped.videoTimeline.stepNs==='40000000'
+    && BigInt(clipped.videoTimeline.endNs)<=120000000000n,
+  'The native SubRip range needs the measured square-pixel, progressive 25 fps H.264 shape and exact BT.709 video clock.');
+  need(!sound || sound.codec_name==='flac' && sound.sample_fmt==='s16' && sound.sample_rate==='48000'
+    && sound.channels===2 && sound.channel_layout==='stereo' && sound.time_base==='1/1000',
+  'The measured SubRip audio track is 48 kHz stereo s16 FLAC.');
+  streamSideData(video,sound??{});
+  return {rate:25,videoIndex:video.index,sourceAudio:sound??null,clipped};
 }
 function sourceFacts(probe, actualBytes, proportional = false, familyId = null) {
   need(probe.streams.length === 2 && probe.chapters.length === 0 && Array.isArray(probe.programs) && !probe.programs.length
@@ -428,7 +463,8 @@ function bindings(value, familyId, scopeOnly = false) {
   // Without a family id this only gathers facts; the scope is that family's own.
   const proportional = proportionalId(familyId);
   if (proportional && !scopeOnly) need(value.budget === null, 'Proportional selection derives its budget; caller overrides are forbidden.');
-  const facts = sourceFacts(describeEncodeOperationSource(plan), BigInt(source.size), proportional, familyId);
+  const probe=describeEncodeOperationSource(plan);
+  const facts = familyId===WINDOWS_SUBRIP_FAMILY ? subRipSourceFacts(plan,probe,BigInt(source.size)) : sourceFacts(probe, BigInt(source.size), proportional, familyId);
   const base = { plan, facts, sourcePolicy: { id: null, rate: facts.rate, maximumExtentUs: MAX_EXTENT_US }, state: { planFingerprint: digest(plan.planFingerprint, 'Plan fingerprint'), settings: config, sourceIdentity: source,
     sourceProbeFingerprint: fingerprint, runtimeIdentity, environment: environment(value.environment, config, runtimeIdentity), familyId: null, request: null,
     budget: proportional || scopeOnly ? null : budget(value.budget), executionBudgetMs: scopeOnly ? 0 : integer(value.executionBudgetMs, 'Execution budget', 1, 1800000) } };
@@ -436,7 +472,8 @@ function bindings(value, familyId, scopeOnly = false) {
 }
 // Binds one family's own scope to bindings already read once; options are never re-read.
 function forFamily(base, familyId) {
-  const request = requestScope(base.plan.contract.request, base.facts, base.plan.contract, familyId);
+  const request = familyId===WINDOWS_SUBRIP_FAMILY ? base.plan.contract.request
+    : requestScope(base.plan.contract.request, base.facts, base.plan.contract, familyId);
   if (proportionalId(familyId)) {
     const sourceExtentUs = extentUs(maximum(maximum(base.facts.extents.video, base.facts.extents.audio), base.facts.extents.container));
     const interval = base.plan.contract.range.resolved, selectedExtentUs = (familyId === UHD_FULL || familyId === FULL_COPY_PROPORTIONAL) ? sourceExtentUs : interval.endUs - interval.startUs;
@@ -592,6 +629,21 @@ class OperationFamilySelector {
         && evidence.planFingerprint === selected.state.planFingerprint && evidence.sourcePath === selected.state.sourceIdentity.canonicalPath, 'Complete source collection must bind this exact plan, runtime and source path.');
       record(evidence.completeSource, ['video', 'audio']);
       const video = evidence.completeSource.video, facts = selected.facts, full = selected.state.familyId === FULL, proportional = proportionalId(selected.state.familyId);
+      if (selected.state.familyId === WINDOWS_SUBRIP_FAMILY) {
+        const native=facts.clipped.videoTimeline;
+        const before=rat(BigInt(native.startNs),1000000000n), end=rat(BigInt(native.endNs),1000000000n);
+        need(video.frames===native.count && compare(rational(video.firstTime,true),before)===0n && compare(rational(video.endTime,true),end)===0n
+          && ['maximumNominalCadenceErrorUs','maximumNominalDurationErrorUs','maximumNominalPhaseErrorUs'].every(key=>video[key]===0)
+          && video.properties?.policy===WINDOWS_SUBRIP_FAMILY && video.properties.framesChecked===video.frames,
+        'The complete video decode differs from the held SubRip source timeline.');
+        const audio=list(evidence.completeSource.audio,1,'Complete SubRip source audio');
+        if (!facts.sourceAudio) need(audio.length===0,'The measured subtitle-only route has no audio.');
+        else need(audio.length===1 && audio[0].inputIndex===facts.sourceAudio.index && audio[0].gaps===0
+          && compare(rational(audio[0].firstTime,true),before)===0n && compare(rational(audio[0].endTime,true),end)===0n
+          && compare(rat(exactInteger(audio[0].sampleCount,'Decoded source sample count',1n),48000n),minus(end,before))===0n,
+        'The complete stereo FLAC decode must cover the exact native video interval.');
+        return true;
+      }
       const explicitDiscard = selected.state.familyId === WINDOWS_AAC_FAMILY;
       const seconds = explicitDiscard ? 3n : full ? FULL_MAX_SECONDS : 120n;
       const limit = proportional ? rat(BigInt(selected.state.sourceExtentUs), 1000000n) : rat(seconds);

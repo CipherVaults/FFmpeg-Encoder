@@ -2021,6 +2021,43 @@ test('R06 responsive focus: open Remux drawer keeps file-list focus but hands of
   assert.deepEqual(h.calls, calls);
 });
 
+test('Q06 subtitle cue disclosure follows the prepared range and the published result', async () => {
+  const range = { startUs:480000, endUs:1920000 };
+  const h = await processingHarness({durationSeconds:3.2,rangeLimitUs:3200000,fileOverrides:[{range}]});
+  const changes = [
+    { ordinal:2, original:{startTicks:'320',endTicks:'700',timestampScaleNs:'1000000'}, output:{startMs:'0',endMs:'220'}, text:'private cue sentinel' },
+    { ordinal:6, original:{startTicks:'1700',endTicks:'2120',timestampScaleNs:'1000000'}, output:{startMs:'1220',endMs:'1440'} },
+  ];
+  const ready = h.snapshot(); ready.items[0].subtitleChanges = changes; h.update(ready);
+  const disclosure = h.row(0).querySelector('[data-testid="subtitle-range-changes"]');
+  assert.equal(disclosure.hidden,false);
+  assert.match(disclosure.textContent,/Subtitle cues that will be clipped/);
+  assert.deepEqual(disclosure.querySelector('ul').children.map(node=>node.textContent), [
+    'Cue 2, 0.32–0.7 s in the source → 0–0.22 s in the export',
+    'Cue 6, 1.7–2.12 s in the source → 1.22–1.44 s in the export',
+  ]);
+  assert.doesNotMatch(disclosure.textContent,/private cue sentinel/);
+  h.control(0,'start').value='0.5'; await h.control(0,'start').emit('input');
+  assert.equal(disclosure.hidden,true,'an unsent edit hides stale planned cue changes');
+  assert.equal(disclosure.textContent,'');
+  for (const status of ['cancelled','failed','skipped','success']) {
+    const next = h.snapshot('completed');
+    Object.assign(next.items[0],{status,subtitleChanges:changes,outputDisposition:{published:false}});
+    h.update(next); assert.equal(disclosure.hidden,true,status);
+  }
+  const completed = h.snapshot('completed');
+  Object.assign(completed.items[0],{status:'success',subtitleChanges:changes,outputDisposition:{published:true}});
+  h.update(completed);
+  assert.equal(disclosure.hidden,false);
+  assert.equal(disclosure.querySelector('ul').getAttribute('aria-label'),'Clipped subtitle cues');
+  await h.row(0).querySelector('[data-testid="inspect-file"]').click();
+  assert.equal(h.byId('focused-file-details-slot').contains(disclosure),true);
+  const malformed = h.snapshot('completed');
+  Object.assign(malformed.items[0],{status:'success',subtitleChanges:[{ordinal:0}],outputDisposition:{published:true}});
+  h.update(malformed); h.update({...malformed,revision:malformed.revision+1});
+  assert.equal(disclosure.hidden,true);
+});
+
 test('a finished changed-path row shows asked versus kept timing and the AAC delay as plain read-only text', async () => {
   const h = await processingHarness({ durationSeconds: 4, rangeLimitUs: 4000000 });
   const timing = { timeline: 'request-relative', requested: { startUs: 3000000, endUs: null }, resolved: { startUs: 3000000, endUs: 4000000 },

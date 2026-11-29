@@ -666,6 +666,11 @@ function describeEncodeOperationSource(plan) {
   return freeze(structuredClone(plans.get(plan).probe));
 }
 
+function describeEncodeSubRipRange(plan) {
+  assertEncodeOperationPlan(plan);
+  return plans.get(plan).subRipRange ?? null;
+}
+
 // Instrumentation is part of the same canonical main-owned plan. Its typed
 // diagnostic slots are visibly unresolved until fresh exclusive reservations
 // exist at job start; neither renderer strings nor serialized handles bind them.
@@ -795,4 +800,4 @@ function validateEncodeOperationTelemetry(plan, telemetry, evidence) {
 
 module.exports = { ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
   withEncodeOperationTelemetry, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier, resolveEncodeOperationInvocation,
-  resolveEncodeSubRipInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource };
+  resolveEncodeSubRipInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource, describeEncodeSubRipRange };

@@ -12,6 +12,7 @@ const { openEvidenceStorage } = require('./operation-storage.cjs');
 const { RemuxOperations } = require('./remux-operation.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID } = require('./remux-catalog.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT } = require('./operation-aac-discard-clock.cjs');
 const { FAMILIES, POLICY_ID } = require('./operation-catalog.cjs');
 const { UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY } =
@@ -59,12 +60,23 @@ const WINDOWS_AAC_RANGE = Object.freeze({
       encoderDelaySamples: 1024, discardPaddingSamples: null }) }),
   evidenceIds: Object.freeze([WINDOWS_AAC_ENDPOINT, WINDOWS_AAC_INTERIOR, WINDOWS_AAC_SERVICE + ':two-published-holdouts']),
 });
+const SUBRIP_EXACT = '77784f84-d619-4201-9bb7-f2c1969fdf4d:exact-timing';
+const WINDOWS_SUBRIP_RANGE = Object.freeze({
+  id:WINDOWS_SUBRIP_FAMILY, runtimeIdentity:REGULAR_WINDOWS_PAIR, environment:null, settings:RESIZE_SETTINGS,
+  budget:EVIDENCE_BUDGET, executionBudgetMs:EXECUTION_BUDGET_MS,
+  qualification:Object.freeze({evidenceId:SUBRIP_EXACT,runtimeIdentity:REGULAR_WINDOWS_PAIR,containerDuration:'end-timestamp',
+    tolerances:Object.freeze({videoTimestampUs:0,audioTimestampUs:0,avSyncUs:0,durationUs:0,sampleCount:0})}),
+  timingQualification:Object.freeze({evidenceId:SUBRIP_EXACT,runtimeIdentity:REGULAR_WINDOWS_PAIR,videoDurationUs:0,audioTimelineUs:0,aac:null}),
+  evidenceIds:Object.freeze([SUBRIP_EXACT,'8c90d6bf-4eba-4c5b-b6e9-c6b17c85d992:off-frame-range',
+    'fa4e43fb-3bd7-4fe7-ab45-1d8d6d26832d:stereo','a6bb64f8-12b3-4a27-aa4b-649d9e1c3bac:720p-stereo']),
+});
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v2:2026-11-22:cpu-resize-and-explicit-aac-discard',
+  policyIdentity: 'encode-windows-9.1-v3:2026-11-29:subrip-range',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
     WINDOWS_AAC_RANGE,
+    WINDOWS_SUBRIP_RANGE,
   ]),
 });
 

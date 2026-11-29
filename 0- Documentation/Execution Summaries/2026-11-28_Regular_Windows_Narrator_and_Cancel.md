@@ -224,3 +224,9 @@ The run performed one Prepare and one reprepare, with zero Starts and zero publi
 | App and closure report | `8343aa72bd53157ae2b8e9951bcd31105f087f0a84acaa6672c5c7332eb27e2a` |
 | Disclosure Speech Recap | `51d52b0d3e2438668fa16ebab0c01ac7513d7368725e5c58e34bb49fa9ff409c` |
 | Returned-focus Speech Recap | `c71f7689ffda3363afd02e428ed32ee9c1382ddce4624da96e2ba2e67c3769f2` |
+
+## Bound the natural source-check interval and prepare controlled desktop proof
+
+The saved eight-job storage-crossover run had 13 digest-verified diagnostic events per job. Time from the recorded output validation to recorded source assessment ranged from 34 to 84 ms. That interval includes stage validation marking and the source read, so it bounds the actual source-check window from above. It does not measure when a desktop click could reach main. The audit read existing evidence only, with zero media children. Receipt SHA-256 `bb602a04fab238fac4e871b6999de02eb9689d503dbd39768b4171ae3ee8d0f1`.
+
+A disposable desktop harness is prepared to hold the result of just one real source read for the selected fixture and same job. A local preflight used the production identity reader and verified that the AbortSignal releases the read, cancels assessment, closes the exact handle and restores both hooks. The desktop check will require a real Cancel button action and correlated main receipt. This preflight is controlled source-read evidence and does not close the desktop or packaged check.

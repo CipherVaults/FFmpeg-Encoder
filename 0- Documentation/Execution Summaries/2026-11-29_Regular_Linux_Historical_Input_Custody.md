@@ -289,3 +289,18 @@ The only Electron ICU patch applied 101 exact text hunks and a Git binary delta.
 | Sealed overlay receipt | `3af25b22d59c13994b1f0ab1d711d2e1c54fc41d6fd3d90edf31ea66904dfa2e` |
 
 Independent readback rehashed all base files, all five stored overlay bodies, the complete release ZIP and the exact patch. It reproduced the binary delta in both directions using a separate reader, then reconstructed all root and intermediate directory objects and compared the ZIP member again.
+
+### Verify Vulkan loader and Linux build configuration source
+
+Chromium's exact DEPS pins Vulkan Loader at `59a70594de4559fd3aed73fe8ac2d6c48ca002d4`, tree `be33fa781f99092596afc7897615202a41826cb0`, and Vulkan-Headers at `d314eae73fdc90847bb8304a86ee7c6a8ee023b6`, tree `818f84f6eeeb1d9ed24a3ba1cafd6c8f25b1e3e4`. Independent readback reconstructed all 40 and 13 trees and rehashed all 287 and 89 ordinary file bodies and modes from the held archives. Neither repository has a direct Electron patch series. [Loader archive](https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Loader/+archive/59a70594de4559fd3aed73fe8ac2d6c48ca002d4.tar.gz) · [Headers archive](https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers/+archive/d314eae73fdc90847bb8304a86ee7c6a8ee023b6.tar.gz)
+
+The fixed loader target uses the pinned header target and produces `libvulkan.so.1`. Fixed Chromium Linux packaging consumes that target. The official held Electron x64 ZIP contains an x86-64 ELF with that exact SONAME, 2,483,336 bytes and SHA-256 `951c832a600fd72fc0eff1a42b8e251e81ea200a62499e74c86d4aeb3646aa34`. The expected library name, build dependency and source tree agree. Complete build configuration and binary reproduction remain open. [Fixed loader rule](https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Loader/+/59a70594de4559fd3aed73fe8ac2d6c48ca002d4/BUILD.gn) · [Fixed Chromium Linux packaging rule](https://chromium.googlesource.com/chromium/src/+/2c592105bbcd9490a9894df48d0fe59b2c512651/chrome/installer/linux/BUILD.gn)
+
+The held Chromium `build_overrides/` subtree reconstructs Git tree `3ddd32e5890a86afac1d3ac9b7d684783607172e` from all 24 files. Its loader settings derive shared linkage from ANGLE, and the headers override sets the selected desktop surface macros. An earlier HEAD reported 8,158 transport bytes, and the independently verified GET contained 8,157. The file bodies, modes and tree are the identity check. The held ANGLE `gni/` subtree at `616f6f041eac83bc09e107dc9af7230e0c10cf52` reconstructs `58bb4a07a2e9b435db388460e27c4e958f421eaf`. Its sole `angle.gni` supplies the shared-loader expression. The held patch series leaves both subtrees unchanged. Electron's exact DEPS points generated GN arguments to Chromium, but the release job's realized `gclient_args.gni` remains unverified. [Chromium overrides](https://chromium.googlesource.com/chromium/src/+archive/2c592105bbcd9490a9894df48d0fe59b2c512651/build_overrides.tar.gz) · [ANGLE GN source](https://chromium.googlesource.com/angle/angle/+/616f6f041eac83bc09e107dc9af7230e0c10cf52/gni/angle.gni)
+
+| Custody record | SHA-256 |
+| --- | --- |
+| Vulkan Loader source receipt | `deb1ab2a4276278ce6cfb5aef1cd13ead6363c6ee9205107411618763c636673` |
+| Vulkan-Headers source receipt | `10f4fcc227220c153a9dcea0ae1d67f8a1a012bb6a7d42951e6dca6d564a1c2f` |
+| Chromium overrides source receipt | `1e13c2e92fc9390aedb993899c4fae89d3d260a709325f407e6a41926e55fa07` |
+| ANGLE GN source receipt | `537bb22bcf6b6b3c0d708fd1c5df1074b1168d7d15eac1f5200e96e955e28dfb` |

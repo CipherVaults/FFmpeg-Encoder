@@ -77,7 +77,10 @@ def make_mirror(root, keyring, end):
         bad = {"BADSIG", "ERRSIG", "REVKEYSIG", "EXPKEYSIG", "EXPSIG", "NO_PUBKEY"}
         require(len(valid) == 1 and valid[0][2] == SIGNER == valid[0][-1]
                 and not any(line[1] in bad for line in statuses), f"Wrong release signer for {suite}")
-        checks = signed_index.release_checks(manifest.read_bytes(), suite)
+        signed_bytes = manifest.read_bytes()
+        require(len(signed_bytes) == size and resolver.sha(signed_bytes) == digest,
+                f"Release manifest changed for {suite}")
+        checks = signed_index.release_checks(signed_bytes, suite)
         for component in ("main", "universe"):
             relative = f"{component}/binary-amd64/Packages.xz"
             sha, length = checks[relative]
@@ -170,14 +173,16 @@ def dependency_graph(selected, roots):
 def bind_archives(indexes, wanted, end):
     result = {}
     for path, suite, component, sha, length in indexes:
-        require(path.stat().st_size == length and resolver.sha(path.read_bytes()) == sha,
+        with path.open("rb") as file:
+            compressed = file.read(length + 1)
+        require(len(compressed) == length and resolver.sha(compressed) == sha,
                 f"Mirror changed for {suite}/{component}")
         seen = set()
         expanded = 0
         wanted_packages = {key[0].encode("ascii") for key in wanted}
         def check_time(deadline):
             require(time.monotonic() < deadline, "Package index deadline exceeded")
-        data, streams = signed_index.decode_index(path.read_bytes(), end, check_time)
+        data, streams = signed_index.decode_index(compressed, end, check_time)
         print(f"Read {suite}/{component} index with {streams} XZ streams", flush=True)
         with io.BytesIO(data) as stream:
             while first := stream.readline(2**20):

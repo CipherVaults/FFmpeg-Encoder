@@ -12,7 +12,8 @@ const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { classifyColor } = require('./media.cjs');
 const { observeMovRepresentation } = require('./mov-representation.cjs');
 const { projectRequiredRemuxTags } = require('./remux-metadata-policy.cjs');
-const { deriveRemuxAssessmentBudget } = require('./remux-operation.cjs');
+const { deriveRemuxAssessmentBudget, WINDOWS_ISO_MP4_AAC } = require('./remux-operation.cjs');
+const { requireAacTailSource } = require('./remux-windows-aac-tail.cjs');
 const { observeRemuxEditLists, remuxEditInterval, observeRemuxSourcePlayback } = require('./remux-edit-lists.cjs');
 const { observeNativeInventory, compareNativeInventories, getIsoPayloadExtents } = require('./remux-native-checks.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
@@ -763,8 +764,9 @@ async function compareRemuxPackets(beforeCount, afterCount, sourceRows, outputRo
         if (ar[field].numerator === br[field].numerator && ar[field].denominator === br[field].denominator) continue;
         const error = abs(sub(exact(ar, field), exact(br, field)));
         const twoAac = exactTiming === WINDOWS_TWO_AAC;
-        need(!exactTiming || error.n === 0n, `${twoAac ? 'Two-track MP4' : 'Transport'} packet ${field} changed` + at,
-          twoAac ? 'REMUX_TWO_AAC_TIMING' : 'REMUX_TS_PACKET_IDENTITY');
+        const singleAac = exactTiming === WINDOWS_ISO_MP4_AAC;
+        need(!exactTiming || error.n === 0n, `${twoAac ? 'Two-track MP4' : singleAac ? 'MP4' : 'Transport'} packet ${field} changed` + at,
+          twoAac ? 'REMUX_TWO_AAC_TIMING' : singleAac ? 'REMUX_PACKET_TIMING' : 'REMUX_TS_PACKET_IDENTITY');
         need(!greater(error, PACKET_TOLERANCE), `Packet ${field} exceeds 1/500s` + at, 'REMUX_PACKET_TIMING');
         if (field === 'pts' && greater(error, ptsError)) ptsError = error;
         if (field === 'dts' && greater(error, dtsError)) dtsError = error;
@@ -1031,6 +1033,8 @@ async function collectRemuxEvidence(options) {
   need(sourceProbeFingerprint === remuxProbeFingerprint(source) && sourceProbeFingerprint === assessment.sourceEvidenceFingerprint, 'Source probe does not belong to the genuine assessment.');
   const output = normalizeProbe(outputProbe), mappings = assessment.expectedOutput.streams;
   const windowsTwoAac = options.sourceEnvelope === WINDOWS_TWO_AAC;
+  const singleAac = options.aacTailWitness !== undefined;
+  const exactPacketTiming = windowsTwoAac ? WINDOWS_TWO_AAC : singleAac ? WINDOWS_ISO_MP4_AAC : false;
   const windowsTimed = options.sourceEnvelope === WINDOWS_TIMED_MATROSKA;
   if (windowsTimed) {
     need(verificationMethod === 'packet-identity-v1' && runtimeIdentity === REGULAR_WINDOWS_PAIR
@@ -1069,6 +1073,13 @@ async function collectRemuxEvidence(options) {
   }
   const stop = () => need(!signal?.aborted, 'Remux evidence collection cancelled.', 'CANCELLED'); stop();
   const [sourceBefore, outputBefore, stageBefore] = await Promise.all([binding(sourcePath), binding(outputPath), binding(stageDirectory, true)]);
+  if (singleAac) {
+    need(!options.sourceEnvelope && verificationMethod === 'packet-identity-v1' && runtimeIdentity === REGULAR_WINDOWS_PAIR
+      && assessment.inputFamily === 'isobmff' && assessment.target === 'mp4' && source.streams.length === 2
+      && mappings.length === 2 && mappings.every((mapping, index) => mapping.inputIndex === index && mapping.outputIndex === index
+        && mapping.codecType === (index === 0 ? 'video' : 'audio')), 'The AAC tail witness needs the exact regular Windows two-stream MP4 route.');
+    requireAacTailSource(options.aacTailWitness, { canonicalPath: sourcePath, ...stamp(sourceBefore) });
+  }
   need(!sameObject(sourceBefore, outputBefore), 'Source and output must be distinct immutable files.', 'REMUX_EVIDENCE_PATH');
   budget = boundedBudget(options.budget, deriveRemuxAssessmentBudget(assessment, String(sourceBefore.size), verificationMethod).budget);
   need(sourceBefore.size > 0n && outputBefore.size > 0n && sourceBefore.size <= BigInt(budget.maxSourceBytes)
@@ -1601,8 +1612,8 @@ async function collectRemuxEvidence(options) {
         if (windowsTwoAac && mapping.codecType === 'audio') {
           need(admitted.samples === 1024, 'The two-track MP4 route requires 1024-sample AAC initialization.', 'REMUX_AAC_CONFIG');
         }
-        if (regularIsoMov && mapping.codecType === 'audio') {
-          need(admitted.samples === 1024, 'The regular MOV route requires 1024-sample AAC initialization.', 'REMUX_AAC_CONFIG');
+        if ((regularIsoMov || singleAac) && mapping.codecType === 'audio') {
+          need(admitted.samples === 1024, `The regular ${singleAac ? 'MP4' : 'MOV'} route requires 1024-sample AAC initialization.`, 'REMUX_AAC_CONFIG');
         }
         codecAdmission[side].set(index, admitted);
         const collected = collections[side].get(index);
@@ -1910,14 +1921,14 @@ async function collectRemuxEvidence(options) {
           `Decoder parameters/extradata changed for stream ${mapping.inputIndex} → ${mapping.outputIndex}.`, 'REMUX_CODEC_PARAMETERS');
         need(before.count === after.count, 'Complete packet counts differ.', 'REMUX_PACKET_COUNT');
         if (!semanticAudio(mapping.codecType)) await compareRemuxPackets(before.count, after.count, rows(before.held), rows(after.held), { signal,
-          sourcePrefix: before.family === 'matroska', outputPrefix: after.family === 'matroska', exactTiming: windowsTwoAac && WINDOWS_TWO_AAC });
+          sourcePrefix: before.family === 'matroska', outputPrefix: after.family === 'matroska', exactTiming: exactPacketTiming });
       }
       await collectCodecAdmission();
       for (const mapping of mappings) if (mapping.codecType !== 'attachment') {
         const before = collections.source.get(mapping.inputIndex), after = collections.output.get(mapping.outputIndex);
         if (semanticAudio(mapping.codecType)) continue; // ASC sample grid is admitted below, before semantic audio comparison.
         before.packetComparison = await compareRemuxPackets(before.count, after.count, rows(before.held), rows(after.held), { signal,
-          sourcePrefix: before.family === 'matroska', outputPrefix: after.family === 'matroska', exactTiming: windowsTwoAac && WINDOWS_TWO_AAC });
+          sourcePrefix: before.family === 'matroska', outputPrefix: after.family === 'matroska', exactTiming: exactPacketTiming });
         need(before.presentationSha256 === after.presentationSha256, 'Complete presentation packet order changed.', 'REMUX_PACKET_REORDER');
       }
       for (const mapping of mappings.filter(m => semanticAudio(m.codecType))) {
@@ -2052,7 +2063,7 @@ async function collectRemuxEvidence(options) {
       maxRecords: budget.maxRecords, timeoutMs: budget.timeoutMs, signal, onProgress: value => progress('source-playback-controls', value.completed, value.total) }) : null;
     if (sourcePlayback) receipt.sourcePlayback = sourcePlayback;
     if (['mp4', 'mov'].includes(assessment.target)) {
-      receipt.nativeEditLists = await observeRemuxEditLists({ outputProbe, signal, maxRecords: budget.maxRecords, exact: transport || windowsTwoAac,
+      receipt.nativeEditLists = await observeRemuxEditLists({ outputProbe, signal, maxRecords: budget.maxRecords, exact: transport || windowsTwoAac || singleAac,
         wholeAacClock: regularIsoMov,
         fileReceipt: { path: outputPath, sha256: essence.outputFileSha256, bytes: Number(outputBefore.size), identity: stamp(outputBefore) },
         intervals: mappings.map(m => ({ outputIndex: m.outputIndex,
@@ -2077,6 +2088,18 @@ async function collectRemuxEvidence(options) {
           need(track && pcm?.samples === String(BigInt(track.mediaDuration) - 1024n),
             'The exact decoded AAC count differs from the native MOV edit.', 'REMUX_PACKET_PCM');
         }
+      }
+      if (singleAac) {
+        const { count, tail, visibleSamples } = options.aacTailWitness;
+        for (const [side, playback] of [['source', sourcePlayback], ['output', receipt.nativeEditLists]]) {
+          const track = playback.tracks.find(entry => entry.outputIndex === 1);
+          const audio = collections[side].get(1);
+          need(track?.mediaDuration === String(visibleSamples + 1024) && audio?.count === count
+            && track.entries.length === 1 && track.entries[0].mediaTime === '1024'
+            && audio.record.pcm?.samples === String(visibleSamples),
+          'The complete AAC packet and decoded sample counts must match the exact held native edit.', 'REMUX_PACKET_PCM');
+        }
+        receipt.windowsSingleAac = { complete: true, count, tail, visibleSamples };
       }
       await paths();
     }

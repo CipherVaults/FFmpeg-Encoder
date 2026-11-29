@@ -10,6 +10,7 @@ const { fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget } = require(
 const { prepareTransport } = require('./remux-transport-evidence.cjs');
 const { observeRemuxSourcePlayback } = require('./remux-edit-lists.cjs');
 const { WINDOWS_TWO_AAC, observeTwoAacNative } = require('./remux-windows-two-aac.cjs');
+const { observeAacTailSource } = require('./remux-windows-aac-tail.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { observeNativeInventory } = require('./remux-native-checks.cjs');
 const { readSourceIdentity, sameIdentity } = require('./source-identity.cjs');
@@ -184,6 +185,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     if (!mp3Source && assessment.inputFamily !== 'mpegts') await observeNativeInventory({file,probe:source,identity,signal,family:assessment.inputFamily,target:assessment.target,
       sourceEnvelope:operationPlan.sourceEnvelope,selectedIndexes:assessment.expectedOutput.streams.map(s=>s.inputIndex),
       ...deriveRemuxAssessmentBudget(assessment,identity.size,operationPlan.verificationMethod).budget});
+    let aacTail;
     if (assessment.inputFamily === 'isobmff') {
       const budget = deriveRemuxAssessmentBudget(assessment, identity.size, operationPlan.verificationMethod).budget;
       const playback = await observeRemuxSourcePlayback({ file, probe: source, identity, signal, target: assessment.target,
@@ -192,6 +194,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       if (operationPlan.sourceEnvelope === WINDOWS_TWO_AAC) {
         await observeTwoAacNative({ file, probe: source, identity, playback, signal, ...budget });
       }
+      if (operationPlan.aacTailRestoration) aacTail = await observeAacTailSource({ file, identity, signal, ...budget });
     }
     const transportPreparation = assessment.inputFamily === 'mpegts' ? await prepareTransport({ file, probe: source, identity, ffprobe: this.ffprobe,
       ffmpeg: this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? this.ffmpeg : null,
@@ -203,11 +206,11 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
           return this.operationRuntime.invoke(operationRuntimeToken, binary === this.ffprobe ? 'ffprobe' : 'ffmpeg', args, options);
         } : this.run,
       signal, budget: deriveRemuxAssessmentBudget(assessment, identity.size, 'packet-identity-v1').budget }) : null;
-    return { operationRuntimeToken, transportPreparation };
+    return { operationRuntimeToken, transportPreparation, aacTail };
   });
   this.remuxPreparationTail = admission.then(() => {}, () => {});
-  let operationRuntimeToken, transportPreparation;
-  try { ({ operationRuntimeToken, transportPreparation } = await admission); }
+  let operationRuntimeToken, transportPreparation, aacTail;
+  try { ({ operationRuntimeToken, transportPreparation, aacTail } = await admission); }
   catch (error) { item.remux.status = 'blocked'; item.remux.blockers = [{ code: error.code, message: error.message, streamIndex: null }]; throw error; }
   const qualificationBindings = { plan: operationPlan, settings: null, sourceIdentity: identity,
     sourceProbeFingerprint: remuxProbeFingerprint(source, assessment.inputFamily), runtimeIdentity: this.runtimeIdentity,
@@ -215,6 +218,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const qualificationSelection = this.remuxOperations.select(qualificationBindings);
   const entry = { remux: true, remuxOwner: this.plan, preparedPlanId: this.plan.id,
     remuxRequest: request, remuxAssessment: assessment, transportPreparation, ...(mp3Source ? { mp3Source } : {}),
+    ...(aacTail ? { aacTail } : {}),
     ...(mkvAacClock ? { mkvAacClock } : {}), file, destination, inspection, fingerprint: identity,
     overridden: this.plan.overrides.has(item.id), reencodeAuthorized: item.reencodeAuthorized,
     sourceOutputId: marker.outputId || indexed?.outputId, outputId, operationPlan,

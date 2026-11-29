@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 29, 2026 — regular Windows single-AAC MP4
+
+The short-tail stage moved from a controlled wrapper into the regular Windows app. Direct writer readback reproduced the previously verified bytes in a separate owned file. Independent source reviews identified retention, exact DTS, sample extent and progress gaps. The corrected service saved the short-tail 1080p30 case and the full-tail 720p60 case under default catalog v8. A first active Cancel withheld output but exposed a missing retained-stage status. The retry exposed the partial copy correctly and preserved both stages. The original media, earlier failure receipts and historic Linux qualification pins remain intact. [Single-AAC MP4 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-separately-owned-aac-tail-restoration-in-regular-windows)
+
 # 📘 Session checkpoint — November 29, 2026 — regular Windows MOV and AAC timing
 
 Three fresh command controls exposed the same terminal AAC table issue. A disposable MP4 native restoration joined exact clocks and source media. The regular Windows MOV route then passed four current source/output cases, with fixed and variable cadence and native full-AAC validation. A short-tail and two-track input refused before Start. The failed MOV and pre-restoration receipts remain available. [Windows MOV and AAC tail evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-regular-windows-iso-to-mov-fixed-and-variable-cadence)

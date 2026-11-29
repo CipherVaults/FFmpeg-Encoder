@@ -87,25 +87,34 @@ async function inspectStageFile(stage, record) {
   return named;
 }
 
-async function sealStage(stage) {
+async function sealStage(stage, expected) {
   const record = recordOf(stage);
   const before = await inspectStageFile(stage, record);
   if (before.nlink !== 1n) {
     throw failure('STAGE_CHANGED', 'The temporary output has another hard-linked name and cannot be bound for validation.');
   }
   const handle = await fs.open(stage.file, 'r');
+  let candidate;
   try {
     const opened = await handle.stat({ bigint: true });
     const after = await inspectStageFile(stage, record);
     if (!opened.isFile() || opened.nlink !== 1n || after.nlink !== 1n
       || !sameContent(before, opened) || !sameContent(opened, after)
-      || (record.sealed && !sameContent(record.sealed, after))) {
+      || (record.sealed && !sameContent(record.sealed, after)) || (expected && !sameContent(expected, after))) {
       throw failure('STAGE_CHANGED', 'The temporary output changed while binding its validation identity.');
     }
-    // Call only after the owned encoder closes successfully and BEFORE ffprobe.
-    // Re-sealing may verify the same file; it must never bless a replacement.
-    record.sealed ||= after;
+    candidate = after;
   } finally { await handle.close(); }
+  if (expected) {
+    const afterClose = await inspectStageFile(stage, record);
+    if (!regularSingleFile(afterClose) || !sameContent(candidate, afterClose)) {
+      throw failure('STAGE_CHANGED', 'The restored stage changed before its validation seal was installed.');
+    }
+  }
+  // Install the seal only after closing the inspection handle. A failed
+  // inspection cannot turn incomplete bytes into an owned cleanup target.
+  if (record.sealed && !sameContent(record.sealed, candidate)) throw failure('STAGE_CHANGED', 'The stage was sealed with a different identity.');
+  record.sealed ||= candidate;
 }
 
 async function requireSealed(stage, record) {
@@ -114,6 +123,90 @@ async function requireSealed(stage, record) {
   if (current.nlink !== 1n || !sameContent(record.sealed, current)) {
     throw failure('STAGE_CHANGED', 'The temporary output changed after validation began. The output was not published.');
   }
+}
+
+// The muxer owns the first stage's contents. A repair may read those bytes,
+// but may write only through a new exclusive handle in a second owned stage.
+async function copyStageWithReplacedTail(stage, original, { originalIdentity, prefixBytes, tail, maxOutputBytes, signal, onProgress }) {
+  const record = recordOf(stage), baseline = recordOf(original);
+  if (record === baseline || record.sealed || record.cleaned || record.validated
+      || path.dirname(stage.directory) !== path.dirname(original.directory)) {
+    throw failure('INVALID_STAGE', 'Stage restoration requires a separate fresh stage in the same output folder.');
+  }
+  await requireSealed(original, baseline);
+  const expected = baseline.sealed;
+  if (!sameStamp(publicationStamp(original.file, expected), originalIdentity)
+      || !Number.isSafeInteger(prefixBytes) || prefixBytes < 1 || BigInt(prefixBytes) >= expected.size
+      || !Buffer.isBuffer(tail) || tail.length === 0 || !Number.isSafeInteger(maxOutputBytes)
+      || BigInt(prefixBytes) + BigInt(tail.length) > BigInt(maxOutputBytes)) {
+    throw failure('INVALID_STAGE_RESTORATION', 'The bounded replacement does not match the sealed muxer stage.');
+  }
+
+  checkCopyCancellation(signal);
+  const source = await fs.open(original.file, 'r');
+  const digest = createHash('sha256');
+  let output, writtenStamp, primary;
+  try {
+    const before = await source.stat({ bigint: true });
+    if (!regularSingleFile(before) || !sameContent(expected, before) || !await sameDirectory(stage, record)) {
+      throw failure('STAGE_CHANGED', 'An owned stage changed before restoration.');
+    }
+    checkCopyCancellation(signal);
+    output = await fs.open(stage.file, 'wx+');
+    const created = await output.stat({ bigint: true });
+    const named = await inspectStageFile(stage, record);
+    if (!regularSingleFile(created) || !regularSingleFile(named) || created.size !== 0n || !sameContent(created, named)) {
+      throw failure('STAGE_CHANGED', 'The new restoration file changed before writing.');
+    }
+    const buffer = Buffer.alloc(COPY_VERIFY_BYTES);
+    async function writeAll(bytes, count, position) {
+      digest.update(bytes.subarray(0, count));
+      for (let offset = 0; offset < count;) {
+        checkCopyCancellation(signal);
+        const { bytesWritten } = await output.write(bytes, offset, count - offset, position + offset);
+        if (!Number.isSafeInteger(bytesWritten) || bytesWritten <= 0 || bytesWritten > count - offset) {
+          throw failure('STAGE_RESTORATION_WRITE', 'Stage restoration could not complete an exclusive write.');
+        }
+        offset += bytesWritten;
+        onProgress?.(position + offset);
+      }
+    }
+    for (let position = 0; position < prefixBytes;) {
+      checkCopyCancellation(signal);
+      const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, prefixBytes - position), position);
+      if (!bytesRead) throw failure('STAGE_CHANGED', 'The original stage became shorter during restoration.');
+      await writeAll(buffer, bytesRead, position);
+      position += bytesRead;
+    }
+    await writeAll(tail, tail.length, prefixBytes);
+    checkCopyCancellation(signal);
+    await output.sync();
+    writtenStamp = await output.stat({ bigint: true });
+    const after = await inspectStageFile(stage, record);
+    if (!regularSingleFile(writtenStamp) || !regularSingleFile(after) || !sameObject(created, writtenStamp)
+        || !sameContent(writtenStamp, after) || writtenStamp.size !== BigInt(prefixBytes + tail.length)
+        || !sameContent(expected, await source.stat({ bigint: true }))) {
+      throw failure('STAGE_CHANGED', 'A stage changed while restoring its native timing.');
+    }
+    await requireSealed(original, baseline);
+  } catch (error) {
+    primary = error;
+  } finally {
+    const closure = await Promise.allSettled([source.close(), output?.close()]);
+    primary ||= closure.find(result => result.status === 'rejected')?.reason;
+  }
+  if (primary) throw primary;
+  checkCopyCancellation(signal);
+  await sealStage(stage, writtenStamp);
+  record.restoration = Object.freeze({ original, file: stage.file, sha256: digest.digest('hex') });
+}
+
+function requireRestoredStage(stage, original) {
+  const record = recordOf(stage);
+  if (!record.sealed || record.cleaned || record.restoration?.original !== original) {
+    throw failure('INVALID_STAGE_RESTORATION', 'The validation stage needs its exact owned restoration result.');
+  }
+  return record.restoration;
 }
 
 async function markStageValidated(stage) {
@@ -289,7 +382,7 @@ async function readPublishedOutputIdentity(stage, { afterCleanup = false } = {})
   }
 }
 
-async function cleanupStage(stage, { protectedIdentities = new Set() } = {}) {
+async function cleanupStage(stage, { protectedIdentities = new Set(), requireExactSeal = false } = {}) {
   if (!stage) return { retained: false };
   const record = recordOf(stage);
   if (record.cleaned) return { retained: false };
@@ -302,6 +395,9 @@ async function cleanupStage(stage, { protectedIdentities = new Set() } = {}) {
     if (!record.sealed) return retained(stage, 'The incomplete output was never identity-bound; the temporary directory was retained.');
     if (!named.isFile() || named.isSymbolicLink() || !sameObject(record.sealed, named)) {
       return retained(stage, 'The temporary output was replaced; the current file and directory were retained.');
+    }
+    if (requireExactSeal && (named.nlink !== 1n || !sameContent(record.sealed, named))) {
+      return retained(stage, 'The original muxer stage changed after sealing and was retained.');
     }
     if (record.copied) {
       let current = false;
@@ -431,4 +527,4 @@ async function publishOutput(stage, destination, { signal, link = fs.link, atomi
   return true;
 }
 
-module.exports = { exists, createStage, describeFreshServiceStage, sealStage, markStageValidated, retainSealedStage, cleanupStage, publishOutput, readPublishedOutputIdentity };
+module.exports = { exists, createStage, describeFreshServiceStage, sealStage, copyStageWithReplacedTail, requireRestoredStage, markStageValidated, retainSealedStage, cleanupStage, publishOutput, readPublishedOutputIdentity };

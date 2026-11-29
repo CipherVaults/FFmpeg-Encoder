@@ -162,3 +162,17 @@ A separate control restored the same stage and then added one tick to its AAC me
 | First integration hook failure | `b188f7c0` | `561dd2c4fa44440cc7ecf69274ddc63fad1f67637e35746cf9e01242b18b9111` |
 | Prospective restored-stage save | `8b3f7d9e` | `1fc09277aab866a08c8ce91d6f43f2008e63e034be7aa3f524cc5caf7b84d429` |
 | One-tick native-duration refusal | `f4c7825b` | `e5cb080f4e458f73c556023c9205c5861685b6ebaa263cb2e56dba4e197c74d2` |
+
+## Qualify separately owned AAC tail restoration in regular Windows
+
+The regular Windows 9.1 catalog v8 chooses between the two original stream shapes before any omission mapping. The new shape is ordinary `isom` MP4 with one 30 or 60 fps H.264 High video and one 48 kHz stereo AAC-LC track. The held native source supplies the complete AAC count, one 1,024-sample priming edit, and the exact visible interval. When the muxer expands a measured short terminal unit, the service checks native chunk and sample extents before copying the unchanged media prefix to a second exclusively created stage. It restores only the original AAC timing run, media duration and enclosing box sizes. The original muxer stage stays read-only. Full-tail inputs need only the first stage.
+
+Restoration accounts for both stages and reports actual write progress under the existing deadline. It binds the separately sealed file and its expected copy hash to independent packet, native edit and PCM validation. The saved file must pass the existing no-overwrite publication lifecycle. Exact PTS, DTS and duration constraints apply on both branches. A direct stage check reproduced the previously verified short-tail bytes and retained the earlier baseline hash. The separate Linux source list and inert package inventory include the shared files and preserve historical qualification evidence.
+
+| Final default-service check | Observed outcome | Receipt SHA-256 |
+| --- | --- | --- |
+| `326e72b8` short-tail 1080p30 | Saved. All 300 video and 470 AAC packets kept exact clocks. The final AAC unit remained 768 samples and all 480,000 decoded stereo sample frames matched. | `8b86d9c5c106cc8f0cd3f12f9d113f0117ad4ac73a893e9bb859398c53e9fd61` |
+| `d18aa7c5` full-tail 720p60 | Saved. All 1,920 video and 1,501 AAC packets kept exact clocks. The final unit remained 1,024 samples and all 1,536,000 decoded stereo sample frames matched. | `24cbaa5825129249864c0d89120742a1b6da753f83a573c322d47e2e931965fe` |
+| `f427eba6` Cancel after the first 1 MiB write | Cancelled with both stage files retained and no saved destination. The three actual children closed. | `5d8a218832c3f4419119620b90cdc8c989397f1fd5ad48d691c2c90b11e3fecc` |
+
+The initial Cancel harness `9cd2b197` remains failed because the service did not return the expected retained-stage status. Both produced files were preserved. The corrected status and active cancellation passed separately in `4049e815` and on the default catalog above. All 35 final children closed and all three runs released the media lease. The affected Windows-side source checks passed 222 tests. Thirteen further source, relocation and package-input checks passed locally. The Ubuntu workflow checks the Linux-only shell and package contracts. The default results cover the measured one-AAC inputs. The remaining Q rows, Windows TS timings, native source-check Cancel, private Linux runtime and final packages keep their current gates.

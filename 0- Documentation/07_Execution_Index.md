@@ -1,3 +1,5 @@
+- **November 29, 2026 — Regular Windows single-AAC MP4.** Two default-service saves, exact packet and PCM evidence, a separate exclusive stage, and active cancellation with both temporary files retained. [Single-AAC MP4 evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-separately-owned-aac-tail-restoration-in-regular-windows)
+
 - **November 29, 2026 — Regular Windows MOV and short AAC tail experiment.** Four default MOV saves, two early refusals, the retained timing and verifier failures, and an independent disposable MP4 native restoration. [Windows MOV and AAC tail evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-regular-windows-iso-to-mov-fixed-and-variable-cadence)
 
 - **November 29, 2026 — Regular Windows ISO-to-MKV.** Four default-service saves, three refusal cases, and separate saved-output readback with reviewed QuickTime audio validation. [Windows ISO-to-MKV evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#qualify-the-regular-windows-one-aac-mp4-and-mov-route)

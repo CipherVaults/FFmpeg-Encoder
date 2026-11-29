@@ -69,8 +69,8 @@ jobs:
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
           node --test
-          --test-name-pattern='^(regular Windows ISO to MKV|regular Windows ISO-to-Matroska|regular Windows QuickTime vendor_id|regular MOV AAC timing|pathless catalogue comments)'
-          tests/remux-operation.test.cjs tests/remux-packet.test.cjs tests/remux-edit-lists.test.cjs tests/catalogue-path-privacy.test.cjs
+          --test-name-pattern='^(regular Windows ISO to MKV|regular Windows ISO-to-Matroska|regular Windows QuickTime vendor_id|regular MOV AAC timing|pathless catalogue comments|stage restoration|an occupied second stage|cancellation after the first exclusive write|replacing the path after admitted writes|single-AAC MP4|regular Windows disjoint MP4)'
+          tests/remux-operation.test.cjs tests/remux-packet.test.cjs tests/remux-edit-lists.test.cjs tests/catalogue-path-privacy.test.cjs tests/remux-aac-tail-stage.test.cjs
       - name: Check in-memory AVC packet proofs
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
@@ -80,7 +80,7 @@ jobs:
       - name: Check native Linux shell and injected runtime contracts
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration' && runner.os == 'Linux'
         run: |
-          node --test tests/linux-unified-runtime.test.cjs
+          node --test tests/linux-unified-runtime.test.cjs tests/linux-product-proposal.test.cjs
           node --test \
             --test-name-pattern='^(explicit candidate launch|relative script path|arguments are rejected|script symlink refuses|missing package executable|pre-main runtime|symlink executable|nonordinary directory)' \
             tests/linux-candidate-launcher.test.cjs

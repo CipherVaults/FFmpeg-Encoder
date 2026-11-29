@@ -27,7 +27,7 @@
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC } = require('./remux-windows-two-aac.cjs');
 const { WINDOWS_TIMED_MATROSKA } = require('./remux-windows-chapters.cjs');
-const { WINDOWS_ISO_MATROSKA } = require('./remux-operation.cjs');
+const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC } = require('./remux-operation.cjs');
 const runtimeIdentity = '56006c748ed2ee641597cd57e0874c11a86e52e6f634879afc503adb943f99d6';
 const REMUX_POLICIES = Object.freeze([
   { id: 'full-remux-mpegts-mp4-v1', inputFamily: 'mpegts', target: 'mp4', allowAncillary: false,
@@ -59,7 +59,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v7:2026-11-29:iso-mov';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v8:2026-11-29:single-aac-mp4';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -105,6 +105,14 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   evidenceIds: Object.freeze(['2a7969b6-f64f-47f9-b302-bdf40e551082:exact-mixed',
     '2a7969b6-f64f-47f9-b302-bdf40e551082:exact-twins',
     'a4e71a9b-880d-4b87-b0d5-40c64805d8ad:service-holdouts-and-refusals']),
+}), Object.freeze({
+  // Separate finite source shapes. A single AAC track either copies intact
+  // or restores its own exact short tail in a separately created stage.
+  id: 'full-remux-isobmff-mp4-single-aac-windows-9.1-v1', inputFamily: 'isobmff', target: 'mp4',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  sourceEnvelope: WINDOWS_ISO_MP4_AAC, verificationMethod: 'packet-identity-v1',
+  evidenceIds: Object.freeze(['454b7a9c-9348-4249-a2bb-a5c586b68179:short-tail',
+    '4de1bdb5-b811-4007-b342-2ea1a24493a8:full-tail', '4049e815-43ec-4fc2-83ff-10491f1b3738:cancel-during-copy']),
 }), Object.freeze({
   id: 'full-remux-matroska-timed-windows-9.1-v1', inputFamily: 'matroska', target: 'matroska',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: true, allowRotation90: false,

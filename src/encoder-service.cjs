@@ -42,6 +42,7 @@ const { remuxProbeFingerprint } = require('./remux-validation.cjs');
 const { readMp3File, rereadMp3Source } = require('./remux-mp3-source.cjs');
 const { recheckMkvAacSource } = require('./remux-mkv-aac-clock.cjs');
 const { recheckMkvAacStage } = require('./remux-mkv-aac-evidence.cjs');
+const { planAacTailRestoration, restoreAacTailStage } = require('./remux-windows-aac-tail.cjs');
 const { MAX_SOURCE_BYTES: MAX_MP3_SOURCE_BYTES, MAX_OUTPUT_BYTES: MAX_MP3_OUTPUT_BYTES } = require('./remux-mp3-copy.cjs');
 const { collectRemuxEvidence, REMUX_VERIFICATION_CANCELLED_MESSAGE } = require('./remux-evidence.cjs');
 const { EXPLICIT_AAC_DISCARD_CLOCK } = require('./operation-aac-discard-clock.cjs');
@@ -1861,7 +1862,8 @@ class EncoderService extends EventEmitter {
           if (outcome === 'cancelled') break;
           continue;
         }
-        let stage, ordinaryGuard = null, ordinaryGuardClosureFailure = false;
+        let stage, muxerStage, restorationBytes = 0, checkingAacRestoration = false;
+        let ordinaryGuard = null, ordinaryGuardClosureFailure = false;
         let invocationId;
         let publishedIdentity;
         let encoderProgress;
@@ -1934,11 +1936,12 @@ class EncoderService extends EventEmitter {
               if (typeof free.bavail !== 'bigint' || typeof free.bsize !== 'bigint' || free.bavail < 0n || free.bsize <= 0n)
                 throw fail('REMUX_STORAGE', 'Remux output free space is unknown.');
               let actualBytes = 0n;
-              if (stage) {
-                try { const current = await fs.lstat(stage.file, { bigint: true });
-                  if (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1n || current.size > BigInt(qualified.budget.maxOutputBytes))
+              for (const currentStage of [stage, muxerStage].filter(Boolean)) {
+                const cap = muxerStage && currentStage === stage ? restorationBytes : qualified.budget.maxOutputBytes;
+                try { const current = await fs.lstat(currentStage.file, { bigint: true });
+                  if (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1n || current.size > BigInt(cap))
                     throw fail('REMUX_STORAGE', 'Remux stage exceeded its source-derived output budget or changed kind.');
-                  actualBytes = current.size;
+                  actualBytes += current.size;
                 } catch (error) { if (error.code !== 'ENOENT') throw error; }
               }
               const outputStat = await fs.stat(this.plan.output, { bigint: true });
@@ -1946,8 +1949,9 @@ class EncoderService extends EventEmitter {
               // Same-volume admission must cover both reservations. The retained
               // evidence store independently monitors actual spool growth.
               const evidenceReserve = evidenceStat?.dev === outputStat.dev ? BigInt(evidenceRemainingBytes) : 0n;
-              requireRemuxOutputSpace({ freeBytes: free.bavail * free.bsize, actualBytes, maxOutputBytes: qualified.budget.maxOutputBytes,
-                outputReserveBytes: costLimits.outputReserveBytes, evidenceReserveBytes: Number(evidenceReserve) });
+              requireRemuxOutputSpace({ freeBytes: free.bavail * free.bsize, actualBytes,
+                maxOutputBytes: qualified.budget.maxOutputBytes + restorationBytes,
+                outputReserveBytes: costLimits.outputReserveBytes + restorationBytes, evidenceReserveBytes: Number(evidenceReserve) });
             } catch (error) {
               if (error.code === 'REMUX_STORAGE') throw error;
               throw Object.assign(fail('REMUX_STORAGE', 'Remux output storage could not be observed.'), { cause: error });
@@ -2136,6 +2140,35 @@ class EncoderService extends EventEmitter {
           setJobStage('output-validation');
           await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_CLOSED' : 'ENCODE_CLOSED', fileId: item.id, invocationId, ...diagnosticStderr(encodeResult), context: { exitCode: 0 } });
           await sealStage(stage);
+          if (entry.aacTail) {
+            item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
+            checkingAacRestoration = true;
+            requireQualification(); notCancelled(jobSignal);
+            await this.assertSourceMatches(entry, jobSignal, 'before-aac-stage-restoration', 'Source identity changed since the AAC tail was prepared.');
+            const restoration = await planAacTailRestoration({ original: stage, witness: entry.aacTail,
+              sourceIdentity: entry.fingerprint, ...qualified.budget, signal: jobSignal });
+            if (restoration) {
+              if (restoration.bytes > qualified.budget.maxOutputBytes) throw fail('REMUX_STORAGE', 'The restored stage exceeds the source-derived output budget.');
+              // Keep the first stage read-only and budget both files until the
+              // second stage completes ordinary validation and publication.
+              const corrected = await createStage(this.plan.output);
+              muxerStage = stage;
+              stage = corrected;
+              item.outputDisposition = { kind: 'stage-unverified', published: false, validationCurrent: false };
+              checkingAacRestoration = false;
+              restorationBytes = restoration.bytes;
+              await observeRemuxOutput();
+              await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
+                maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
+                onProgress: completed => advanceRemux('aac-tail-restoration', completed) });
+              checkingAacRestoration = true;
+              await retainSealedStage(stage, 'The restored stage has not completed independent validation and publication.');
+              checkingAacRestoration = false;
+              requireQualification(); notCancelled(jobSignal);
+              this.remuxOperations.bindRestoredStage(entry.operationPlan, muxerStage, stage);
+            }
+            checkingAacRestoration = false;
+          }
           if (protectedReceipt) {
             await retainSealedStage(stage, 'The encoder closed successfully, but changed-operation evidence or publication is incomplete. These bytes are retained without validation authority.');
             item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
@@ -2172,6 +2205,7 @@ class EncoderService extends EventEmitter {
             }
             const evidence = entry.remux ? await collectRemuxEvidence({ assessment: entry.remuxAssessment,
               transportPreparation: entry.transportPreparation, sourceEnvelope: entry.operationPlan.sourceEnvelope,
+              ...(entry.aacTail ? { aacTailWitness: entry.aacTail } : {}),
               runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
               outputProbe, sourcePath: entry.file, outputPath: stage.file, stageDirectory: evidenceDirectory,
               ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget, verificationMethod: qualified.verificationMethod, maxConcurrentChildren: remuxGroup ? 2 : 1,
@@ -2373,8 +2407,24 @@ class EncoderService extends EventEmitter {
             catch (error) { item.evidenceWarning = 'Encoder telemetry handles could not be closed: ' + error.message; }
           }
           let cleanup;
+          if (muxerStage) {
+            try {
+              if (item.outputDisposition?.published === true) {
+                const baseline = await cleanupStage(muxerStage, { protectedIdentities: this.plan.reservedIdentities, requireExactSeal: true });
+                if (baseline.retained) item.muxerStageCleanup = baseline;
+              } else {
+                item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
+                  reason: 'The original muxer output was retained because the restored stage did not finish publication.' };
+              }
+            } catch (error) {
+              item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
+                reason: 'The original muxer output could not be verified for cleanup.' };
+            }
+          }
           try {
-            cleanup = await cleanupStage(stage, { protectedIdentities: this.plan.reservedIdentities });
+            cleanup = checkingAacRestoration
+              ? { retained: true, directory: stage.directory, file: stage.file, reason: 'AAC restoration did not finish. The closed stage was retained.' }
+              : await cleanupStage(stage, { protectedIdentities: this.plan.reservedIdentities });
             if (cleanup?.retained) {
               item.cleanup = cleanup;
               item.reason = [item.reason, 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');

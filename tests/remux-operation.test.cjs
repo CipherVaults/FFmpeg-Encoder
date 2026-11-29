@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { RemuxOperations, fingerprintRemuxSourceIdentity, WINDOWS_ISO_MATROSKA } = require('../src/remux-operation.cjs');
+const { RemuxOperations, fingerprintRemuxSourceIdentity, WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC } = require('../src/remux-operation.cjs');
 const { REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const { assessRemux } = require('../src/remux-contract.cjs');
@@ -75,6 +75,34 @@ const PRE_MOV_POLICY_IDS = ['full-remux-isobmff-matroska-v1', 'full-remux-isobmf
 // production ids are intentionally incapable of selecting it.
 const PRE_MOV_POLICIES = REMUX_POLICIES.filter(route => PRE_MOV_POLICY_IDS.includes(route.id)).map(route => ({ ...route,
   id: 'test-complete-' + route.id, verificationMethod: 'complete-native-v1' }));
+test('regular Windows disjoint MP4 routes select once from the complete original stream map', () => {
+  const routes = REGULAR_WINDOWS_REMUX_POLICIES.filter(route => route.inputFamily === 'isobmff' && route.target === 'mp4');
+  const single = routes.find(route => route.sourceEnvelope === WINDOWS_ISO_MP4_AAC);
+  const double = routes.find(route => route !== single);
+  assert.equal(routes.length, 2);
+  const makeOwner = policies => new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'test-disjoint', policies });
+  const oneAac = source();
+  oneAac.format.tags.major_brand = 'isom';
+  Object.assign(oneAac.streams[0], { id: '0x1', codec_tag_string: 'avc1', time_base: '1/30000', duration_ts: 60000, tags: { language: 'und' } });
+  Object.assign(oneAac.streams[1], { index: 1, id: '0x2', codec_tag_string: 'mp4a', initial_padding: 1024, seek_preroll: 1024,
+    duration_ts: 96256, tags: { language: 'eng' } });
+  const twoAac = clone(oneAac);
+  twoAac.streams.push({ ...twoAac.streams[1], index: 2, id: '0x3', sample_rate: '44100', time_base: '1/44100', channels: 1,
+    channel_layout: 'mono', duration_ts: 88064, disposition: { default: 0 }, tags: { language: 'ara' } });
+  twoAac.format.nb_streams = 3;
+  for (const policies of [[single, double], [double, single]]) {
+    const one = fixture({ owner: makeOwner(policies), probe: oneAac, target: 'mp4' });
+    assert.equal(one.plan.aacTailRestoration, true);
+    const two = fixture({ owner: makeOwner(policies), probe: twoAac, target: 'mp4' });
+    assert.equal(two.plan.sourceEnvelope, double.sourceEnvelope);
+    assert.equal(two.plan.aacTailRestoration, undefined);
+    const truncated = fixture({ owner: makeOwner(policies), probe: clone(twoAac), target: 'mp4', noPrepare: true,
+      change: probe => { probe.streams[2].duration_ts--; } });
+    reject(() => truncated.owner.prepare(truncated.prepare), 'REMUX_SOURCE_EDIT_UNSUPPORTED');
+  }
+  invalid(() => makeOwner([single, { ...single, id: 'second-same-shape' }]));
+});
+
 test('regular Windows ISO to MKV accepts only the complete measured video and stereo AAC input shape', () => {
   const policy = REGULAR_WINDOWS_REMUX_POLICIES.find(route => route.sourceEnvelope === WINDOWS_ISO_MATROSKA);
   assert.ok(policy);

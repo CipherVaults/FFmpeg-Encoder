@@ -5,6 +5,8 @@
 const fs = require('node:fs/promises');
 const { ToolError } = require('./process-runner.cjs');
 const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
+const { sameStamp } = require('./source-identity.cjs');
+const { requireResolveRemuxConsent } = require('./remux-resolve-consent.cjs');
 const FIELDS = ['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs'];
 const need = (ok, message, code = 'REMUX_EDIT_LIST_UNVERIFIED') => { if (!ok) throw new ToolError(code, message); };
 const stamp = s => Object.fromEntries(FIELDS.map(k => [k, String(s[k])]));
@@ -42,7 +44,7 @@ function remuxEditInterval(record, stream) {
 }
 
 async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxRecords, exact = false, signal, onProgress,
-  sourceMode = false, target = 'mp4', timeoutMs = 120000, wholeAacClock = false } = {}) {
+  sourceMode = false, target = 'mp4', timeoutMs = 120000, wholeAacClock = false, resolveTimecodeObservation } = {}) {
   const deadline = Date.now() + timeoutMs;
   // Keep source-derived time budgets proportional. A fixed upper limit here
   // would turn a long source's larger allowance into a length refusal.
@@ -55,6 +57,14 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
     && Number.isSafeInteger(fileReceipt.bytes) && fileReceipt.bytes > 0 && fileReceipt.identity, 'A sealed native output-file receipt is required.');
   need(Number.isSafeInteger(maxRecords) && maxRecords > 0 && Number.isSafeInteger(maxRecords * 32 + 8 * 1024 ** 2), 'Native edit-list accounting overflow.');
   need(Array.isArray(intervals) && intervals.length > 0 && intervals.length <= 32 && intervals.length === outputProbe.streams.length, 'Exact native edit-list track coverage is required.');
+  let resolveDescription;
+  if (resolveTimecodeObservation !== undefined) {
+    resolveDescription = requireResolveRemuxConsent(resolveTimecodeObservation, outputProbe, target);
+    const stamp = { ...fileReceipt.identity, canonicalPath: fileReceipt.path };
+    need(sourceMode && sameStamp(stamp, resolveTimecodeObservation.identity)
+      && intervals.every(row => (row.selected !== false) === (row.outputIndex !== resolveDescription.streamIndex)),
+    'The native Resolve movie header rule requires the exact original source and retained tracks.', controlCode);
+  }
   const trackIds = new Map();
   for (const stream of outputProbe.streams) {
     need(typeof stream.id === 'string' && /^(?:0x[0-9a-f]{1,8}|[1-9]\d{0,9})$/i.test(stream.id), 'A native output track ID is required.');
@@ -307,7 +317,9 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
         r.fragmentCoverage = { samples: String(f.count), decodeDuration: String(f.clock), firstPts: String(f.minimum), endPts: String(f.maximum) };
       }
     }
-    need(sourceMode && fragmented && movieDuration === 0n || movieDuration === maximumTrackEnd,
+    const resolveVideoEnd = resolveDescription && !fragmented
+      ? BigInt(result.find(track => track.outputIndex === resolveDescription.videoIndex).trackDuration) : null;
+    need(sourceMode && fragmented && movieDuration === 0n || movieDuration === maximumTrackEnd || movieDuration === resolveVideoEnd,
       'Native movie duration differs from its track durations.', sourceMode ? 'REMUX_SOURCE_DURATION_UNVERIFIED' : 'REMUX_MOVIE_DURATION_UNEXPECTED');
     stop(); await assertOrdinaryPath(fileReceipt.path);
     const after = await handle.stat({ bigint: true }), namedAfter = await fs.lstat(fileReceipt.path, { bigint: true });
@@ -316,14 +328,14 @@ async function observeRemuxEditLists({ fileReceipt, outputProbe, intervals, maxR
     return receipt;
   } finally { await handle.close(); }
 }
-async function observeRemuxSourcePlayback({ file, probe, identity, selectedIndexes = probe.streams.map(s => s.index), target = 'mp4', maxRecords, signal, timeoutMs, onProgress, wholeAacClock = false }) {
+async function observeRemuxSourcePlayback({ file, probe, identity, selectedIndexes = probe.streams.map(s => s.index), target = 'mp4', maxRecords, signal, timeoutMs, onProgress, wholeAacClock = false, resolveTimecodeObservation }) {
   try {
     const stat = await fs.lstat(file, { bigint: true });
     need(identity && file === identity.canonicalPath && FIELDS.filter(k => k !== 'nlink').every(k => String(stat[k]) === identity[k]),
       'The ISO source changed before playback inspection.', 'REMUX_SOURCE_PLAYBACK_UNVERIFIED');
     return await observeRemuxEditLists({ fileReceipt: { path: file, bytes: Number(stat.size), identity: stamp(stat) }, outputProbe: probe,
       intervals: probe.streams.map(s => ({ outputIndex: s.index, selected: selectedIndexes.includes(s.index) })), maxRecords, sourceMode: true,
-      target, signal, timeoutMs, onProgress, wholeAacClock });
+      target, signal, timeoutMs, onProgress, wholeAacClock, resolveTimecodeObservation });
   } catch (error) {
     if (error.code === 'CANCELLED' || /^REMUX_NATIVE_(?:MVHD|TKHD|MDHD)_HEADER$/.test(error.code||'') || /^REMUX_SOURCE_/.test(error.code || '') || ['REMUX_TRACK_GEOMETRY_UNSUPPORTED','REMUX_TRACK_APERTURE_UNSUPPORTED','REMUX_SOUND_BALANCE_UNSUPPORTED','REMUX_SAMPLE_TABLE_UNVERIFIED'].includes(error.code)) throw error;
     throw new ToolError('REMUX_SOURCE_PLAYBACK_UNVERIFIED', 'The source native playback controls could not be verified: ' + error.message);

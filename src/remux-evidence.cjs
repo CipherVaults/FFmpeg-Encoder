@@ -994,6 +994,19 @@ async function collectRemuxEvidence(options) {
   need(plain(options), 'A main-owned collector request is required.');
   need(options.onProgress === undefined || typeof options.onProgress === 'function', 'Evidence progress requires a main-owned callback.');
   const { assessment, runtimeIdentity, outputId, sourceProbe, outputProbe, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal } = options;
+  const { RESOLVE_TIMECODE_METHOD } = require('./remux-resolve-consent.cjs');
+  if (options.verificationMethod === RESOLVE_TIMECODE_METHOD) {
+    const observation = require('./remux-contract.cjs').getRemuxResolveTimecode(assessment);
+    need(observation, 'Resolve remux evidence requires the actual prepared source and consent.');
+    const { budget } = deriveRemuxAssessmentBudget(assessment, observation.identity.size, RESOLVE_TIMECODE_METHOD);
+    need(isDeepStrictEqual(options.budget, budget), 'Resolve evidence requires the exact source-derived budget.');
+    const { collectResolveRemuxEvidence } = require('./remux-resolve-evidence.cjs');
+    const result = freeze(await collectResolveRemuxEvidence(options, { createRemuxJsonSink, createLineSink }));
+    if (result.status === 'completed') {
+      receipts.set(result, { assessment, runtimeIdentity, outputId: outputId.toLowerCase(), essence: result.essenceEvidence, movRepresentation: null });
+    }
+    return result;
+  }
   const { VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock.cjs');
   if (options.verificationMethod === AAC_CLOCK_METHOD) {
     const observed = require('./remux-contract.cjs').getRemuxMkvAacClock(assessment);

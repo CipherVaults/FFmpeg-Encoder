@@ -5,7 +5,9 @@ const { VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock
 const { isDeepStrictEqual } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe, normalizeMp3RemuxProbe } = require('./inspection.cjs');
-const { getRemuxAssessmentSource, getRemuxMkvAacClock, remuxVerificationDescription } = require('./remux-contract.cjs');
+const { getRemuxAssessmentSource, getRemuxMkvAacClock, getRemuxResolveTimecode, remuxVerificationDescription } = require('./remux-contract.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { RESOLVE_TIMECODE_METHOD, RESOLVE_TIMECODE_NOTICE } = require('./remux-resolve-consent.cjs');
 const { classifyMarker, provenanceArgs, GENERATION_KEY } = require('./provenance.cjs');
 const { STREAM_CREATION_TIME_ALIAS } = require('./media.cjs');
 const { getMovRepresentation } = require('./mov-representation.cjs');
@@ -318,8 +320,11 @@ function createRemuxValidator({ requireQualification } = {}) {
       && /^[A-Za-z0-9._:-]{1,128}$/.test(cellId), 'Exact verified runtime identity and cell ID are required.');
     provenanceArgs(outputId); // Reuse canonical output-ID validation.
     check(assessment.sourceAdmission.marker.outputId !== outputId.toLowerCase(), 'Remux must receive a fresh output ID.');
+    const resolve = getRemuxResolveTimecode(assessment);
     check(assessment.expectedOutput.streams.every(stream => ['video', 'audio', 'subtitle', 'attachment'].includes(stream.codecType))
-      && source.streams.every(stream => stream.codec_type !== 'data') && !(source.stream_groups || []).length,
+      && (resolve ? runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.target === 'mp4'
+        && Boolean(assessment.expectedOutput.relationships.removedTimecode)
+        : source.streams.every(stream => stream.codec_type !== 'data') && !(source.stream_groups || []).length),
     'Timed data/timecode and related-track remux remain unqualified.', 'REMUX_RELATIONSHIP_UNQUALIFIED');
     check(!assessment.expectedOutput.auxiliaryStreams.chapterCarrierQualificationRequired, 'MOV-family chapter carriers need a separately qualified explicit expected-stream contract.', 'REMUX_AUXILIARY_UNQUALIFIED');
     return { assessment, source, runtimeIdentity, cellId, outputId };
@@ -346,11 +351,14 @@ function createRemuxValidator({ requireQualification } = {}) {
       output = normalizeProbe(dataCopy(options.outputProbe));
       const evidence = dataCopy(options.essenceEvidence);
       const evidenceFields = ['version', 'runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId', 'outputEvidenceFingerprint', 'complete', 'streams'];
-      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy'], 'Complete remux essence evidence', evidenceFields);
+      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy', 'resolveCopy'], 'Complete remux essence evidence', evidenceFields);
       verificationMethod = evidence.verificationMethod ?? 'complete-native-v1';
-      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
+      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
+      check((verificationMethod === RESOLVE_TIMECODE_METHOD) === Boolean(getRemuxResolveTimecode(assessment))
+        && (verificationMethod === RESOLVE_TIMECODE_METHOD) === own(evidence, 'resolveCopy'),
+      'The genuine linked-timecode assessment must use its matching complete verifier.');
       check(verificationMethod === AAC_CLOCK_METHOD || !own(evidence, 'mkvAacCopy'), 'AAC sample-clock evidence cannot select a different verifier.');
-      check(!['packet-identity-v1', AAC_CLOCK_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
+      check(!['packet-identity-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
         'Fast verification must disclose complete header checks and the absence of interior video decoding.');
       check(evidence.version === VERSION && evidence.complete === true && ['runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId'].every(key => evidence[key] === plan[key])
         && evidence.outputEvidenceFingerprint === hash(output) && (!own(evidence, 'outputFileSha256') || HASH.test(evidence.outputFileSha256)),
@@ -413,7 +421,18 @@ function createRemuxValidator({ requireQualification } = {}) {
       const marker = classifyMarker(output);
       if (marker.kind !== 'generated' || marker.outputId !== plan.outputId) errors.push('Fresh normal application provenance did not round-trip.');
       if (Object.keys(output.format.tags || {}).some(key => key.toUpperCase() === GENERATION_KEY)) errors.push('Prior encode settings must not describe the newly remuxed generation.');
-      if (verificationMethod === AAC_CLOCK_METHOD) {
+      if (verificationMethod === RESOLVE_TIMECODE_METHOD) {
+        const copy = evidence.resolveCopy, [video, audio] = source.streams;
+        record(copy, ['videoFrames', 'audioPackets', 'samples', 'videoSha256', 'pcmSha256', 'indexedPoints', 'seekChecks'], 'Resolve native copy evidence');
+        check(expected.streams.length === 2 && expected.omittedStreams.length === 1
+          && Array.isArray(evidence.streams) && !evidence.streams.length && HASH.test(evidence.outputFileSha256)
+          && copy.videoFrames === Number(video.nb_frames) && copy.audioPackets === Number(audio.nb_frames)
+          && copy.samples === Number(audio.duration_ts) && HASH.test(copy.videoSha256) && HASH.test(copy.pcmSha256)
+          && Number.isSafeInteger(copy.indexedPoints) && copy.indexedPoints >= 1 && copy.indexedPoints <= copy.videoFrames
+          && Number.isSafeInteger(copy.seekChecks) && copy.seekChecks >= 1,
+        'The Resolve verifier did not cover the complete packet map, decoded media and first-frame seeks.');
+        warnings.push({ code: 'REMUX_LINKED_TIMECODE_OMITTED', message: RESOLVE_TIMECODE_NOTICE });
+      } else if (verificationMethod === AAC_CLOCK_METHOD) {
         const clock = getRemuxMkvAacClock(assessment);
         const copy = evidence.mkvAacCopy;
         check(clock && Array.isArray(evidence.streams) && evidence.streams.length === 0
@@ -470,7 +489,7 @@ function createRemuxValidator({ requireQualification } = {}) {
       }
     } catch (error) { errors.push(error.message || 'Remux validation failed.'); }
     return freeze({ valid: errors.length === 0, errors, warnings, version: VERSION, operation: 'remux', target: plan.target, verificationMethod,
-      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
+      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
       qualificationEvidenceId: plan.qualificationEvidenceId,
       contentClaim: verificationMethod === 'packet-identity-v1' && assessment.inputFamily === 'mpegts'
         ? 'Complete ordered AVC NAL/raw AAC frame identity, exact source clocks, complete header checks and bounded video boundary decoding.'

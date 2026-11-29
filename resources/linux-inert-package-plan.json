@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 43751,
-      "sha256": "f2fd7fc405398b2eac43145d7e350dace0212233e742c7af8fc7659376d91bb2"
+      "bytes": 44324,
+      "sha256": "f13f3e6ed90b7e055af957347f76b2d47866fca8f85c776807d9ea584b6f20c8"
     },
     {
       "root": "source",
@@ -1548,8 +1548,8 @@
       "source": "src/remux-contract.cjs",
       "target": "electron/resources/app/src/remux-contract.cjs",
       "group": "application",
-      "bytes": 38772,
-      "sha256": "c8db0e1df72356716f4f2c888a0b324fd2cb467dd4e245f3498d1b1d9b441300"
+      "bytes": 43703,
+      "sha256": "353e175dfee7c864b9bb131fb3186bed7a18d6ba2274a6acde95ae697e252581"
     },
     {
       "root": "source",
@@ -1564,16 +1564,16 @@
       "source": "src/remux-edit-lists.cjs",
       "target": "electron/resources/app/src/remux-edit-lists.cjs",
       "group": "application",
-      "bytes": 30575,
-      "sha256": "ce43fc1e3b607626beb3bd3e479292776898282c5d276444db2ba9ee0003adac"
+      "bytes": 31574,
+      "sha256": "8c8026b9220ed11bf040d87ed2ef9f43d918b0b3ad3ae8e08540c1923907e19b"
     },
     {
       "root": "source",
       "source": "src/remux-evidence.cjs",
       "target": "electron/resources/app/src/remux-evidence.cjs",
       "group": "application",
-      "bytes": 173925,
-      "sha256": "4e3fafb654fce29931c3b25cacbf07b6237453a3027dc448881e678b2ab34f93"
+      "bytes": 174909,
+      "sha256": "14b04260a10eebd5c84edf2cb1a7fd02d3a9d0ed55730ebc9c003a72a04ca2b1"
     },
     {
       "root": "source",
@@ -1716,8 +1716,40 @@
       "source": "src/remux-operation.cjs",
       "target": "electron/resources/app/src/remux-operation.cjs",
       "group": "application",
-      "bytes": 58775,
-      "sha256": "9acf53d2d9d7d9fd96a315fbf4fc6f8658549d717e73e354ae8d5cebd9636601"
+      "bytes": 61185,
+      "sha256": "0b7912cc361d710230a91947d507d29747ff1ad5625481458ef122adf8653ea2"
+    },
+    {
+      "root": "source",
+      "source": "src/remux-resolve-consent.cjs",
+      "target": "electron/resources/app/src/remux-resolve-consent.cjs",
+      "group": "application",
+      "bytes": 1833,
+      "sha256": "dd7ec1bf20b398c946959f36885654f8748bb0fda92adf6ce07fef29fb9d3f7c"
+    },
+    {
+      "root": "source",
+      "source": "src/remux-resolve-evidence.cjs",
+      "target": "electron/resources/app/src/remux-resolve-evidence.cjs",
+      "group": "application",
+      "bytes": 18846,
+      "sha256": "76fd9093fa6abe4ab386c08f8efbc2502a75cd604425fffc98babbb2b49a4d70"
+    },
+    {
+      "root": "source",
+      "source": "src/remux-resolve-samples.cjs",
+      "target": "electron/resources/app/src/remux-resolve-samples.cjs",
+      "group": "application",
+      "bytes": 11409,
+      "sha256": "037c7353df1e51b44812270cc67c54e5882dd60294b0aa68b615af1b5b351691"
+    },
+    {
+      "root": "source",
+      "source": "src/remux-resolve-timecode.cjs",
+      "target": "electron/resources/app/src/remux-resolve-timecode.cjs",
+      "group": "application",
+      "bytes": 10824,
+      "sha256": "a9f32add7823a1fc36f8c7756c67c4476a1a1bde2f83a3a34074d5c052e60643"
     },
     {
       "root": "source",
@@ -1740,8 +1772,8 @@
       "source": "src/remux-validation.cjs",
       "target": "electron/resources/app/src/remux-validation.cjs",
       "group": "application",
-      "bytes": 43525,
-      "sha256": "e554ab2e020baff103d726d2591feb1f18bbe72dac13fd17a92b135c0bf6fe47"
+      "bytes": 45465,
+      "sha256": "23b6a1eb6c31b6f01e15e4df76a1622e496657b6b4cdb919fde3901be8399207"
     },
     {
       "root": "source",
@@ -1780,8 +1812,8 @@
       "source": "src/remux-workspace.cjs",
       "target": "electron/resources/app/src/remux-workspace.cjs",
       "group": "application",
-      "bytes": 24334,
-      "sha256": "26542c883128d31de1910e93d50934d1a8dca2765cfd3f9b9ffcaf9273e92e7a"
+      "bytes": 27855,
+      "sha256": "34eaa3363b8efdf6000527ee6c495f148b7536e3fe64060be9157f3395eb5e69"
     },
     {
       "root": "source",

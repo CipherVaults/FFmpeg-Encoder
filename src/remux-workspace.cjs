@@ -4,7 +4,7 @@
 // workspace as Encode. These functions are not renderer-supplied extensions.
 const { randomUUID, createHash } = require('node:crypto');
 const path = require('node:path');
-const { assessRemux, getRemuxAssessmentSource } = require('./remux-contract.cjs');
+const { assessRemux, getRemuxAssessmentSource, getRemuxResolveTimecode } = require('./remux-contract.cjs');
 const { remuxProbeFingerprint } = require('./remux-validation.cjs');
 const { fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget, hasWindowsMkvVideoShape } = require('./remux-operation.cjs');
 const { prepareTransport } = require('./remux-transport-evidence.cjs');
@@ -18,6 +18,8 @@ const { normalizeProbe, normalizeMp3RemuxProbe } = require('./inspection.cjs');
 const { prepareMp3Source } = require('./remux-mp3-source.cjs');
 const { observeMkvAacClock } = require('./remux-mkv-aac-clock.cjs');
 const { COPY_NOTICE } = require('./remux-mp3-copy.cjs');
+const { RESOLVE_TIMECODE_ENVELOPE, RESOLVE_TIMECODE_ACTION, RESOLVE_TIMECODE_NOTICE, observeResolveRemuxConsent,
+  requireResolveRemuxConsent } = require('./remux-resolve-consent.cjs');
 const OUTPUT_PLACEHOLDER = '<temporary output assigned at start>';
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -41,6 +43,9 @@ function requireRemuxGrants(entry) {
       throw fail('REMUX_AUDIO_SHIFT_STALE', 'The explicit audio shift no longer belongs to the current file and target.');
     }
   }
+  const expectedTimecode = entry.remuxAssessment.expectedOutput.relationships.removedTimecode;
+  if (expectedTimecode && (request.omissionRequestIds.length !== 1 || request.omissionRequestIds[0] !== expectedTimecode.decisionId))
+    throw fail('REMUX_OMISSION_STALE', 'The prepared Resolve plan lost its exact per-file timecode decision.');
   for (const grantId of request.omissionRequestIds) {
     const grant = plan.remuxGrants.get(grantId);
     if (!grant || grant.planId !== plan.id || grant.draftId !== plan.draft.id
@@ -51,6 +56,16 @@ function requireRemuxGrants(entry) {
     }
     const stream = getRemuxAssessmentSource(entry.remuxAssessment).streams.find(value => value.index === grant.streamIndex);
     if (!stream || hash(stream) !== grant.streamFingerprint) throw fail('REMUX_OMISSION_STALE', 'The omitted stream changed.');
+    if (expectedTimecode) {
+      const observed = getRemuxResolveTimecode(entry.remuxAssessment);
+      const description = requireResolveRemuxConsent(observed, entry.inspection.probe, request.target);
+      if (grant.action !== RESOLVE_TIMECODE_ACTION || grant.identityRevision !== request.identityRevision
+          || grant.runtimeIdentity !== this.runtimeIdentity || !sameIdentity(observed.identity, entry.fingerprint)
+          || request.omissionRequestIds.length !== 1 || grant.streamIndex !== description.streamIndex
+          || grant.relationshipFingerprint !== description.relationshipFingerprint) {
+        throw fail('REMUX_OMISSION_STALE', 'The chosen Resolve timecode track or link changed.');
+      }
+    }
   }
 }
 
@@ -58,7 +73,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   if (!this.remuxOperations || !this.operationRuntime || !this.operationStorage) {
     throw fail('REMUX_CONTROLS_UNAVAILABLE', 'Remux needs the main-owned runtime, evidence storage and qualified route policy.');
   }
-  const ordinary = this.plan.draft.fileRequest(item.id);
+  const planOwner = this.plan;
+  const ordinary = planOwner.draft.fileRequest(item.id);
   if (ordinary.range !== null || ordinary.resolution !== 'source' || ordinary.audioPolicy !== 'copy'
       || ordinary.hdrPolicy !== 'preserve' || ordinary.omissionRequestIds.length) {
     throw fail('INVALID_REMUX_REQUEST', 'Remux is Full-only with no encoding transforms. Stream omissions require the explicit current decision action.');
@@ -70,12 +86,18 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const resolve = grantId => {
     const grant = this.plan.remuxGrants.get(grantId);
     if (!grant || grant.planId !== this.plan.id || grant.draftId !== this.plan.draft.id || !sameIdentity(grant.identity, identity)) return null;
+    const typed = grant.action === RESOLVE_TIMECODE_ACTION ? ['runtimeIdentity', 'relationshipFingerprint'] : [];
     return Object.fromEntries(['id', 'fileId', 'identityRevision', 'draftRevision', 'sourceFingerprint', 'target',
-      'operation', 'streamIndex', 'streamFingerprint', 'action'].map(key => [key, grant[key]]));
+      'operation', 'streamIndex', 'streamFingerprint', 'action', ...typed].map(key => [key, grant[key]]));
   };
   const mp3Source = this.remuxOperations.allowsStandaloneMp3?.(request.target) && path.extname(file).toLowerCase() === '.mp3'
     ? await prepareMp3Source(file, identity, { signal }) : undefined;
   const source = (mp3Source ? normalizeMp3RemuxProbe : normalizeProbe)(structuredClone(probe));
+  const resolveTimecode = this.remuxOmissionDecisionsSupported !== false && this.remuxOperations.allowsResolveTimecode?.(request.target)
+    ? await observeResolveRemuxConsent({ file, identity, probe: source, signal, target: request.target, runtimeIdentity: this.runtimeIdentity }) : null;
+  if (resolveTimecode && (signal?.aborted || this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision)) {
+    throw fail('REMUX_OMISSION_STALE', 'The preparation changed during Resolve timecode inspection.');
+  }
   let mkvAacClock, audioShift, clockRefusal;
   const chapterlessMkv = source.format.format_name === 'matroska,webm' && source.chapters.length === 0;
   const measuredAudioRoute = chapterlessMkv && this.remuxOperations.allowsMkvAacClock?.(request.target);
@@ -108,7 +130,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     }
   }
   const assessment = assessRemux({ request, probe, sourceFingerprint, resolveOmission: resolve,
-    ...(mp3Source ? { mp3Source } : {}), ...(mkvAacClock ? { mkvAacClock } : {}) });
+    ...(mp3Source ? { mp3Source } : {}), ...(mkvAacClock ? { mkvAacClock } : {}),
+    ...(resolveTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}) });
   const primary = assessment.expectedOutput.selectedVideoInputIndex;
   // An individual main-process service can add a refusal, never a grant.
   // Its text is presented only after the shared assessment's own blockers.
@@ -122,11 +145,22 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     audioShift = undefined;
   }
   const candidates = [];
-  // Data/timecode/relationship cases remain refused even after a proposed
-  // omission. Do not offer a button that falsely promises to resolve them.
+  if (resolveTimecode && !localBlocker && assessment.blockers.every(blocker => blocker.code === 'REMUX_RESOLVE_TIMECODE_CHOICE_REQUIRED')) {
+    const description = requireResolveRemuxConsent(resolveTimecode, source, request.target);
+    const id = assessment.expectedOutput.relationships.removedTimecode?.decisionId || randomUUID();
+    const candidate = { id, fileId: item.id, planId: planOwner.id, draftId: planOwner.draft.id,
+      identityRevision: request.identityRevision, draftRevision: request.draftRevision, sourceFingerprint, identity,
+      target: request.target, operation: 'remux', action: RESOLVE_TIMECODE_ACTION, runtimeIdentity: this.runtimeIdentity,
+      streamIndex: description.streamIndex, streamFingerprint: description.streamFingerprint,
+      relationshipFingerprint: description.relationshipFingerprint, label: description.label, reasons: [RESOLVE_TIMECODE_NOTICE] };
+    planOwner.remuxCandidates.set(id, candidate);
+    candidates.push(candidate);
+  }
+  // Only the finite, native-linked Resolve shape can offer the typed choice.
+  // Its AAC and other retained tracks never receive generic omission offers.
   const unsafeRelationships = assessment.blockers.some(value => /RELATIONSHIP|PROGRAM|GROUP/.test(value.code));
   for (const stream of source.streams) {
-    if (!omissionsAvailable || localBlocker || mp3Source || assessment.inputFamily === 'mpegts' || unsafeRelationships || stream.index === primary || !['audio', 'subtitle', 'attachment'].includes(stream.codec_type)) continue;
+    if (!omissionsAvailable || localBlocker || mp3Source || resolveTimecode || assessment.inputFamily === 'mpegts' || unsafeRelationships || stream.index === primary || !['audio', 'subtitle', 'attachment'].includes(stream.codec_type)) continue;
     if (videoCopyRoute && stream.codec_type !== 'audio') continue;
     const fingerprint = hash(stream);
     const approved = [...this.plan.remuxGrants.values()].find(grant => grant.fileId === item.id && grant.streamIndex === stream.index);
@@ -186,6 +220,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     const operationRuntimeToken = await this.operationRuntime.observe({ hardware: 'CPU', signal });
     const observed = this.operationRuntime.snapshot(operationRuntimeToken);
     if (observed.runtimeIdentity !== this.runtimeIdentity) throw fail('OPERATION_RUNTIME_STALE', 'The current Remux runtime differs from the prepared pair.');
+    const linkedTimecode = operationPlan.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE;
+    if (linkedTimecode) requireResolveRemuxConsent(resolveTimecode, source, request.target);
     if (!mp3Source && assessment.inputFamily !== 'mpegts') await observeNativeInventory({file,probe:source,identity,signal,family:assessment.inputFamily,target:assessment.target,
       sourceEnvelope:operationPlan.sourceEnvelope,selectedIndexes:assessment.expectedOutput.streams.map(s=>s.inputIndex),
       ...deriveRemuxAssessmentBudget(assessment,identity.size,operationPlan.verificationMethod).budget});
@@ -194,7 +230,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       const budget = deriveRemuxAssessmentBudget(assessment, identity.size, operationPlan.verificationMethod).budget;
       const playback = await observeRemuxSourcePlayback({ file, probe: source, identity, signal, target: assessment.target,
         wholeAacClock: this.runtimeIdentity === REGULAR_WINDOWS_PAIR && assessment.target === 'mov',
-        selectedIndexes: assessment.expectedOutput.streams.map(stream => stream.inputIndex), ...budget });
+        selectedIndexes: assessment.expectedOutput.streams.map(stream => stream.inputIndex), ...budget,
+        ...(linkedTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}) });
       if (operationPlan.sourceEnvelope === WINDOWS_TWO_AAC) {
         await observeTwoAacNative({ file, probe: source, identity, playback, signal, ...budget });
       }
@@ -270,13 +307,15 @@ function setRemuxOmissions(request) {
 }
 
 async function installRemuxDecisions(decisions, signal) {
+  const owner = this.plan, revision = owner.draft.snapshot().revision;
   const current = new Map();
   for (const decision of decisions) {
     if (!current.has(decision.fileId)) current.set(decision.fileId, await readSourceIdentity(decision.identity.canonicalPath, { signal }));
     if (!sameIdentity(current.get(decision.fileId), decision.identity)) throw fail('INPUT_CHANGED', 'A selected stream source changed. Prepare again.');
   }
-  const revision = this.plan.draft.snapshot().revision;
-  for (const decision of decisions) this.plan.remuxGrants.set(decision.id,
+  if (signal?.aborted || this.plan !== owner || owner.draft.snapshot().revision !== revision)
+    throw fail('REMUX_OMISSION_STALE', 'The Remux draft changed while revalidating the omission.');
+  for (const decision of decisions) owner.remuxGrants.set(decision.id,
     { ...decision, planId: this.plan.id, draftRevision: revision, draftId: this.plan.draft.id });
 }
 

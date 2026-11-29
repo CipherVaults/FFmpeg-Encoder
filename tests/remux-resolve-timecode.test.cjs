@@ -231,3 +231,68 @@ test('native sample joins preserve signed edited clocks and key ordinals across 
     await assert.rejects(observeResolveRemuxSamplePair({ source: input, output, sourceWitness }), pattern);
   }
 });
+test('the named Resolve choice is bound to exact runtime, file, track, link and revision before planning', async t => {
+  const { assessRemux, getRemuxAssessmentSource, buildRemuxQualificationArgs } = require('../src/remux-contract.cjs');
+  const { RemuxOperations, fingerprintRemuxSourceIdentity } = require('../src/remux-operation.cjs');
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const { observeResolveRemuxConsent, RESOLVE_TIMECODE_ENVELOPE, RESOLVE_TIMECODE_METHOD, RESOLVE_TIMECODE_ACTION } = require('../src/remux-resolve-consent.cjs');
+  const create = await fixture(t), item = sampleMovie();
+  const input = await create('consent.mp4', item.bytes), probe = item.probe;
+  probe.format.tags.TIMECODE = probe.streams[0].tags.timecode;
+  probe.streams[0].tags.title = 'Keep this title';
+  const observation = await observeResolveRemuxConsent({ ...input, probe, target: 'mp4', runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  assert.equal(await observeResolveRemuxConsent({ ...input, probe, target: 'mp4', runtimeIdentity: '1'.repeat(64) }), null);
+  assert.equal(await observeResolveRemuxConsent({ ...input, probe, target: 'mov', runtimeIdentity: REGULAR_WINDOWS_PAIR }), null);
+  const description = requireResolveRemuxSource(observation.witness, { ...input, probe });
+  const request = { fileId: 'resolve-test', identityRevision: 0, draftRevision: 1, operation: 'remux', target: 'mp4', range: null,
+    omissionRequestIds: [] };
+  const sourceFingerprint = fingerprintRemuxSourceIdentity(input.identity);
+  const before = { probe, request, sourceFingerprint, resolveTimecodeObservation: observation };
+  const offer = assessRemux(before);
+  assert.equal(offer.status, 'blocked');
+  assert.equal(offer.blockers[0].code, 'REMUX_RESOLVE_TIMECODE_CHOICE_REQUIRED');
+  assert.equal(offer.decisionsNeeded.length, 1);
+  const grant = { id: 'resolve-grant', fileId: request.fileId, identityRevision: 0, draftRevision: 1, sourceFingerprint,
+    target: 'mp4', operation: 'remux', streamIndex: description.streamIndex, streamFingerprint: description.streamFingerprint,
+    action: RESOLVE_TIMECODE_ACTION, runtimeIdentity: REGULAR_WINDOWS_PAIR, relationshipFingerprint: description.relationshipFingerprint };
+  const selected = { ...request, omissionRequestIds: [grant.id] };
+  const assessment = assessRemux({ ...before, request: selected, resolveOmission: () => grant });
+  assert.equal(assessment.status, 'qualification-required');
+  assert.deepEqual(getRemuxAssessmentSource(assessment).stream_groups.length, 1);
+  assert.deepEqual(assessment.expectedOutput.streams.map(row => row.inputIndex), [0, 1]);
+  assert.equal(assessment.expectedOutput.relationships.removedTimecode.streamIndex, 2);
+  assert.equal(assessment.expectedOutput.streams[0].metadata.preserved.timecode, undefined);
+  assert.equal(assessment.expectedOutput.streams[0].metadata.preserved.title, 'Keep this title');
+  assert.equal(assessment.expectedOutput.metadata.preserved.TIMECODE, undefined);
+  const otherLabel = structuredClone(probe);
+  otherLabel.format.tags.TIMECODE = '02:00:00:00';
+  const extra = await observeResolveRemuxConsent({ ...input, probe: otherLabel, target: 'mp4', runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  assert.throws(() => assessRemux({ ...before, probe: otherLabel, resolveTimecodeObservation: extra }),
+    { code: 'REMUX_RESOLVE_TIMECODE_EVIDENCE' });
+  for (const patch of [{ identityRevision: 2 }, { draftRevision: 2 }, { fileId: 'other' }, { target: 'mov' }, { streamIndex: 1 },
+    { action: 'omit-stream', runtimeIdentity: undefined, relationshipFingerprint: undefined }, { runtimeIdentity: '2'.repeat(64) },
+    { relationshipFingerprint: '3'.repeat(64) }]) {
+    const altered = Object.fromEntries(Object.entries({ ...grant, ...patch }).filter(([, value]) => value !== undefined));
+    assert.equal(assessRemux({ ...before, request: selected, resolveOmission: () => altered }).status, 'blocked');
+  }
+  assert.equal(assessRemux({ probe, sourceFingerprint, request: selected, resolveOmission: () => grant }).status, 'blocked');
+  const output = path.join(path.dirname(input.file), 'prospective.mp4');
+  const outputId = 'f857e306-88e6-481c-9a7b-2678e48e9b28';
+  assert.throws(() => buildRemuxQualificationArgs({ assessment, input: input.file, output, outputId }), { code: 'REMUX_NOT_PLANNABLE' });
+  const operations = new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'resolve-test',
+    policies: [{ id: 'resolve-lab', inputFamily: 'isobmff', target: 'mp4', runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false,
+      verificationMethod: RESOLVE_TIMECODE_METHOD, sourceEnvelope: RESOLVE_TIMECODE_ENVELOPE, evidenceIds: ['resolve-test'] }] });
+  const plan = operations.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity });
+  assert.equal(plan.sourceEnvelope, RESOLVE_TIMECODE_ENVELOPE);
+  assert.equal(plan.verificationMethod, RESOLVE_TIMECODE_METHOD);
+  const { REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+  const stock = new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'current-stock', policies: REGULAR_WINDOWS_REMUX_POLICIES });
+  assert.equal(stock.allowsResolveTimecode('mp4'), false);
+  assert.throws(() => stock.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity }),
+    { code: 'REMUX_QUALIFICATION_REQUIRED' });
+  assert.deepEqual(plan.args.flatMap((value, index) => value === '-map' ? [plan.args[index + 1]] : []), ['0:0', '0:1']);
+  for (const [option, expected] of [['-movie_timescale', '15360'], ['-video_track_timescale', '15360'],
+    ['-metadata:s:0', 'timecode='], ['-metadata', 'TIMECODE='], ['-write_tmcd', '0'], ['-use_editlist', '1']]) {
+    assert.ok(plan.args.some((value, index) => value === option && plan.args[index + 1] === expected), option);
+  }
+});

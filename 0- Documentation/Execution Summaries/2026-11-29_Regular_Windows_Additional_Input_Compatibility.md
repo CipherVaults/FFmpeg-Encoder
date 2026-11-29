@@ -197,3 +197,40 @@ The first receipt `ea6bded1` stopped before launching a media child because the 
 Saved packet readback matched PTS, sizes, key flags and side-data hashes for all 43 records. Eight MP4-reported packet durations increased from 40 to 80 ms. The greatest reported packet end changed from 2,000 to 2,040 ms while both container summaries reported 2,000 ms. The failure preceded compressed-payload and decoded-frame verification. The next check needs the native Matroska block duration and MP4 sample and edit tables, joined to a complete decoded presentation readback.
 
 The final affected run passed 180 Remux service, route, packet, omitted-cue and catalogue checks. Four further Linux source and package-plan checks passed. The current Linux package source inventory reflects the shared file changes while retaining the frozen historical media evidence. The older Remux catalog and all other regular Windows routes matched their previous exported policy records.
+
+### Reconcile the retained reordered variable-rate refusal
+
+The original held Matroska contains 43 video blocks with a declared 40 ms default and no per-block override. The retained MP4 has a 2,000 ms unity movie edit. Its decode table records seven 80 ms entries at different packet positions from the differences reported by FFprobe. A separate four-child readback matched all 43 coded hashes, decoded frames and presentation timestamps. Only 35 independently reported durations matched. The held stage remains unpublished. [Matroska timing specification](https://www.rfc-editor.org/rfc/rfc9559.html#section-5.1.3.5.3)
+
+A fresh ten-child control run compared the retained MP4 again and made three test-only copies of the same owned input. A 1,000 Hz media timescale preserved all known decode timestamps and left the same eight duration differences. Signed composition offsets, with and without a movie edit, left the duration differences and changed the known decode timestamps. Disabling advanced edit processing or generic field filling in FFprobe also left the retained result unchanged. The run made no service Starts or publications and released the lease. [MOV muxer controls](https://ffmpeg.org/ffmpeg-formats.html)
+
+The held FFmpeg 9.1 source explains both observations. Matroska supplies the declared duration for these blocks. MP4 video with variable decode steps and composition offsets reports the interval to the next presentation timestamp except at the last presented packet. Both files share the same visible movie span. The seven 80 ms presentation gaps would still be at least 76 ms with both frame starts within 2 ms of the original. That does not satisfy the independent 40 ms duration requirement. Keep the current refusal and the existing 2 ms check. A different output representation needs its own proof of every interval and endpoint.
+
+| Readback | SHA-256 |
+| --- | --- |
+| Held native sample and edit tables | `924942ac3cb5aabceaedccfb6a9048ee095e7cdc0759f2e88e33e6008e99d3e0` |
+| Linear decode and coded packet recheck `7607a00b` | `c365353827b85e4e31f8ec14c0828af7031821d56884b7ec6fbd43fbcbe61900` |
+| Muxer and probe options `f02059e6` | `6d0c35e99995d6991284258a5124711957c3b946509b148be8e5421a523c3307` |
+
+## Verify video-only MP4 and MOV to Matroska
+
+Regular Windows v10 separates an original-one-video ISO input from the existing video-plus-stereo-AAC route. The new route covers H.264 High `avc1`, square pixels, progressive 8-bit yuv420p and declared limited-range BT.709. It requires a measured MP4 or QuickTime brand, one original mapped video track, no omissions or chapters and exact constant source cadence of 30 or 60 fps. A current grant to omit audio cannot make an original multitrack file eligible for this route. Source native controls and edit lists, packet identity, native seek entries and all timing checks remain required.
+
+| Default Windows 9.1 source | Video-only output readback |
+| --- | --- |
+| MP4 30 fps, no B-frames | All 60 decoded frames matched. |
+| MOV 60 fps, no B-frames | All 120 decoded frames matched. |
+| MOV 30 fps, with B-frames | All 60 decoded frames matched. |
+| MP4 60 fps, with B-frames | All 120 decoded frames matched. |
+
+The maximum presentation clock difference was exactly 1/3,000 second for every file, with one video track in each saved MKV. The held 60 fps MOV with one AAC stereo track also saved under the earlier sibling. The unlabelled MOV and the 25 fps MP4 were refused before Start. Attempts to select each refused file returned `INVALID_SELECTION`. Source and output hashes were rechecked, and the 122 recorded production module hashes match the default run.
+
+| F: owned run | Outcome and receipt SHA-256 |
+| --- | --- |
+| `d38eced4` | First proof harness stopped after 13 children and zero Starts on an absent normalized reorder field. Retained failed. `fdb0d0f35ef1ecb03651f4ad82d99bc30252357713117279bcfc49bd0c75a6db` |
+| `eaf42325` | Prospective catalog. Read reorder data from the original tool probe and replayed input preparation from verified held copies. Five saves, 30 children closed, one batch Start. `ccfe5c859cabc1a0cd0d01190e0f313516d40f06f75622b902898acdbae54f99` |
+| `3c54c72d` | Default catalog. Fresh fixture generation, five saves, 36 children closed, one batch Start. `8004da83ded5312c30295e17986f124a427a9a67eb8807ce993bc3682db89221` |
+
+All three media leases released. The two successful receipts bind proof harness SHA-256 `dffa5a4febc4ff0f6bf7b31470bb52ec5d37fe0697e24eb20718955bb1085146`. Existing Windows routes and the older Remux catalog match their earlier exported policy records.
+
+The final focused Remux run passed 181 checks. Five separate catalogue, Linux source closure, relocation and inert package-plan checks passed.

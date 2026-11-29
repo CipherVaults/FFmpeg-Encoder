@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 43607,
-      "sha256": "0d991037c70a1db253a176dd13c6a66476738b34f671327644ae1a8530a221c8"
+      "sha256": "13a7fe7090ff9ccc28997174f0b9c1a202a3945127fe8eea25f8c0fc2fa8e1fc"
     },
     {
       "root": "source",
@@ -1532,8 +1532,8 @@
       "source": "src/remux-catalog.cjs",
       "target": "electron/resources/app/src/remux-catalog.cjs",
       "group": "application",
-      "bytes": 10937,
-      "sha256": "1fddc48eabc85d387c7169d18698430352ea80de407f299b7c588714dc189384"
+      "bytes": 11676,
+      "sha256": "635e798dd449f969c39b9c07eab799697134a0f3e808afcc79f642546546098c"
     },
     {
       "root": "source",
@@ -1708,8 +1708,8 @@
       "source": "src/remux-operation.cjs",
       "target": "electron/resources/app/src/remux-operation.cjs",
       "group": "application",
-      "bytes": 55969,
-      "sha256": "20f076c040f6f8fa2fa116df77c56bc6366db9ba0d57e00e2c01b06ee8b7c766"
+      "bytes": 57131,
+      "sha256": "f516776645278f70799563c5d6e905495695094b11b08ceccdc10b6338ee5607"
     },
     {
       "root": "source",

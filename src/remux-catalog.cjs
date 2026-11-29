@@ -27,7 +27,7 @@
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC } = require('./remux-windows-two-aac.cjs');
 const { WINDOWS_TIMED_MATROSKA } = require('./remux-windows-chapters.cjs');
-const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO } = require('./remux-operation.cjs');
+const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MATROSKA_VIDEO, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO } = require('./remux-operation.cjs');
 const runtimeIdentity = '56006c748ed2ee641597cd57e0874c11a86e52e6f634879afc503adb943f99d6';
 const REMUX_POLICIES = Object.freeze([
   { id: 'full-remux-mpegts-mp4-v1', inputFamily: 'mpegts', target: 'mp4', allowAncillary: false,
@@ -59,7 +59,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v9:2026-11-29:mkv-video-copy';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v10:2026-11-29:iso-mkv-video-only';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -74,6 +74,16 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
     'ea6b3830-ecc6-47db-8477-e2408d13341e:mp4-cfr30-no-reorder',
     'dedaf6c7-e0cd-405d-b6d2-e091db156fe4:mov-cfr60-no-reorder',
     '8160474f-87c3-4af9-a4bf-b90b89c36613:mov-cfr30-reorder']),
+}), Object.freeze({
+  // Original video-only ISO track map. Omitting an original audio track
+  // cannot select this sibling or replace its exact source-cadence proof.
+  id: 'full-remux-iso-matroska-video-windows-9.1-v1', inputFamily: 'isobmff', target: 'matroska',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  sourceEnvelope: WINDOWS_ISO_MATROSKA_VIDEO, verificationMethod: 'packet-identity-v1',
+  evidenceIds: Object.freeze(['eaf42325-d2d9-4c2e-ba98-7278c18c5170:mp4-cfr30',
+    'eaf42325-d2d9-4c2e-ba98-7278c18c5170:mov-cfr60',
+    'eaf42325-d2d9-4c2e-ba98-7278c18c5170:mov-cfr30-reordered',
+    'eaf42325-d2d9-4c2e-ba98-7278c18c5170:mp4-cfr60-reordered']),
 }), Object.freeze({
   // Windows regular 9.1 CFR and VFR probes cover both containers. The
   // native AAC preflight and collector require exact whole source units.

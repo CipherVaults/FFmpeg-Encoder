@@ -235,3 +235,26 @@ A carrier rebuilt with a 333 µs earlier seek phase corrected the physical clock
 | Corrected native A/V stage `60052173-8b42-4561-ac00-2e7aece90f86` | `5d99dbdc245adecebdf9e86ba03d7c65bf9a30c54f32f7e8841a7bd780ab7d1b` | Three, exact payloads, physical clock and PCM |
 
 The final stage SHA-256 is `89ace6ce85367fd9d7d621ab77a6ddaa154b6a13215f9a803495ec5ad0e5e78e`. Its PCM SHA-256 is `d6d9a1b38ebd60a27cb28ae70d1d71440b2a8205eba1f7935355823515c19af1`. All 17 media children closed, every lease released, and zero product Starts ran. Regular Prepare still refuses packet-aligned range copy. Wire the held carrier, exact native clock and per-edge disclosure into a reviewed prospective service path. Use fresh independent accepts and refusals at several cut phases, including source edges and missing decoder context. Preserve the Resolve Encode producer proof when any shared source changes.
+
+## Build a deterministic AAC carrier
+
+November 30, 2026 Cairo. The main-side packet module now derives each physical Matroska block timestamp from the exact requested range and AAC source clock. It builds the temporary track directly from the contiguous predecessor and selected coded bytes. The carrier keeps the measured decoder configuration, the 21,333,333 ns CodecDelay and a negative playback time for the predecessor. The same prepared clock ledger verifies the staged AAC track's complete native timestamps, ordered payloads, channel layout, playback controls and file SHA-256. The exact zero-edge case remains unsupported on this 1 ms clock when the first selected unit cannot start at a nonnegative timestamp within 500 µs.
+
+The scratch harness read the ordinary self-contained MP4 sample tables and exact packet extents from held source copies. Native decoder configuration and the original packet hashes matched independently. The carrier replaced the separate FFmpeg audio-trimming command. One direct CPU video encode per fixture combined the original selected video with that carrier through the pinned Windows pair. The frame filter includes the checked source timestamps and common requested origin.
+
+| Project-owned input and cut | Video frames | Selected AAC units | Exact decoded stereo frames |
+| --- | ---: | ---: | ---: |
+| 150 seconds · 120.013–123.019 s | 90 | 140 | 143,360 |
+| 32 seconds · 12.011731–13.074016 s | 32 | 48 | 49,152 |
+
+The first direct stage proved the carrier round-trip. The final carrier verifier adds a guard against disabling the track or changing its playback controls. The distinct 32-second source verifies those final module bytes and a new cut phase. Its first presented AAC block is 20,666,667 ns after the requested origin, with a separate predecessor at −1,333,333 ns. Every coded AAC block meets its exact planned tick. Every selected stereo frame matched the separately held full-source PCM slice byte for byte. The independent native audio and decoded video clocks each stayed within 397.667 µs of their exact source times. Each direct proof owned three children and zero app Starts. All children and leases closed. Source and candidate file hashes matched their held identities.
+
+| Retained test | Receipt SHA-256 |
+| --- | --- |
+| Initial stopped harness `eb3eb861-8ba4-456e-8875-01c2de6085cc`, no media children | `b6e7506debff727e8610b744015791accab629c3222f33e2ab1a2482d79347f4` |
+| First direct carrier `eae1a507-ddb9-4249-8dd3-6a98a45ed1aa`, 53,657 bytes | `5de06a45fe63069525d0617ba217ddf534462a432a4b06272976130b4c80e809` |
+| Final-byte independent source and phase `95dba873-2e79-4202-b192-e7e590804848`, 52,367 bytes | `9e7508db0a8433b775653af6f60f4a520ebf54d3b233bc1a51349f33880e6d2e` |
+
+The initial runner incorrectly assumed a raw MP4 binary descriptor offset and stopped. The corrected harness parses the existing native descriptor structure. The final source file SHA-256 is `65ef154651c7a48e0641eacec0f6fa957c63b7bfb066fbd9761280cf5854d845`. The final 839,088-byte stage SHA-256 is `e84e27eef118a17ed3e8db577f029808d17e9f6e2639213b8696fa3298181f96`. The selected decoded PCM SHA-256 is `f91a1f064d2fdf190988d492489b30854447d0c2c7c5a54b0f5e972cf72eaddd`. The nine focused tests cover exact selection, context and alignment refusals, decoder configuration, forged receipts and sealed mutations to track enablement, the physical clock and payload.
+
+The builder accepts bytes from its main-side caller and does not grant execution. The two raw proofs used an independently verified source join in the harness. Next bind that join and the privately owned carrier to the regular service, compare complete presented PCM and all final output controls, and expose signed edge differences on the current plan. Recheck after edits, cancellation and source replacement. Keep compatible Full and Precision practices and explicit refusal on other source or clock shapes.

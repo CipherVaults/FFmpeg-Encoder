@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { selectPacketRange } = require('../src/operation-packet-range.cjs');
+const { selectPacketRange, planAacPacketRange, buildAacPacketRangeCarrier, verifyAacPacketRangeFile } = require('../src/operation-packet-range.cjs');
 
 const r = (numerator, denominator = '1') => ({ numerator: String(numerator), denominator: String(denominator) });
 // AAC-style packets: 1024 samples at 48 kHz, so each lasts 21.333... ms.
@@ -93,4 +93,71 @@ test('accessors, inherited fields and sparse lists are refused before any getter
   const symbol = aac(200); symbol[1][Symbol('x')] = 1;
   rejects(() => select({ packets: symbol }), 'PACKET_RANGE_INVALID');
   assert.equal(read, false); assert.equal(trapped, false);
+});
+
+const AAC_CONFIG = 'b3108813350006ef07740046fab14af9c374938867d16db02fe1a8baa5e72f10';
+const lateAac = () => aac(146, 5760000 - 1024);
+const lateInterval = { absoluteStart: r(120013, 1000), absoluteEnd: r(123019, 1000) };
+const planAac = (options = {}) => planAacPacketRange({ packets: lateAac(), interval: lateInterval, configurationSha256: AAC_CONFIG, ...options });
+
+test('AAC plans exact physical ticks for all units and keeps the predecessor out of presentation', () => {
+  const plan = planAac();
+  assert.deepEqual([plan.contextPacket, plan.firstPacket, plan.packetCount, plan.presentationSampleFrames], [1, 2, 140, 143360]);
+  assert.deepEqual(plan.expectedNativeTicks.slice(0, 5), ['8', '30', '51', '72', '94']);
+  assert.equal(plan.expectedNativeTicks.at(-1), '2995');
+  assert.equal(plan.codecDelayNs, 21333333);
+  assert.deepEqual(plan.startDifference, r(1, 120));
+  assert.deepEqual(plan.endDifference, r(-11, 1000));
+});
+
+test('AAC refuses missing context, partial frames, unexpected configuration and a cut without a playable first clock', () => {
+  rejects(() => planAac({ packets: lateAac().slice(2) }), 'PACKET_RANGE_AAC_CONTEXT');
+  const bad = lateAac(); bad[1].flags = 'KD_';
+  rejects(() => planAac({ packets: bad }), 'PACKET_RANGE_AAC_CONTEXT');
+  const partial = lateAac().slice(0, 142); partial[141].duration = 640;
+  rejects(() => planAac({ packets: partial }), 'PACKET_RANGE_AAC_CONTEXT');
+  rejects(() => planAac({ configurationSha256: 'f'.repeat(64) }), 'PACKET_RANGE_AAC_CONFIGURATION');
+  rejects(() => planAac({ interval: { ...lateInterval, absoluteStart: r(5761024, 48000) } }), 'PACKET_RANGE_AAC_CLOCK');
+});
+
+test('native AAC verification refuses changed media, disabled playback and unbound receipts', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const { readFileStamp } = require('../src/source-identity.cjs');
+  const parent = await fs.realpath(os.tmpdir());
+  const directory = await fs.mkdtemp(path.join(parent, 'aac-packet-range-'));
+  t.after(async () => {
+    const owned = await fs.realpath(directory);
+    assert.equal(path.dirname(owned), parent);
+    assert.ok(path.basename(owned).startsWith('aac-packet-range-'));
+    await fs.rm(owned, { recursive: true, force: true });
+  });
+  const plan = planAac();
+  const packets = plan.expectedNativeTicks.map((_, index) => Buffer.from([0xc0, index]));
+  rejects(() => buildAacPacketRangeCarrier({ ...plan }, packets, 16 * 1024), 'PACKET_RANGE_AAC_CARRIER');
+  rejects(() => buildAacPacketRangeCarrier(plan, packets, 4096), 'PACKET_RANGE_AAC_CARRIER');
+  const { bytes, evidence } = buildAacPacketRangeCarrier(plan, packets, 16 * 1024);
+  const file = path.join(directory, 'carrier.mka');
+  await fs.writeFile(file, bytes, { flag: 'wx' });
+  const verify = async (actual = evidence, stageSha256 = evidence.sha256) => verifyAacPacketRangeFile({
+    evidence: actual, file, identity: await readFileStamp(file), audioTrackNumber: '1',
+    stageSha256, maxRecords: 512, maxBytes: 16 * 1024, timeoutMs: 5000,
+  });
+  const proof = await verify();
+  assert.deepEqual([proof.codedPackets, proof.firstContextNs, proof.firstPresentationNs], [141, '-13333333', '8666667']);
+  await assert.rejects(verify({ ...evidence }), { code: 'PACKET_RANGE_AAC_EVIDENCE' });
+  const rejectMutation = async (offset, message) => {
+    assert.ok(offset >= 0 && offset < bytes.length);
+    const mutated = Buffer.from(bytes);
+    mutated[offset] ^= 1;
+    await fs.writeFile(file, mutated);
+    const digest = createHash('sha256').update(mutated).digest('hex');
+    await assert.rejects(verify(evidence, digest), { code: 'PACKET_RANGE_AAC_EVIDENCE', message });
+  };
+  const enabled = bytes.indexOf(Buffer.from([0xb9, 0x81, 1]));
+  const firstTick = bytes.indexOf(Buffer.from([0xe7, 0x81, 8]));
+  assert.ok(enabled > 0 && firstTick > enabled);
+  await rejectMutation(enabled + 2, /disabled/);
+  await rejectMutation(firstTick + 2, /clock/);
+  await rejectMutation(bytes.length - 1, /payload/);
 });

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Deterministic AAC carrier
+
+The audio carrier now writes the verified Matroska ticks directly from exact original-source packet times. Two direct A/V lab stages preserved the selected video clocks and complete audio samples. The final component rejects disabled playback and independently detects clock or payload changes even when the file has a new seal. The stock app still requires held-source and full-stage service integration. [Deterministic AAC carrier evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#build-a-deterministic-aac-carrier)
+
 # 📘 Session checkpoint — November 30, 2026 — Late packet-aligned audio feasibility
 
 Direct packet copy identified the exact 140 coded units and lost one decoded group at the start. The preceding coded unit restored exact samples. The first Matroska clock passed the rounded demux report and failed at physical block precision. Corrected carrier phase preserved every coded packet and met the 500 µs native clock bound. The test did not activate a stock route. The independent mixed-file and cancellation checks closed all active inspector children. [Packet-aligned audio proof](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#measure-a-late-packet-aligned-aac-range)

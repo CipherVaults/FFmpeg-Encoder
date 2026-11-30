@@ -1436,8 +1436,8 @@
       "source": "src/operation-packet-range.cjs",
       "target": "electron/resources/app/src/operation-packet-range.cjs",
       "group": "application",
-      "bytes": 9699,
-      "sha256": "92dd5521098acf66e17e44a19137d48c9f7a24c8aa329fff157536de120a2116"
+      "bytes": 21363,
+      "sha256": "65ef154651c7a48e0641eacec0f6fa957c63b7bfb066fbd9761280cf5854d845"
     },
     {
       "root": "source",

@@ -11,7 +11,7 @@ const plan = require('../resources/linux-inert-package-plan.json');
 const root = path.resolve(__dirname, '..');
 const catalogues = new Map([
   ['src/operation-catalog.cjs', 'fc1465cb145c974df0aab859cd467e2b1527ffc555b42828839db127d188b032'],
-  ['src/remux-catalog.cjs', '26ced1b4a5210192826a98fbb42ca3cfa38d7420584f3f7080ce274b346d5e93'],
+  ['src/remux-catalog.cjs', '7a56d8a6b7dce0641b12c4093dc91fa6410baa688e63965b0010138bdb36ed53'],
 ]);
 
 for (const source of catalogues.keys()) {

@@ -24,6 +24,7 @@ import signed_index
 
 SNAPSHOT = "20261129T020000Z"
 URL = f"https://snapshot.ubuntu.com/ubuntu/{SNAPSHOT}"
+ARCHIVE = "https://archive.ubuntu.com/ubuntu"
 SIGNER = "F6ECB3762474EDA9D21B7022871920D1991BC93C"
 KEYRING_SHA = "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31"
 BASE_IMAGE_SHA = "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"
@@ -41,45 +42,54 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def download(relative, destination, size, sha, end):
+def download(relative, destination, size, sha, end, *, from_archive=False):
     require(0 < size <= 64 * 2**20, "Snapshot object exceeds the input bound")
     opener = urllib.request.build_opener(signed_index.NoRedirect)
-    url = f"{URL}/{relative}"
+    origin = ARCHIVE if from_archive else URL
+    url = f"{origin}/{relative}"
     request = urllib.request.Request(url, headers={"User-Agent": "FFmpegEncoder-Noble-Staging/1.0"})
     for attempt in range(3):
         remaining = end - time.monotonic()
-        require(remaining > 0, f"Snapshot deadline exceeded before {relative}")
+        require(remaining > 0, f"Ubuntu input deadline exceeded before {relative}")
         try:
             response = opener.open(request, timeout=min(20, remaining))
             break
-        except urllib.error.HTTPError as error:
-            delay = 2 * (attempt + 1)
-            if error.code not in (500, 502, 503, 504) or attempt == 2 or delay >= end - time.monotonic():
+        except (urllib.error.URLError, TimeoutError) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                if error.code not in (500, 502, 503, 504):
+                    raise
+                reason = f"HTTP {error.code}"
+                error.close()
+            elif isinstance(error, TimeoutError) or isinstance(error.reason, TimeoutError):
+                reason = "a response timeout"
+            else:
                 raise
-            error.close()
-            print(f"Retrying snapshot {relative} after HTTP {error.code}", flush=True)
+            delay = 2 * (attempt + 1)
+            if attempt == 2 or delay >= end - time.monotonic():
+                raise
+            print(f"Retrying Ubuntu input {relative} after {reason}", flush=True)
             time.sleep(delay)
     digest = hashlib.sha256()
     count = 0
     with response:
-        require(response.status == 200 and response.url == url, "Wrong snapshot input")
-        require(time.monotonic() < end, f"Snapshot deadline exceeded before {relative}")
+        require(response.status == 200 and response.url == url, "Wrong Ubuntu input")
+        require(time.monotonic() < end, f"Ubuntu input deadline exceeded before {relative}")
         socket = response.fp.raw._sock
         with destination.open("xb") as file:
             while not response.isclosed():
                 remaining = end - time.monotonic()
-                require(remaining > 0, f"Snapshot deadline exceeded during {relative}")
+                require(remaining > 0, f"Ubuntu input deadline exceeded during {relative}")
                 socket.settimeout(min(20, remaining))
                 chunk = response.read1(min(64 * 2**10, size + 1 - count))
-                require(time.monotonic() < end, f"Snapshot deadline exceeded during {relative}")
+                require(time.monotonic() < end, f"Ubuntu input deadline exceeded during {relative}")
                 if not chunk:
                     break
                 count += len(chunk)
-                require(count <= size, "Snapshot input exceeded its byte bound")
+                require(count <= size, "Ubuntu input exceeded its byte bound")
                 file.write(chunk)
                 digest.update(chunk)
-    require(time.monotonic() < end, f"Snapshot deadline exceeded after {relative}")
-    require((count, digest.hexdigest()) == (size, sha), f"Unexpected snapshot object {relative}")
+    require(time.monotonic() < end, f"Ubuntu input deadline exceeded after {relative}")
+    require((count, digest.hexdigest()) == (size, sha), f"Unexpected Ubuntu input {relative}")
 
 
 def make_mirror(root, keyring, end):

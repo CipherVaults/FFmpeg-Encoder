@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 
 import base_inventory
@@ -147,7 +148,15 @@ def provision_inputs(staged, lock, status, keyring):
 
     def download(entry):
         _, _, _, filename, length, sha = entry
-        noble.download(filename, staged / "mirror" / filename, length, sha, end)
+        # A package's exact content is pinned by the lock and signed snapshot.
+        # The archive can deliver those same bytes without snapshot pool traffic.
+        try:
+            noble.download(filename, staged / "mirror" / filename, length, sha, end, from_archive=True)
+        except urllib.error.HTTPError as error:
+            if error.code not in (404, 410):
+                raise
+            error.close()
+            noble.download(filename, staged / "mirror" / filename, length, sha, end)
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(download, rows))

@@ -133,8 +133,8 @@ const SOURCE_PINS = {
     "sha256": "54ca9536192c3a2c6d9fa937a4816a9865fbb9c487ad862141d6e8412867ab7a"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 10481,
-    "sha256": "36b6cb54e416c55f8285909fc3d23c1914917b9fe73609984820d9b32f79d521"
+    "bytes": 10680,
+    "sha256": "f5c04b85b9931bf787bae9a02e973379b14cbbdd307df78fabeaadc7bed440fd"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -157,8 +157,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 189629,
-    "sha256": "75cd865be0ba07794566bc10b731786afc17aef2a2889d1512faf77235b52eb3"
+    "bytes": 190038,
+    "sha256": "1648349be12580860c029c360c34b330d9d6607178b83e4793a58800bfb13c71"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -205,8 +205,8 @@ const SOURCE_PINS = {
     "sha256": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f"
   },
   "src/inspection.cjs": {
-    "bytes": 34123,
-    "sha256": "441551923f7b6dde45e08e57ae53e52876ddd1f712d6662dd967ec0a1389e089"
+    "bytes": 35855,
+    "sha256": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6"
   },
   "src/ipc.cjs": {
     "bytes": 9088,

@@ -68,9 +68,9 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/encode-preservation-workspace.cjs": "9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a",
   "src/encode-preservation.cjs": "4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
-  "src/encoder-service.cjs": "75cd865be0ba07794566bc10b731786afc17aef2a2889d1512faf77235b52eb3",
+  "src/encoder-service.cjs": "1648349be12580860c029c360c34b330d9d6607178b83e4793a58800bfb13c71",
   "src/inspection-cache.cjs": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f",
-  "src/inspection.cjs": "441551923f7b6dde45e08e57ae53e52876ddd1f712d6662dd967ec0a1389e089",
+  "src/inspection.cjs": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6",
   "src/ipc.cjs": "4342a871911f5d345d61d4764e7eb4e6c4554102226ea805f8e1c03c6aa564de",
   "src/local-protocol.cjs": "4bfd2c041224594d3f67e766e73bb692fc4345bc449193fdecc6b40dca1fc08b",
   "src/media-evidence.cjs": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502",
@@ -105,8 +105,9 @@ const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab2
 const RESOLVE_ENCODE_MAINTENANCE = '310ed43e931e463686b440433725091701279df295e894b865e3b3b4105cff87';
 const RESOLVE_ISO_READER_MAINTENANCE = 'd8db8b4b222ac855503eebcfaa11fcea72ab4df9c6a6c2fa90ff7e0a4a3dcf5e';
 const RESOLVE_Q04_MAINTENANCE = 'cf29497f2f469dd9e97945fb80456cb2c574106b2903367cc6dcc8830c308511';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:q04-sha256:'
-  + RESOLVE_Q04_MAINTENANCE;
+const RESOLVE_INSPECTION_MAINTENANCE = '1651a035886d84bbaf4bd280e4f0dc35b21b4482f7642a2d66f90e40dc1ee94d';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:inspect-sha256:'
+  + RESOLVE_INSPECTION_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -118,7 +119,8 @@ function loadResolveEncodePolicies() {
     runtimeIdentity: REGULAR_WINDOWS_PAIR,
     evidenceIds: Object.freeze(['resolve-owned-full:sha256:' + RESOLVE_PROOF, 'resolve-encode-maintenance:sha256:' + RESOLVE_ENCODE_MAINTENANCE,
       'resolve-iso-reader-maintenance:sha256:' + RESOLVE_ISO_READER_MAINTENANCE,
-      'resolve-q04-maintenance:sha256:' + RESOLVE_Q04_MAINTENANCE]),
+      'resolve-q04-maintenance:sha256:' + RESOLVE_Q04_MAINTENANCE,
+      'resolve-inspection-maintenance:sha256:' + RESOLVE_INSPECTION_MAINTENANCE]),
   })]);
 }
 

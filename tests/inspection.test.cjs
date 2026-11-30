@@ -114,6 +114,84 @@ test('long input receives middle and end windows and decoded-frame HDR overrides
   assert.equal(mock.calls.length, 4);
 });
 
+test('Windows frame threads preserve the windows and require the selected codec and matching container', async () => {
+  const input = 'D:\\selected media\\clip.mp4';
+  const iso = 'mov,mp4,m4a,3gp,3g2,mj2';
+  const probe = sourceProbe({ seconds: 20 });
+  probe.format.format_name = iso;
+  const frames = [sample(), sample(4, 'bt709', 10), sample(4, 'bt709', 18)];
+  const ordinary = mockRun(frames.slice()), threaded = mockRun(frames.slice());
+  const first = await finishInspection(input, probe, { ffprobe, run: ordinary.run });
+  const second = await finishInspection(input, probe, { ffprobe, run: threaded.run, windowsFrameThreads: true });
+  assert.deepEqual(second, first);
+  assert.deepEqual(threaded.calls.map(call => call.args), ordinary.calls.map(({ args }) => {
+    const at = args.indexOf('-i');
+    return [...args.slice(0, at), '-threads', '4', ...args.slice(at)];
+  }));
+  for (const [codec, format, width, height] of [['h264', 'mpegts', 320, 180], ['av1', iso, 320, 180], ['h264', iso, 7680, 4320]]) {
+    const outOfScope = copy(probe);
+    Object.assign(outOfScope.streams[0], { codec_name: codec, width, height });
+    outOfScope.format.format_name = format;
+    const selected = mockRun(frames.slice());
+    await finishInspection(input, outOfScope, { ffprobe, run: selected.run, windowsFrameThreads: true });
+    assert.deepEqual(selected.calls.map(call => call.args), ordinary.calls.map(call => call.args));
+  }
+});
+
+test('the borrowed frame worker drains its peer on shared failure and never launches the end window', async () => {
+  const probe = sourceProbe({ seconds: 20 });
+  probe.format.format_name = 'matroska,webm';
+  const intervals = [], callbacks = [], stages = [];
+  let bothStarted, peerClosed = false;
+  const started = new Promise(resolve => { bothStarted = resolve; });
+  const run = async (_, argv, { signal }) => {
+    intervals.push(argv[argv.indexOf('-read_intervals') + 1]);
+    return new Promise((resolve, reject) => {
+      callbacks.push({ resolve, reject });
+      if (callbacks.length === 2) {
+        signal.addEventListener('abort', () => setImmediate(() => {
+          peerClosed = true; reject(new ToolError('CANCELLED', 'Borrowed peer drained.'));
+        }), { once: true });
+        bothStarted();
+      }
+    });
+  };
+  const inspection = finishInspection(file, probe, { ffprobe, run, windowsFrameThreads: true, borrowFrameWorker: true,
+    onStage: detail => stages.push(detail.window) });
+  const checked = assert.rejects(inspection, { code: 'SPAWN_FAILED' });
+  await started;
+  callbacks[0].reject(new ToolError('SPAWN_FAILED', 'The first inspector could not run.'));
+  await checked;
+  assert.equal(peerClosed, true);
+  assert.deepEqual(intervals, ['0.000000%2.000000', '10.000000%11.000000']);
+  assert.deepEqual(stages, ['start and middle']);
+});
+
+test('borrowed windows commit in timeline order and an ordinary window failure still samples the end', async () => {
+  const probe = sourceProbe({ seconds: 20 });
+  probe.format.format_name = 'matroska,webm';
+  const reply = value => ({ stdout: JSON.stringify(value), stderr: '' });
+  for (const damaged of [false, true]) {
+    const calls = [], pending = [];
+    const run = (_, argv) => {
+      calls.push(argv[argv.indexOf('-read_intervals') + 1]);
+      if (calls.length === 3) return Promise.resolve(reply(sample(4, 'bt709', 18)));
+      return new Promise(resolve => pending.push(resolve));
+    };
+    const task = finishInspection(file, probe, { ffprobe, run, windowsFrameThreads: true, borrowFrameWorker: true });
+    assert.equal(calls.length, 2);
+    pending[1](damaged ? { ...reply(sample(4, 'bt709', 10)), stderr: 'Decode error' } : reply(sample(4, 'bt709', 10)));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 2, 'The end waits for both borrowed children.');
+    pending[0](reply(sample()));
+    const result = await task;
+    assert.deepEqual(calls, ['0.000000%2.000000', '10.000000%11.000000', '18.000000%20.000000']);
+    assert.deepEqual(result.evidence.windows.map(({frames}) => frames[0].best_effort_timestamp_time), ['0', '10', '18']);
+    assert.equal(result.summary.sampling[1].succeeded, !damaged);
+    assert.equal(cacheableInspection(result), !damaged);
+  }
+});
+
 test('nonzero media timestamps shift sample windows and earlier keyframe frames cannot impersonate midpoint coverage', async () => {
   const offset = sourceProbe();
   offset.streams[0].start_time = '4';

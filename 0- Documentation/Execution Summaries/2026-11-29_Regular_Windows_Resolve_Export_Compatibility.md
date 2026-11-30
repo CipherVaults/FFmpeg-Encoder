@@ -151,3 +151,7 @@ November 30, 2026 Cairo. Reviewed the new Windows packet-range capability agains
 | Stock `62dff4b1-d33a-4b89-a886-61b0ef2f687c` | 310,750 | `408dc85fbff683ba5823a36899219579b1c8676a7ff490ab0c497dd142682b6a` |
 
 The prior proof IDs remain in the stock catalog. The current Linux source gate covers 177 files, and the inert manifest still has 193 application rows. The portable source/plan and relocation checks passed. Clean native Linux, package production and the earlier full-length Resolve receipt keep their independent scope.
+
+## Verify Resolve Encode after faster first inspection
+
+The shared inspection and service changes passed prospective run `f0986444-9d84-45e2-a691-0564c5ed55f6`, SHA-256 `1651a035886d84bbaf4bd280e4f0dc35b21b4482f7642a2d66f90e40dc1ee94d`. After renewing the raw pins, stock run `9a097978-636b-4b69-bc1c-0bdb15b85778` passed, SHA-256 `9b6088e44ab351a84d9c3a3882ebf0a612f9117416e9144c609f12dac914bfb3`. Each accepted one Start after the current timecode choice, closed 68 owned media/helpers plus one version child and released its lease. Both verified all 240 video frames, 376 AAC packets and 384,000 decoded stereo sample frames. Prior proof IDs remain in the 41-file Resolve map. The current Linux product and inert source maps reflect the shared producer bytes. [Inspection evidence](2026-11-29_Regular_Windows_Q_Route_Evidence.md#enable-faster-first-inspection-on-windows)

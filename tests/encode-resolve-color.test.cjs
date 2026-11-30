@@ -24,7 +24,7 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   const policies = loadResolveEncodePolicies();
   assert.equal(policies.length, 1);
   assert.equal(policies[0].runtimeIdentity, REGULAR_WINDOWS_PAIR);
-  assert.equal(policies[0].evidenceIds.length, 4);
+  assert.equal(policies[0].evidenceIds.length, 5);
   assert.doesNotThrow(() => new EncodePreservationOperations({
     runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID, policies,
   }));

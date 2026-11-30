@@ -3,6 +3,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
 const { createReadStream } = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
 const { selectVideo, outputPixelFormat, classifyColor } = require('./media.cjs');
 const { resolveCatalogSettings, catalogProfile, describeCatalogRecipe, catalogCapability } = require('./encoder-catalog.cjs');
@@ -1081,7 +1082,11 @@ class EncoderService extends EventEmitter {
       }
       if (!inspection) {
         progress.inspected++;
-        inspection = await finishInspection(file, probe, { ffprobe: this.ffprobe, signal, run: this.run, onStage });
+        const cpuCount = preparedPlan.operation === 'encode' && !VENDOR_PROFILES.includes(profile)
+          && process.platform === 'win32' && this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? os.availableParallelism() : 0;
+        inspection = await finishInspection(file, probe, { ffprobe: this.ffprobe, signal, run: this.run, onStage,
+          windowsFrameThreads: cpuCount >= 4,
+          borrowFrameWorker: cpuCount >= 8 && this.inspectionWorkers === 2 && this.state.items.length === 1 });
       } else if (item.inspectionMethod === 'fresh') progress.inspected++;
       notCancelled(signal);
       assertIdentityMatches(identity, await readFileStamp(file), { stage: 'after-inspection', message: 'Source identity changed during inspection.' });

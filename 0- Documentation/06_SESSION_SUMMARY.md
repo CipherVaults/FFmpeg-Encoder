@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Faster first Windows inspection
+
+Ahmed asked to implement the measured improvements. Windows now uses four decoder threads on eligible Encode inputs and borrows the idle worker for longer single-file batches on a host with eight or more logical CPUs. The timed comparisons matched inspection evidence. A harness assertion assumed launch order followed call order. A corrected real Cancel test confirmed both children close, and a fresh Prepare and warm reuse passed. [Inspection evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#enable-faster-first-inspection-on-windows)
+
 # 📘 Session checkpoint — November 30, 2026 — Windows AAC packet-aligned Time Range
 
 The stock Windows service now uses the held source, selected packet range, owned carrier and sealed output in one prepared operation. It reports both signed edge differences. The long and short tests independently matched audio payloads, all presented PCM and native video ticks. Separate tests revoked an unused plan and cancelled a live encode without a finished file. Two prospective harness problems were retained. The stock results and the fresh Resolve regression bind the current code. [Windows AAC range evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#verify-packet-aligned-aac-copy-in-the-regular-windows-service) · [Resolve regression](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-resolve-encode-after-packet-aligned-aac-integration)

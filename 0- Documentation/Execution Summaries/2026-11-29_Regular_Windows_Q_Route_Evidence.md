@@ -331,3 +331,26 @@ The stock factory refused an exact aligned-edge case when this Matroska phase co
 The original two-output prospectus `f7d7e53e-b56f-499a-95e4-50bc1a749e27` remains on its observed intermediate bytes, receipt SHA-256 `d4d4e1856b0e07988724ff140ad0f64c6ae4b20d4aeaa7d35946864cfdbe4fe2`. The later `56858313-bf93-4e6f-a5ac-c5cfd8799d18` stayed failed after a successful long save because the runner reused a retired folder ID (SHA-256 `f03fdd9afa261b2e0ac355327ec59b7d2012253cd4f2a3797245087483a2764b`). The separate `97a392a1-8e40-4a17-9093-5a5cfb5bc949` stayed failed after a successful audio-dominant save and a closed live cancellation because the runner assumed that a job stopped before sealing would expose an output disposition (SHA-256 `c5a83cb65123e03091b56cac997310506310f3d08f9d2bd985a8ba2670f9c5f1`). The corrected stock run checked the cancellation and the actual absence of a final file. A transient FLAC diagnostic wording change was corrected before the final 409 focused tests, all passing. Eight selected Linux source, exact-plan and relocation tests also passed.
 
 This verifies the named Windows service route and renderer disclosure behavior under direct tests. Native desktop acceptance for that display, other audio codecs and sample rates, alternate source layouts, and Linux-native behavior retain their own gates. [Fresh Resolve regression](2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-resolve-encode-after-packet-aligned-aac-integration)
+
+## Enable faster first inspection on Windows
+
+The Windows 9.1 service uses four decoder threads on cold ordinary Encode for known SDR H.264/HEVC MP4, MOV and MKV up to UHD pixel count, with at least four available logical CPUs. The extension and demuxer must match. With eight or more logical CPUs, one eligible file with three windows can use the spare worker for start and middle. Both settle before the end probe, and evidence stays in timeline order. Mixed folders keep one probe per file worker. The original metadata command, windows, coverage, time and byte limits, fail-closed diagnostics and cache policy are retained.
+
+| Active service comparison | Baseline | Optimized |
+| --- | ---: | ---: |
+| 150 s 1080p H.264, Prepare to Ready median | 2.928 s | 2.097 s |
+| 6 minute 1080p HEVC, Prepare to the same pre-reseal verdict median | 2.903 s | 2.150 s |
+| Both 1080p files, one mixed-folder pair | 3.256 s | 2.847 s |
+
+Single-file results used three pairs. The baseline turned off only the CPU eligibility signal on the same 12-logical-CPU host. The app cache was cold and Windows pages could be warm. Timings include the owned runner and exclude app startup and rendering. All 18 metadata calls omitted the thread option. The 51 successful frame calls matched their baseline commands after removing only `-threads 4`. Ordered evidence and cache records matched. A separate frame-only comparison improved all nine pairs with the spare worker on top of four decoder threads. The 4K median for that step went from 2.101 s to 1.583 s.
+
+The timing run remains failed overall. Its final assertion assumed call order matched spawn order. Both live children closed with cancellation and no end probe or cache record followed. The corrected follow-up reached the same result and a fresh service reached Ready. Warm reprepare reused the record with zero tool calls. All six benchmark file hashes matched by separate readback. The timing and recovery runs closed 87 and nine children, with two at peak and zero Starts. The separate component comparison closed 57 children. All leases released and the final Windows media census was empty.
+
+| Readback | SHA-256 |
+| --- | --- |
+| Combined component `53cffe40-1719-4a05-9ea2-b2f893696cec` | `7852047dc360347fbaead5af0b259d6bccae909bf7a427322c2395576fdbca51` |
+| Timing run `3ddcda08-f469-402d-8ebc-65ef3b0bccd7` | `dc61db22327c796325c9bb3384f0ce59e1eafb1f0955c3951e6e564fb7251991` |
+| Passing Cancel and cache recovery `f3f12022-4ba6-4c6b-b1fa-68d3891aa410` | `d91e977520a4158fa81c8dfbd00bb89ba900a06085fcf52265c6405004b0ef0e` |
+| Fresh stock Q04 `38ca0755-9858-401a-8e71-d84923e8a408` | `9e9c2b6715d7753aee64f70751b28c4d9c5f7828e1ab49049d27a76d90fca6fd` |
+
+The Q04 regression saved twice and cancelled a third active encode, with 33 closed children. The 125 focused inspection, cache and source-seal tests passed, with one fixture skipped. Eight Linux source and relocation checks passed. The earlier Q04 CI [46440785147](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46440785147) failed both jobs on a test that still expected the v11 catalog identity. The scoped correction retained the selection and resource assertions and passed on both runners [46441451673](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46441451673). [Resolve regression](2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-resolve-encode-after-faster-first-inspection)

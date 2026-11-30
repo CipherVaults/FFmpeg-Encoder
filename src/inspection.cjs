@@ -329,19 +329,29 @@ function cacheableInspection(inspection) {
     && (result.evidence.mode === 'metadata-hdr' || result.summary.sampling.every(window => window.succeeded));
 }
 
-async function finishInspection(file, probeValue, { ffprobe, signal, run = runTool, onStage, inspectHdrFrames = false } = {}) {
+async function finishInspection(file, probeValue, { ffprobe, signal, run = runTool, onStage, inspectHdrFrames = false, windowsFrameThreads = false, borrowFrameWorker = false } = {}) {
   ensureNotCancelled(signal);
-  if (typeof file !== 'string' || !file || typeof ffprobe !== 'string' || !ffprobe || typeof inspectHdrFrames !== 'boolean') {
+  if (typeof file !== 'string' || !file || typeof ffprobe !== 'string' || !ffprobe || [inspectHdrFrames, windowsFrameThreads, borrowFrameWorker].some(value => typeof value !== 'boolean')) {
     throw new ToolError('INVALID_INSPECTION', 'Inspection requires an input file and the bundled ffprobe.');
   }
   const probe = normalizeProbe(probeValue);
   // The ordinary SDR path can reject positive HDR without decoding it again.
   // A main-owned HDR qualification explicitly requests bounded decoded evidence;
   // it remains classified HDR and this observation alone never enables a route.
-  if (!inspectHdrFrames && classifyColor(probe).classification === 'hdr') return reconstructInspection(probe, { version: 1, mode: 'metadata-hdr', windows: [] });
+  const color = inspectHdrFrames ? null : classifyColor(probe).classification;
+  if (color === 'hdr') return reconstructInspection(probe, { version: 1, mode: 'metadata-hdr', windows: [] });
   const video = selectVideo(probe);
+  const format = probe.format.format_name;
+  // Four decoder threads recovered idle CPU time on the measured Windows pair.
+  // Keep the same windows, coverage, diagnostics and cache policy.
+  // Both name and demuxer must agree so a renamed TS keeps its existing path.
+  const threads = windowsFrameThreads && color === 'sdr' && ['h264', 'hevc'].includes(video.codec_name)
+    && Number.isSafeInteger(video.width) && video.width > 0 && Number.isSafeInteger(video.height) && video.height > 0
+    && video.width * video.height <= 3840 * 2160
+    && (format === 'mov,mp4,m4a,3gp,3g2,mj2' && /\.(mp4|mov)$/i.test(file) || format === 'matroska,webm' && /\.mkv$/i.test(file))
+    ? ['-threads', '4'] : [];
   const evidence = { version: 1, mode: 'frames', windows: [] };
-  for (const window of sampleWindows(probe)) {
+  const sampleWindow = async (window, signal, reportStage = true) => {
     ensureNotCancelled(signal);
     // An absolute endpoint reaches the requested time even if seeking begins at
     // an earlier keyframe. % + duration would instead measure from that keyframe
@@ -351,13 +361,13 @@ async function finishInspection(file, probeValue, { ffprobe, signal, run = runTo
     let decodedFrames = [];
     let sampleResult;
     try {
-      onStage?.({ stage: 'frames', window: window.label });
+      if (reportStage) onStage?.({ stage: 'frames', window: window.label });
       ensureNotCancelled(signal);
       sampleResult = await run(ffprobe, [
         '-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm,avi,mpegts', '-select_streams', String(video.index),
         '-read_intervals', interval, '-show_frames',
         '-show_entries', `frame=${FRAME_FIELDS.join(',')}:frame_side_data`,
-        '-of', 'json', '-i', file,
+        '-of', 'json', ...threads, '-i', file,
       ], { signal, timeoutMs: 20_000, stdoutLimit: 8 * 1024 * 1024, stderrLimit: INSPECTION_STDERR_LIMIT });
       ensureNotCancelled(signal);
       const sample = parseJson(sampleResult.stdout, 'Decoded-frame inspection');
@@ -366,17 +376,32 @@ async function finishInspection(file, probeValue, { ffprobe, signal, run = runTo
       sampleCoverage(decodedFrames, window, video);
       // Include any decoded preroll in HDR classification: observing positive HDR
       // before the requested window is still evidence, never a reason to hide it.
-      evidence.windows.push({ frames: decodedFrames, error: null });
+      return { frames: decodedFrames, error: null };
     } catch (error) {
       // A timeout, broken decode or empty window cannot be interpreted as evidence
       // of SDR. Cancellation is different: it stops the queue instead of becoming a file result.
       const diagnostics = boundedToolStderr(typeof error.stderr === 'string' ? error : sampleResult, INSPECTION_STDERR_LIMIT);
       if (error.code === 'CANCELLED' || signal?.aborted) throw new ToolError('CANCELLED', 'Operation cancelled.', { cause: error, ...diagnostics });
       if (isSharedToolFailure(error)) { Object.assign(error, diagnostics); throw error; }
-      evidence.windows.push({ frames: decodedFrames, error: { code: String(error.code || 'FRAME_SAMPLE_FAILED').slice(0, 100), reason: String(error.message).slice(0, 4000),
-        ...diagnostics } });
+      return { frames: decodedFrames, error: { code: String(error.code || 'FRAME_SAMPLE_FAILED').slice(0, 100), reason: String(error.message).slice(0, 4000),
+        ...diagnostics } };
     }
+  };
+  const windows = sampleWindows(probe);
+  if (borrowFrameWorker && threads.length && windows.length === 3) {
+    onStage?.({ stage: 'frames', window: 'start and middle' });
+    const siblings = new AbortController();
+    const pairedSignal = signal ? AbortSignal.any([signal, siblings.signal]) : siblings.signal;
+    let failure;
+    const outcomes = await Promise.allSettled(windows.slice(0, 2).map(window => sampleWindow(window, pairedSignal, false).catch(error => {
+      if (!failure) { failure = error; siblings.abort(); }
+      throw error;
+    })));
+    if (failure) throw failure;
+    // Process completion order cannot change the normalized evidence order.
+    evidence.windows.push(...outcomes.map(outcome => outcome.value));
   }
+  for (const window of windows.slice(evidence.windows.length)) evidence.windows.push(await sampleWindow(window, signal));
   return reconstructInspection(probe, evidence);
 }
 

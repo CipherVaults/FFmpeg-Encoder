@@ -240,3 +240,36 @@ The owned 224×112 test input had 75 frames. The 0 to 0.267 s request would have
 | Final standard-factory stock `59f8995a-9199-4822-b1a7-0a2692ecc02f` | `347b84460ece0116adeec2c5d101a3f462b5e4ee4d60e27d033687128922c66c` |
 
 The full service suite exposed a regression when an existing injected inspection left out the chapters array. Chapter admission now handles that shape before consulting the catalog. The updated service suite passed all 86 cases. The separate 341 focused chapter, ordinary, Resolve and workbench tests passed. All eight Linux source and package relocation checks passed with 180 current product pins and 195 application package rows. The tests cover service behavior and a simulated workbench. Visible Windows and clean Linux acceptance remain open.
+
+## Verify flat chapters and stereo FLAC together
+
+November 30, 2026 Cairo. The stock Windows 9.1 factory at `9b6cc61b4dfbce3c2c4a6249c11b5e8607a9a6af` refused the owned H.264 and FLAC Matroska range at Prepare with “Video duration is not known; do not guess its timeline.” The refused entry exposed no chapter count or Start authority. Separate source observation verified 75 H.264 frames on the zero-origin 30 fps 1 ms grid and both original flat chapters. The new audio held exactly 120,000 deterministic signed 16-bit stereo sample frames at 48 kHz. A complete separate decode matched the authored 480,000 raw PCM bytes. Source SHA-256 `ec8cb7fba3bc5b6f67f1d42f168c6ee6b17613fcf4716cc4bbbd54df812083d2`. The earlier video-only qualification keeps its own evidence.
+
+The direct Windows 9.1 controls used the existing CPU HEVC slow CRF 25 video timebase and Precision FLAC sample-based filter. An unselected carrier supplied just the clipped chapter table. The commands used the same frame and audio selection origins as the changed-operation builder for these short cuts. All chapter IDs, native presentation ticks, complete selected PCM bytes and file SHA-256 matched their independent expectations.
+
+| Start inclusive to end exclusive | Native chapter count | Decoded video frames | Exact stereo sample frames | Video end | Stored Matroska end |
+| --- | --- | --- | --- | --- | --- |
+| 0.600001–1.999999 s | 2 | 41 | 67,199 | 1,400 ms | 1,400 ms |
+| 1.600–2.420 s | 1, original second ID | 25 | 39,360 | 833 ms | 833 ms |
+| 1.170–1.410 s | 0 | 7 | 11,520 | 263 ms | 263 ms |
+| 1.140–1.367 s | 0 | 6 | 10,896 | 226 ms | 227 ms |
+| 1.140–1.366334 s | 0 | 6 | 10,865 | 226 ms | 227 ms |
+| 1.140–1.366501 s | 0 | 6 | 10,873 | 226 ms | 227 ms |
+
+Independent replays joined supported native FLAC track fields, STREAMINFO, every audio block SHA-256 and 111 decoded frame records across the held source and six outputs. They verified each block tick against nearest-millisecond rounding of the initial phase plus cumulative decoded samples at 48 kHz. Reblocking changes packet sizes. The source has 30 audio blocks and the first output has 17. The first cut selects absolute audio samples 28,801 through 95,999 with a one-sample phase relative to the command's origin, although the first stored tick is zero. The audio oracle rejected a changed timestamp, altered decoded sample count and missing final block for all seven files. [FLAC STREAMINFO and Matroska mapping](https://www.rfc-editor.org/rfc/rfc9639.html#section-10.2)
+
+The terminal audio block carries an explicit native duration. For the 1.366334-second cut the exact logical audio end is 226.354167 ms after rebasing. The final packet starts at stored tick 219 and lasts 8 ticks, and Segment Duration is 227 ms. Rounding the logical audio end alone gives 226 ms. The next proof must independently verify each stored tick, exact selected PCM and the stored terminal duration. Keep video end and overall container end separate. Chapter overhang stays bound to the selected video, while Segment Duration must equal the later verified stored endpoint.
+
+All 34 tool children closed across the seven runs. Each lease released and each runner reported zero live children. The regular factory accepted zero Starts. The direct component products and independent replays stay in owned scratch. The first harness remains failed on its incorrect expected refusal text. The first clock audit remains failed on its initial assumption that the final native audio block had no duration. Both retain their original results.
+
+| F: owned receipt | SHA-256 |
+| --- | --- |
+| Fixture and stock Prepare refusal `220f86d1-fb8b-4554-806d-9aee871f3721`, retained failed | `0ddf407bcec6043b74f05e0c0f64357a404f6516db9f85f22ce9023b19b2f196` |
+| Two, one and zero chapter transport `17120d5e-3209-4a8f-8661-173e55a2ee5d` | `af903798aa8d1e7048ef7c8b6ec94ef9c08c2f6db5d970e276c831d6f401e5ba` |
+| Audio-dominant transport `83809fe9-8757-4657-be80-f0069f4a49d8` | `f43f39b9e6e1a8718241656114bcfb3b5e1c7862e641aded592d99e7b642c90b` |
+| First clock audit `40cb1e80-6fce-4668-98bc-1c301f6ee552`, retained failed | `0d7e6f3919a17d5bb5089118b36102121b3a60520e1a0cd8acdc1b7750f5658a` |
+| Complete source and four stage clock replay `9d598ec2-16d4-444e-9d9d-0f20e489773b` | `a94f92161e1d7e74bf0665134485b9ddfad2b80f506121e6534997b21c9c4498` |
+| Fractional ends `3650f8dc-3401-47ab-8302-fc548a0d5e7b` | `3229b3ed8ce991abb66e6dc81f62a9dd67fee74a551c640c4bdcc0cb087ca786` |
+| Fractional tail join `70f36e53-cdf1-4d1f-acc1-1a79fcf4f86d` | `5c728dc9e88bdbc4c9513ae0c482fe6ee97d67a9e50efb2384cdf7796df3178e` |
+
+Next, add a disjoint Windows chapter-plus-FLAC qualification for the held track shape. Bind the observed audio clocks to the current Prepare token and native stage. Select and hash PCM by exact sample ordinal, and validate the collector and encoder-input telemetry against the same selection. Use the quantized block ticks and the independently rounded final block duration for stored presentation, without changing existing tolerances. Exercise both fractional endpoints, video- and audio-dominant outputs, non-contiguous input refusal, stale-plan cancellation and protected publication. The canonical late-seek command and resource-based source lengths need separate coverage.

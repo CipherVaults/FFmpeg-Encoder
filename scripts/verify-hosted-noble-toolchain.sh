@@ -64,10 +64,80 @@ CPP
   sha256sum hello-c hello-cxx
 }
 
+verify_clean_engine() {
+  local pair="$input/runtime-pair" capture=/work/clean-runtime role file version name resolved digest
+  test "$(id -u)" = 65534
+  test "$(awk '/^Cap(Eff|Prm|Inh|Amb):/ && $2=="0000000000000000" {n++} END {print n+0}' /proc/self/status)" -eq 4
+  test "$(uname -m)" = x86_64
+  grep -Fx 'ID=ubuntu' /etc/os-release
+  grep -Fx 'VERSION_ID="24.04"' /etc/os-release
+  test ! -e /usr/bin/gcc
+  test ! -e /usr/bin/g++
+  mkdir -m 0700 "$capture"
+  cd "$pair"
+  sha256sum --strict --check --quiet pair.sha256
+  for role in ffmpeg ffprobe; do
+    file="$pair/$role"
+    for version in h l d V; do
+      readelf "-${version}W" "$file" > "$capture/$role.$version.stdout" 2> "$capture/$role.$version.stderr"
+      printf '%s\n' "$?" > "$capture/$role.$version.status"
+      test ! -s "$capture/$role.$version.stderr"
+    done
+    /lib64/ld-linux-x86-64.so.2 --list "$file" > "$capture/$role.loader.stdout" 2> "$capture/$role.loader.stderr"
+    printf '%s\n' "$?" > "$capture/$role.loader.status"
+    test ! -s "$capture/$role.loader.stderr"
+    "$file" -version | sed -n "1{/^$role version 9\.0\.2\([ -]\|$\)/p;}" > "$capture/$role.version"
+    test -s "$capture/$role.version"
+  done
+  for name in libc.so.6 libm.so.6 libmvec.so.1 libgcc_s.so.1 libstdc++.so.6 ld-linux-x86-64.so.2; do
+    if [[ "$name" == ld-linux-x86-64.so.2 ]]; then
+      file=/lib64/ld-linux-x86-64.so.2
+    else
+      file=$(awk -v name="$name" '$1==name && $2=="=>" {print $3}' "$capture/ffmpeg.loader.stdout")
+      test "$file" = "/lib/x86_64-linux-gnu/$name" || test "$file" = "/usr/lib/x86_64-linux-gnu/$name"
+      test "$file" = "$(awk -v name="$name" '$1==name && $2=="=>" {print $3}' "$capture/ffprobe.loader.stdout")"
+    fi
+    resolved=$(readlink -e "$file")
+    test -f "$resolved"
+    read -r digest _ < <(sha256sum "$resolved")
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$file" "$resolved" "$(stat -c '%s' "$resolved")" "$digest" >> "$capture/libraries.tsv"
+  done
+  local sample=/work/clean-smoke.mkv
+  "$pair/ffmpeg" -nostdin -v error -xerror -f lavfi -i 'testsrc2=size=320x180:rate=24' \
+    -frames:v 12 -an -c:v libx264 -preset ultrafast -threads 1 -pix_fmt yuv420p -n "$sample"
+  "$pair/ffprobe" -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,pix_fmt,nb_read_frames \
+    -of default=noprint_wrappers=1 "$sample" > "$capture/smoke.txt"
+  test "$(cat "$capture/smoke.txt")" = $'codec_name=h264\npix_fmt=yuv420p\nnb_read_frames=12'
+  "$pair/ffmpeg" -nostdin -v error -xerror -i "$sample" -map 0:v:0 -f null -
+  sha256sum --strict --check --quiet pair.sha256
+  printf '%s\n' 'NOBLE_CLEAN_ENGINE_SMOKE h264 yuv420p 12'
+}
+
+provision_runtime() {
+  local package version
+  local -a runtime=(libc6=2.39-0ubuntu8.12 libc-bin=2.39-0ubuntu8.12
+    libgcc-s1=14.2.0-4ubuntu2~24.04.1 libstdc++6=14.2.0-4ubuntu2~24.04.1 binutils=2.42-4ubuntu2.11)
+  if ! apt-get -y --no-install-recommends --no-remove install "${runtime[@]}" > /tmp/runtime.log 2>&1; then
+    tail -n 45 /tmp/runtime.log >&2
+    return 1
+  fi
+  for package in "${runtime[@]}"; do
+    version=$(dpkg-query -W -f='${Version}' "${package%%=*}")
+    test "$version" = "${package#*=}"
+  done
+  dpkg --audit > /tmp/runtime-audit
+  test ! -s /tmp/runtime-audit
+  dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\t${Status}\n' | sort > "$input/clean-installed.tsv"
+  install -d -o 65534 -g 65534 -m 0700 /work
+  /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
+    --inh-caps=-all --ambient-caps=-all \
+    /usr/bin/env -i HOME=/work PATH=/usr/bin:/bin LC_ALL=C /bin/bash "$guard" --clean-engine
+}
+
 provision() {
   test "$(id -u)" -eq 0
   local mode=$4
-  [[ "$mode" == smoke || "$mode" == engine ]]
+  [[ "$mode" == smoke || "$mode" == engine || "$mode" == clean-target ]]
   verify_isolation "$1" "$2" "$3"
   (cd "$input"; sha256sum --check --quiet archives.sha256)
   sha256sum --check --quiet "$input/base.status.sha256"
@@ -109,6 +179,10 @@ Acquire::CompressionTypes::Order { "xz"; };
 APT
   export APT_CONFIG="$input/provisioning.conf" DEBIAN_FRONTEND=noninteractive
   apt-get update --error-on=any
+  if [[ "$mode" == clean-target ]]; then
+    provision_runtime
+    return
+  fi
   local roots
   mapfile -t roots < "$input/roots.txt"
   test "${#roots[@]}" -eq 23
@@ -203,6 +277,14 @@ make_root() {
     cp -r "$stage/engine" "$target$input/"
     find "$target$input/engine" -type d -exec chmod 0755 {} +
     find "$target$input/engine" -type f -exec chmod 0644 {} +
+  elif [[ "$mode" == clean-target ]]; then
+    install -d -m 0755 "$target$input/runtime-pair/ffbuild"
+    for file in ffmpeg ffprobe; do
+      install -m 0555 "$stage/runtime-pair/$file" "$target$input/runtime-pair/$file"
+    done
+    for file in config.h config_components.h ffbuild/config.mak pair.sha256; do
+      install -m 0444 "$stage/runtime-pair/$file" "$target$input/runtime-pair/$file"
+    done
   fi
   mount -t proc -o ro,nosuid,nodev,noexec proc "$target/proc"
   mount -t tmpfs -o nosuid,noexec,size=65536,mode=755 tmpfs "$target/dev"
@@ -231,6 +313,7 @@ make_root() {
 
 case "$*" in
   --compiler) verify_compiler; exit ;;
+  --clean-engine) verify_clean_engine; exit ;;
 esac
 if [[ "$#" == 5 && "$1" == --provision ]]; then shift; provision "$@"; exit; fi
 if [[ "$#" == 9 && "$1" == --make-root ]]; then shift; make_root "$@"; exit; fi
@@ -238,7 +321,9 @@ mode=smoke
 minimum_gib=5
 image_size=3G
 limit=420
-if [[ "$#" == 1 && "$1" == --engine ]]; then
+clean_target=false
+if [[ "$#" == 1 && ( "$1" == --engine || "$1" == --engine-clean-target ) ]]; then
+  if [[ "$1" == --engine-clean-target ]]; then clean_target=true; fi
   mode=engine
   minimum_gib=6
   image_size=4G
@@ -280,21 +365,117 @@ fallocate -l "$image_size" "$image"
 mkfs.ext4 -q -F -m 0 "$image"
 outside_net=$(readlink /proc/self/ns/net)
 outside_pid=$(readlink /proc/self/ns/pid)
-set +e
-sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
-  timeout --signal=TERM --kill-after=10 "$limit" \
-  unshare --mount --propagation private --net --pid --fork --kill-child=SIGKILL --ipc --uts \
-  /bin/bash "$self" --make-root "$staged" "$image" "$rootfs" "$outside_net" "$outside_pid" "$outside_socket" "$self" "$mode"
-result=$?
-set -e
-test -S "$outside_socket"
-for _ in 1 2 3 4 5; do
-  loops=$(sudo -n losetup -j "$image")
-  if [[ -z "$loops" ]]; then break; fi
-  sleep 1
-done
-test -z "$loops"
-visible_mount=$(findmnt -n -o TARGET --target "$rootfs")
-test "$visible_mount" != "$rootfs"
-printf '%s\n' 'Root and process namespace closed and loop device released.'
-exit "$result"
+
+run_private_root() {
+  local phase=$1 budget=$2 result=0 loops visible_mount
+  sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
+    timeout --signal=TERM --kill-after=10 "$budget" \
+    unshare --mount --propagation private --net --pid --fork --kill-child=SIGKILL --ipc --uts \
+    /bin/bash "$self" --make-root "$staged" "$image" "$rootfs" "$outside_net" "$outside_pid" "$outside_socket" "$self" "$phase" || result=$?
+  test -S "$outside_socket" || return 1
+  for _ in 1 2 3 4 5; do
+    loops=$(sudo -n losetup -j "$image") || return 1
+    if [[ -z "$loops" ]]; then break; fi
+    sleep 1
+  done
+  test -z "$loops" || return 1
+  visible_mount=$(findmnt -n -o TARGET --target "$rootfs") || return 1
+  test "$visible_mount" != "$rootfs" || return 1
+  printf '%s\n' 'Root and process namespace closed and loop device released.'
+  return "$result"
+}
+
+recover_build_pair() {
+  local pair="$staged/runtime-pair" file
+  mkdir -m 0700 "$pair" "$run_root/target-capture"
+  mkdir -m 0700 "$pair/ffbuild"
+  (
+    cd "$pair"
+    node -e 'for (const [name, digest] of Object.entries(require(process.argv[1]).FILES)) console.log(digest + "  " + name)' \
+      "$script_dir/check-noble-engine-loader.cjs" > pair.sha256
+    for file in ffmpeg ffprobe config.h config_components.h ffbuild/config.mak; do
+      debugfs -R "dump /work/engine/source/ffmpeg/$file $file" "$image" >/dev/null
+      test -f "$file"
+      test ! -L "$file"
+    done
+    sha256sum --strict --check --quiet pair.sha256
+  )
+}
+
+verify_target_capture() {
+  local capture="$run_root/target-capture" role kind stream
+  (
+    cd "$capture"
+    debugfs -R 'dump /opt/noble-input/clean-installed.tsv installed.tsv' "$image" >/dev/null
+    debugfs -R 'dump /work/clean-runtime/libraries.tsv libraries.tsv' "$image" >/dev/null
+    debugfs -R 'dump /work/clean-runtime/smoke.txt smoke.txt' "$image" >/dev/null
+    test "$(cat smoke.txt)" = $'codec_name=h264\npix_fmt=yuv420p\nnb_read_frames=12'
+    for role in ffmpeg ffprobe; do
+      for kind in h l d V loader; do
+        for stream in stdout stderr status; do
+          debugfs -R "dump /work/clean-runtime/$role.$kind.$stream $role.$kind.$stream" "$image" >/dev/null
+        done
+      done
+    done
+    /usr/bin/python3 -IB - "$staged/runtime-pair/pair.sha256" <<'PY'
+import hashlib, json, pathlib, sys
+
+def bounded(name):
+    path = pathlib.Path(name)
+    assert path.is_file() and not path.is_symlink()
+    assert path.stat().st_size <= 262144
+    return path.read_bytes()
+
+files = {}
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="ascii").splitlines():
+    digest, name = line.split("  ", 1)
+    assert name not in files
+    files[name] = digest
+
+tools = {}
+for role in ("ffmpeg", "ffprobe"):
+    tool = dict(binarySha256=files[role])
+    for flag, name in (("h", "elfHeader"), ("l", "programHeaders"), ("d", "dynamic"), ("V", "versionNeeds"), ("loader", "loader")):
+        stdout = bounded(f"{role}.{flag}.stdout").decode("ascii")
+        stderr = bounded(f"{role}.{flag}.stderr").decode("ascii")
+        status = bounded(f"{role}.{flag}.status")
+        assert status == b"0\n"
+        tool[name] = dict(exitCode=int(status), stdout=stdout, stderr=stderr)
+    tools[role] = tool
+
+libraries = {}
+for line in bounded("libraries.tsv").decode("ascii").splitlines():
+    name, soname, path, size, digest = line.split("\t")
+    assert name not in libraries
+    libraries[name] = dict(sonamePath=soname, path=path, size=int(size), sha256=digest)
+installed = bounded("installed.tsv")
+assert installed and installed.endswith(b"\n")
+receipt = dict(version=1, target=dict(distribution="ubuntu", versionId="24.04", architecture="x86_64",
+    provisioningSha256=hashlib.sha256(installed).hexdigest()), files=files, tools=tools, libraries=libraries)
+with open("receipt.json", "x", encoding="ascii") as destination:
+    json.dump(receipt, destination)
+PY
+    node "$script_dir/check-noble-engine-loader.cjs" receipt.json > checked.json
+    node -e 'const c = require("./checked.json"); console.log("NOBLE_CLEAN_TARGET_PACKAGES", c.target.provisioningSha256); for (const [role, tool] of Object.entries(c.tools)) console.log("NOBLE_CLEAN_ENGINE_LOADER", role, Object.keys(tool.resolved).sort().join(","))'
+    printf 'NOBLE_CLEAN_ENGINE_RECEIPT %s\n' "$(sha256sum receipt.json | cut -d' ' -f1)"
+    printf '%s\n' 'NOBLE_CLEAN_ENGINE_VERIFIED'
+  )
+}
+
+run_private_root "$mode" "$limit"
+if [[ "$clean_target" == true ]]; then
+  recover_build_pair
+  build_fs=$(blkid -p -s UUID -o value -- "$image")
+  test -n "$build_fs"
+  test -f "$image"
+  test ! -L "$image"
+  test "$(realpath -e "$image")" = "$run_root/root.ext4"
+  rm -- "$image"
+  test "$(df -B1 --output=avail "$parent" | tail -n 1)" -ge $((4 * 1024 ** 3))
+  fallocate -l 3G "$image"
+  mkfs.ext4 -q -F -m 0 "$image"
+  target_fs=$(blkid -p -s UUID -o value -- "$image")
+  test -n "$target_fs" && test "$target_fs" != "$build_fs"
+  run_private_root clean-target 420
+  verify_target_capture
+fi

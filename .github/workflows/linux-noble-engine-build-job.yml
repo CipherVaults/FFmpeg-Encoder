@@ -2,6 +2,11 @@ name: Build FFmpeg in a disposable Noble root
 
 on:
   workflow_call:
+    inputs:
+      clean-target:
+        description: Test the verified pair in a second, fresh Noble runtime root
+        type: boolean
+        default: false
     outputs:
       ffmpeg:
         description: SHA-256 of ffmpeg
@@ -20,7 +25,7 @@ jobs:
   build:
     if: github.repository == 'CipherVaults/FFmpeg-Encoder' && github.ref == 'refs/heads/codex/v0.7-windows-integration'
     runs-on: ubuntu-24.04
-    timeout-minutes: 37
+    timeout-minutes: 46
     outputs:
       ffmpeg: ${{ steps.build.outputs.ffmpeg }}
       ffprobe: ${{ steps.build.outputs.ffprobe }}
@@ -30,12 +35,25 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Set up the pinned receipt checker runtime
+        if: inputs.clean-target
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
       - name: Build the pair offline and test the completed binaries
         id: build
+        env:
+          CLEAN_TARGET: ${{ inputs.clean-target }}
         run: |
           set -euo pipefail
           receipt=$(mktemp "$RUNNER_TEMP/ffmpeg-noble-engine.XXXXXXXX")
-          bash scripts/verify-hosted-noble-toolchain.sh --engine | tee "$receipt"
+          mode=--engine
+          if [[ "$CLEAN_TARGET" == true ]]; then mode=--engine-clean-target; fi
+          bash scripts/verify-hosted-noble-toolchain.sh "$mode" | tee "$receipt"
+          if [[ "$CLEAN_TARGET" == true ]]; then
+            test "$(grep -xc 'NOBLE_CLEAN_ENGINE_VERIFIED' "$receipt")" -eq 1
+          fi
           for bin in ffmpeg ffprobe; do
             mapfile -t rows < <(awk -v bin="$bin" '$1=="ENGINE_SHA256" && $2==bin && NF==3 {print $3}' "$receipt")
             [[ "${#rows[@]}" == 1 && "${rows[0]}" =~ ^[0-9a-f]{64}$ ]]

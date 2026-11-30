@@ -8,6 +8,7 @@ on:
       - 'scripts/build-noble-engine.sh'
       - 'scripts/noble-x265-archive-version.patch'
       - 'scripts/verify-hosted-noble-toolchain.sh'
+      - 'scripts/check-noble-engine-loader.cjs'
       - 'scripts/ubuntu-lock/**'
 
 permissions:
@@ -23,9 +24,11 @@ jobs:
     if: github.repository == 'CipherVaults/FFmpeg-Encoder'
     uses: ./.github/workflows/linux-noble-engine-build-job.yml
   build-b:
-    name: Clean build B
+    name: Clean build B and fresh target
     if: github.repository == 'CipherVaults/FFmpeg-Encoder'
     uses: ./.github/workflows/linux-noble-engine-build-job.yml
+    with:
+      clean-target: true
   compare:
     name: Compare both binary pairs and build configurations
     needs: [build-a, build-b]

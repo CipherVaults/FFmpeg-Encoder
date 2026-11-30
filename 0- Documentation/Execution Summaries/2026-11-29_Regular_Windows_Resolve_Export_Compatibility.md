@@ -161,3 +161,9 @@ The shared inspection and service changes passed prospective run `f0986444-9d84-
 November 30, 2026 Cairo. Chapter range integration changed the shared qualification, service, builder, collector and renderer. The final controlled Resolve test `4b9db100-0190-45d2-8eb4-1ab3398efd4e` passed before refreshing the 44 producer pins. Its receipt SHA-256 is `8d3a550d37c20f63ab74cfda87e97f25c1c09caff9b842401ab1b0d7a314a8e6`. It retains the narrower eight-second Windows source. The successful prospective receipts `17ff8da1-56bb-41ef-ba45-df0550b70f92` and `e1648790-52ef-4210-85c7-cfe212973c59` and the stock run `648cdda1-e367-4787-ac7e-38d4dffb3621` remain evidence for intermediate source bytes.
 
 Fresh stock `9a08c21b-4152-40a0-a9ba-844ac5bb6c96` accepted the explicit linked-timecode choice on the renewed seal. It saved 240 video frames, 376 identical AAC packets and 384,000 identical PCM samples per channel. Maximum video and packet timing difference remained 333⅓ µs. All 68 owned children and the separately counted version check closed, no child remained and the lease released. Receipt SHA-256 `9efaabb94efa357d23b1342688bc1f9e6dfc3423c4b6f862123c80b21f73a492`.
+
+## Verify Resolve Encode after chapter and FLAC integration
+
+November 30, 2026 Cairo. The prospective eight-second Resolve Encode check `6b0a5fab-a41c-4e46-aaf8-42c1d79ba470` verified the shared sources before renewal of 44 producer pins. Receipt SHA-256 `980d90e903a6172815a1e6595f2d538c3b8c8ab4179b2b4400ea5186b4a24bab`.
+
+Stock `0e3cd631-5895-4ffe-a853-2688477d770b` saved after the explicit linked-timecode choice with the renewed seal. It matched 240 video frames, 376 identical AAC packets and 384,000 exact decoded sample frames per channel. Maximum video and packet timing difference was 333⅓ µs. All 68 owned children and the separate version check closed. The lease released. Stock receipt SHA-256 `db0f794c08161ea09810a084012af814f9ce8b39ea2e051d57ef86d2623cd284`.

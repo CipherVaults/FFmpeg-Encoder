@@ -1,3 +1,5 @@
+> **Regular v0.7 integration branch.** Windows Time Range supports flat chapters with Precision FLAC for the measured H.264 Matroska and 48 kHz stereo FLAC layout. The project records track remaining qualification. [Windows qualification](0-%20Documentation/Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
+
 # FFmpeg Encoder — Blue Linux development
 
 An experimental Linux development fork of FFmpeg Encoder. It follows the original Windows application's theme, interface design and v0.7 roadmap, adapting platform-specific pieces for Linux rather than inventing a separate product. CPU encoding and shared Electron/JavaScript work developed here can later be reviewed for reuse in Windows.

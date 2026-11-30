@@ -15,7 +15,7 @@ const { isWindowsNvencAacClock, WINDOWS_NVENC_AAC_SETTINGS,
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
 const { readFileStamp } = require('./source-identity.cjs');
-const { heldChapterVideoEvidence, requireChapterRangeBinding, consumeChapterRangeCarrier, requireChapterStageProof } =
+const { heldChapterVideoEvidence, isChapterFlacStream, requireChapterRangeBinding, consumeChapterRangeCarrier, requireChapterStageProof } =
   require('./operation-chapter-range.cjs');
 const { requireAacPacketRangeBinding, consumeAacPacketRangeCarrier, requireAacPacketRangeStageProof, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
 const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
@@ -211,7 +211,8 @@ function buildEncodeOperation(options) {
   if (chapterRange !== undefined) {
     requireChapterRangeBinding(chapterRange, { file: input, requestRange: options.request.range, probeFingerprint: hash(probe), runtimeIdentity });
     if (subRipRange !== undefined || aacPacketRange !== undefined || options.request.resolution !== 'source'
-        || options.request.hdrPolicy !== 'preserve' || mapped.length !== 1
+        || options.request.hdrPolicy !== 'preserve' || mapped.length !== (chapterRange.audio ? 2 : 1)
+        || chapterRange.audio && (options.request.audioPolicy !== 'precision-flac' || !isChapterFlacStream(mapped[1]))
         || settings.profileId !== 'h265-cpu' || settings.preset !== 'slow' || settings.quality !== 25 || settings.recipeId != null)
       fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter Time Range needs the qualified Windows CPU Keep Source operation.');
     videoEvidence = heldChapterVideoEvidence(videoEvidence, chapterRange.durationMs);
@@ -362,7 +363,7 @@ function buildEncodeOperation(options) {
         `setpts=${subtractOrigin(timestampOrigins.video)}`);
       // Late input seek is only an efficiency hint. No accurate-seek discard or
       // guessed frame count replaces exact decoded PTS selection in the graph.
-      if (range.resolved.startUs > 10000000) {
+      if (!chapterRange?.audio && range.resolved.startUs > 10000000) {
         const a = rat(range.absoluteStart), candidate = a.n * 1000000n / a.d - 5000000n;
         if (candidate >= 0n) {
           const decimal = `${candidate / 1000000n}.${String(candidate % 1000000n).padStart(6, '0')}`;
@@ -383,9 +384,15 @@ function buildEncodeOperation(options) {
         const origin = integerOrigin(contract.range, timeBase, audio.index); timestampOrigins.audio.push(origin);
         // asettb changes timestamp units only, not PCM or sample rate. atrim's
         // sample ticks and the subsequent integer subtraction now share units.
-        filters.push(`asettb=expr=1/${audio.sampleRate}`,
-          `atrim=start_pts=${ticks(contract.range.absoluteStart, timeBase)}:end_pts=${ticks(contract.range.absoluteEnd, timeBase)}`,
-          `asetpts=${subtractOrigin(origin)}`);
+        if (chapterRange?.audio) {
+          const { start, end, phase, blockSamples } = chapterRange.audio;
+          filters.push('asettb=expr=1/48000', `atrim=start_sample=${start}:end_sample=${end}`,
+            `asetnsamples=n=${blockSamples}:p=0`, `asetpts=N+${phase}`);
+        } else {
+          filters.push(`asettb=expr=1/${audio.sampleRate}`,
+            `atrim=start_pts=${ticks(contract.range.absoluteStart, timeBase)}:end_pts=${ticks(contract.range.absoluteEnd, timeBase)}`,
+            `asetpts=${subtractOrigin(origin)}`);
+        }
       }
       // Explicit same-rate/layout constraints cannot authorize a downmix or a
       // resample. Decoder/encoder/output evidence must establish these values.
@@ -443,7 +450,7 @@ function qualifier(value, plan) {
   return value;
 }
 
-function decodedEvidence(value, plan, qualification, errors, warnings, aacProof) {
+function decodedEvidence(value, plan, qualification, errors, warnings, aacProof, chapterAudio) {
   const aacRange = aacProof ? plans.get(plan).aacPacketRange : null;
   const packetClock = usesPacketClock(qualification.containerDuration);
   const nativeCopy = qualification.containerDuration === COPY_CLOCK && plan.runtimeIdentity === REGULAR_WINDOWS_PAIR;
@@ -518,11 +525,22 @@ function decodedEvidence(value, plan, qualification, errors, warnings, aacProof)
     // allowance is that source's one sample period, not a blanket 100 ms policy.
     const samplePeriodUs = source.sampleRate ? Math.ceil(1000000 / source.sampleRate) : 0;
     if (isRange && (item.firstSourcePtsUs < originUs - 1 || item.lastSourceEndUs > micros(plan.contract.range.absoluteEnd) + samplePeriodUs + 1)) errors.push(`Audio ${item.inputIndex}: selected samples exceed the requested interval.`);
-    if (Math.abs(item.firstOutputPtsUs - (item.firstSourcePtsUs - originUs)) > tolerance.audioTimestampUs
-        || Math.abs(item.lastOutputEndUs - (item.lastSourceEndUs - originUs)) > tolerance.audioTimestampUs) errors.push(`Audio ${item.inputIndex}: decoded boundaries differ beyond measured audio tolerance.`);
-    const firstSync = (item.firstOutputPtsUs - video.firstOutputPtsUs) - (item.firstSourcePtsUs - video.firstSourcePtsUs);
-    const endSync = (item.lastOutputEndUs - (video.lastOutputPtsUs + video.lastOutputDurationUs)) - (item.lastSourceEndUs - (video.lastSourcePtsUs + video.lastSourceDurationUs));
-    if (Math.abs(firstSync) > tolerance.avSyncUs || Math.abs(endSync) > tolerance.avSyncUs) errors.push(`Audio ${item.inputIndex}: relative A/V timing changed beyond measured tolerance.`);
+    if (chapterAudio) {
+      const { start, end, origin, phase } = chapterAudio;
+      const samplesUs = samples => Math.round(samples * 1000000 / 48000);
+      // Both clocks are independently checked against their exact rebased
+      // sample/frame positions. Their distinct container origins are expected.
+      if (item.inputIndex !== 1 || item.sourceSampleCount !== end - start
+          || item.firstSourcePtsUs !== samplesUs(start) || item.lastSourceEndUs !== samplesUs(end)
+          || item.firstOutputPtsUs !== samplesUs(phase) || item.lastOutputEndUs !== samplesUs(end - origin))
+        errors.push('FLAC decode differs from the exact held audio selection and rebased sample clock.');
+    } else {
+      if (Math.abs(item.firstOutputPtsUs - (item.firstSourcePtsUs - originUs)) > tolerance.audioTimestampUs
+          || Math.abs(item.lastOutputEndUs - (item.lastSourceEndUs - originUs)) > tolerance.audioTimestampUs) errors.push(`Audio ${item.inputIndex}: decoded boundaries differ beyond measured audio tolerance.`);
+      const firstSync = (item.firstOutputPtsUs - video.firstOutputPtsUs) - (item.firstSourcePtsUs - video.firstSourcePtsUs);
+      const endSync = (item.lastOutputEndUs - (video.lastOutputPtsUs + video.lastOutputDurationUs)) - (item.lastSourceEndUs - (video.lastSourcePtsUs + video.lastSourceDurationUs));
+      if (Math.abs(firstSync) > tolerance.avSyncUs || Math.abs(endSync) > tolerance.avSyncUs) errors.push(`Audio ${item.inputIndex}: relative A/V timing changed beyond measured tolerance.`);
+    }
     outputEnds.push(item.lastOutputEndUs); outputStarts.push(item.firstOutputPtsUs);
   }
   if (packetClock && value.containerClock.representation !== qualification.containerDuration) {
@@ -652,11 +670,13 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
       }
       const chapterProof = state.chapterRange ? requireChapterStageProof(state.chapterRange, options.chapterProof) : null;
       const decodedVideo = options.decodedEvidence?.video;
-      if (chapterProof && (output.format.format_name !== 'matroska,webm' || output.streams.length !== 1
+      const chapterAudio = state.chapterRange?.audio;
+      if (chapterProof && (output.format.format_name !== 'matroska,webm' || output.streams.length !== (chapterAudio ? 2 : 1)
+          || chapterAudio && (!isChapterFlacStream(output.streams[1]) || chapterProof.audio?.sampleCount !== chapterAudio.end - chapterAudio.start)
           || chapterProof.frames !== decodedVideo?.outputFrameCount
-          || chapterProof.durationMs * 1000 !== decodedVideo?.lastOutputPtsUs + decodedVideo?.lastOutputDurationUs))
-        fail('ENCODE_CHAPTER_STAGE', 'The checked chapters and complete video must belong to the same Matroska stage.');
-      decoded = decodedEvidence(options.decodedEvidence, plan, qualified, errors, warnings, aacProof);
+          || chapterProof.videoEndMs * 1000 !== decodedVideo?.lastOutputPtsUs + decodedVideo?.lastOutputDurationUs))
+        fail('ENCODE_CHAPTER_STAGE', 'The checked chapters and complete media must belong to the same Matroska stage.');
+      decoded = decodedEvidence(options.decodedEvidence, plan, qualified, errors, warnings, aacProof, chapterAudio);
       // Reuse the established metadata/stream/color validator against the
       // explicitly transformed expectation. Its old blanket duration/FPS check
       // is replaced by complete decoded timing evidence and measured tolerances.

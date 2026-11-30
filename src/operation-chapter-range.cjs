@@ -16,6 +16,10 @@ const { describeFreshServiceStage, readSealedStageContent } = require('./outputs
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 
 const WINDOWS_CHAPTER_RANGE = 'windows-flat-chapter-range-v1';
+const WINDOWS_CHAPTER_FLAC_RANGE = 'windows-flat-chapter-flac-range-v1';
+const FLAC_SAMPLE_RATE = 48000;
+const FLAC_SAMPLES_PER_MS = 48;
+const FLAC_BLOCK_SAMPLES = 4096;
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_EXTENT_MS = 120000;
 const NS_PER_MS = 1000000n;
@@ -36,7 +40,91 @@ function only(parent, name, optional = false) {
   return nodes[0];
 }
 
-async function observeChapters(file, identity, signal, codec, seal) {
+const roundFlacTicks = samples => Math.floor((samples + 24) / FLAC_SAMPLES_PER_MS);
+
+function matchesFlacTerminalDuration(duration, samples, defaultSamples) {
+  const ticks = roundFlacTicks(samples);
+  return ticks > 0 && (duration === ticks || duration === null && ticks === roundFlacTicks(defaultSamples));
+}
+
+function isChapterFlacStream(stream) {
+  return stream?.index === 1 && stream.codec_type === 'audio' && stream.codec_name === 'flac'
+    && stream.sample_fmt === 's16' && stream.sample_rate === '48000' && stream.channels === 2
+    && stream.channel_layout === 'stereo' && stream.time_base === '1/1000';
+}
+
+function requireChapterFlacFrame(clock, ordinal, cursor, samples, tick, position, size, phase = 0) {
+  const block = clock.blocks[ordinal], last = ordinal === clock.blocks.length - 1;
+  need(block && Number.isSafeInteger(samples) && samples >= 1 && samples <= 65535
+    && Number.isSafeInteger(cursor) && cursor >= 0 && cursor + samples <= clock.sampleCount
+    && tick === block.tick && block.tick === roundFlacTicks(cursor + phase)
+    && position === block.position && size === block.size
+    && (last ? cursor + samples === clock.sampleCount
+      && matchesFlacTerminalDuration(block.duration, samples, clock.defaultSamples)
+      : cursor + samples < clock.sampleCount && block.duration === null && samples === clock.defaultSamples),
+  'A decoded FLAC block differs from the exact native sample clock.', 'ENCODE_CHAPTER_FLAC_CLOCK');
+}
+
+function requireChapterFlacPrepareFrames(clock, raw) {
+  let frames;
+  try { ({ frames } = JSON.parse(raw)); } catch { throw new ToolError(CODE, 'The complete source FLAC frame transcript was invalid.'); }
+  need(Array.isArray(frames) && frames.length === clock.blocks.length, 'The complete decoded source FLAC transcript is required.');
+  let cursor = 0;
+  for (const [ordinal, frame] of frames.entries()) {
+    need(frame?.media_type === 'audio' && frame.stream_index === 1 && frame.side_data_list === undefined
+      && frame.sample_fmt === 's16' && frame.channels === 2 && frame.channel_layout === 'stereo',
+      'Only the selected FLAC stream and its ordinary decoded frames are qualified.');
+    requireChapterFlacFrame(clock, ordinal, cursor, frame.nb_samples, frame.pts, Number(frame.pkt_pos), Number(frame.pkt_size));
+    cursor += frame.nb_samples;
+  }
+}
+
+async function observeChapterFlac(track, videoUid, packets, { number, text, bytes }) {
+  scope(track, ['TrackNumber', 'TrackUID', 'FlagLacing', 'Language', 'FlagDefault', 'FlagForced', 'FlagEnabled',
+    'CodecID', 'TrackType', 'DefaultDuration', 'Audio', 'MaxBlockAdditionID', 'CodecPrivate', 'CRC-32', 'Void']);
+  const uid = await number(track, 'TrackUID');
+  need(uid > 0n && uid !== videoUid && await number(track, 'TrackNumber') === 2n && await number(track, 'TrackType') === 2n
+    && await number(track, 'FlagLacing') === 0n && await text(track, 'CodecID', 16) === 'A_FLAC'
+    && (!only(track, 'Language', true) || await text(track, 'Language', 3) === 'und')
+    && (!only(track, 'FlagEnabled', true) || await number(track, 'FlagEnabled') === 1n)
+    && (!only(track, 'MaxBlockAdditionID', true) || await number(track, 'MaxBlockAdditionID') === 0n),
+  'Only the measured enabled second native FLAC track is qualified.');
+  for (const name of ['FlagDefault', 'FlagForced']) {
+    if (only(track, name, true)) need(await number(track, name) <= 1n, 'Invalid native FLAC disposition.');
+  }
+  const audio = only(track, 'Audio');
+  scope(audio, ['Channels', 'SamplingFrequency', 'BitDepth']);
+  const frequency = await bytes(only(audio, 'SamplingFrequency'), 8);
+  need(frequency.length === 8 && frequency.readDoubleBE() === FLAC_SAMPLE_RATE
+    && await number(audio, 'Channels') === 2n && await number(audio, 'BitDepth') === 16n,
+  'The native audio must be 48 kHz signed 16-bit stereo FLAC.');
+  const privateBytes = await bytes(only(track, 'CodecPrivate'), 42);
+  need(privateBytes.length === 42 && privateBytes.subarray(0, 8).toString('hex') === '664c614380000022',
+    'Only a single native FLAC STREAMINFO block is qualified.');
+  const packed = privateBytes.readBigUInt64BE(18);
+  const sampleCount = Number(packed & ((1n << 36n) - 1n)), defaultSamples = privateBytes.readUInt16BE(10);
+  need(packed >> 44n === BigInt(FLAC_SAMPLE_RATE) && (packed >> 41n & 7n) === 1n && (packed >> 36n & 31n) === 15n
+    && sampleCount > 0 && sampleCount <= MAX_EXTENT_MS * FLAC_SAMPLES_PER_MS && defaultSamples >= 16
+    && privateBytes.readUInt16BE(8) === defaultSamples
+    && await number(track, 'DefaultDuration') === BigInt(defaultSamples) * 1000000000n / BigInt(FLAC_SAMPLE_RATE),
+  'The native FLAC STREAMINFO and default block clock must agree.');
+  need(packets.length > 0 && packets.length === Math.ceil(sampleCount / defaultSamples), 'The native FLAC block count differs from STREAMINFO.');
+  const tailSamples = sampleCount - defaultSamples * (packets.length - 1);
+  const defaultMs = roundFlacTicks(defaultSamples);
+  const blocks = packets.map((row, ordinal) => {
+    const last = ordinal === packets.length - 1;
+    const tick = Number(row.pts), duration = row.duration === null ? null : Number(row.duration);
+    need(row.lacing === 0 && row.key && !row.discardable && row.end > row.body && Number.isSafeInteger(tick) && tick >= 0
+      && (last ? matchesFlacTerminalDuration(duration, tailSamples, defaultSamples) : duration === null),
+    'Only complete independently coded FLAC blocks with a verified terminal duration are qualified.');
+    return Object.freeze({ tick, duration, position: row.blockBody, size: row.end - row.body });
+  });
+  const last = blocks.at(-1);
+  const endMs = last.tick + (last.duration ?? defaultMs);
+  return Object.freeze({ uid: String(uid), sampleCount, defaultSamples, endMs, blocks: Object.freeze(blocks) });
+}
+
+async function observeChapters(file, identity, signal, codec, seal, hasFlac = false, probeAudioFrames) {
   const bound = { maxBytes: MAX_BYTES, maxElements: 96000, maxNodes: 48000 };
   return readNativeMetadata({ file, identity, signal, family: 'matroska', seekRecords: true, maxRecords: 10000,
     timeoutMs: 30000, completeContent: bound, async withMetadata(meta) {
@@ -71,8 +159,10 @@ async function observeChapters(file, identity, signal, codec, seal) {
       const durationMs = duration.readDoubleBE();
       need(Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= MAX_EXTENT_MS, 'The native video duration exceeds the qualified bound.');
 
-      const tracks = only(segment, 'Tracks'), track = only(tracks, 'TrackEntry');
+      const tracks = only(segment, 'Tracks');
       scope(tracks, ['TrackEntry', 'CRC-32', 'Void']);
+      const entries = tracks.children.filter(node => node.name === 'TrackEntry'), [track, audioTrack] = entries;
+      need(entries.length === (hasFlac ? 2 : 1), 'The held native track count differs from the measured chapter layout.');
       scope(track, ['TrackNumber', 'TrackUID', 'FlagLacing', 'Language', 'FlagDefault', 'FlagForced', 'FlagEnabled',
         'CodecID', 'TrackType', 'DefaultDuration', 'Video', 'MaxBlockAdditionID', 'CodecPrivate', 'CRC-32', 'Void']);
       const trackUid = await number(track, 'TrackUID'), codecPrivate = only(track, 'CodecPrivate');
@@ -98,11 +188,17 @@ async function observeChapters(file, identity, signal, codec, seal) {
       scope(colour, Object.keys(fields));
       for (const [name, value] of Object.entries(fields)) need(await number(colour, name) === value, 'Native SDR colour or chroma placement differs.');
       const packets = meta.ebmlWalk.packets;
-      need(packets.length > 0 && packets.length <= 3600 && packets.every(row => row.trackId === '1' && row.lacing === 0 && row.duration === null && !row.discardable && row.end > row.body)
-        && meta.ebmlWalk.paddings.length === 0, 'The measured video track must have complete non-laced blocks and no discard padding.');
-      const ticks = packets.map(row => Number(row.pts)).sort((a, b) => a - b);
-      need(ticks.every(tick => Number.isSafeInteger(tick) && tick >= 0) && ticks.at(-1) + 33 === durationMs,
-        'Native video presentation and stored end do not agree.');
+      need(meta.ebmlWalk.paddings.length === 0 && packets.every(row => row.trackId === '1' || hasFlac && row.trackId === '2'),
+        'No extra native blocks or discard padding are qualified.');
+      const videoPackets = packets.filter(row => row.trackId === '1');
+      need(videoPackets.length > 0 && videoPackets.length <= 3600
+        && videoPackets.every(row => row.lacing === 0 && row.duration === null && !row.discardable && row.end > row.body),
+      'The measured video track must have complete non-laced blocks.');
+      const ticks = videoPackets.map(row => Number(row.pts)).sort((a, b) => a - b);
+      const videoEndMs = ticks.at(-1) + 33;
+      const audio = hasFlac ? await observeChapterFlac(audioTrack, trackUid, packets.filter(row => row.trackId === '2'), { number, text, bytes }) : null;
+      need(ticks.every(tick => Number.isSafeInteger(tick) && tick >= 0) && Math.max(videoEndMs, audio?.endMs ?? 0) === durationMs,
+        'Native video/audio presentation and stored end do not agree.');
 
       const chapters = only(segment, 'Chapters', true), rows = [];
       const tags = only(segment, 'Tags', true);
@@ -112,8 +208,10 @@ async function observeChapters(file, identity, signal, codec, seal) {
           scope(tag, ['Targets', 'SimpleTag']);
           const target = only(tag, 'Targets');
           scope(target, ['TagTrackUID']);
-          need(!only(target, 'TagTrackUID', true) || await number(target, 'TagTrackUID') === trackUid,
-            'A tag addresses a different native track.');
+          if (only(target, 'TagTrackUID', true)) {
+            const uid = await number(target, 'TagTrackUID');
+            need(uid === trackUid || String(uid) === audio?.uid, 'A tag addresses a different native track.');
+          }
         }
       }
       if (chapters) {
@@ -138,7 +236,8 @@ async function observeChapters(file, identity, signal, codec, seal) {
           rows.push({ id: String(id), start: String(start), end: String(end), title });
         }
       }
-      return { sourceSha256: meta.contentSha256, rows, durationMs, ticks, width, height };
+      if (probeAudioFrames) requireChapterFlacPrepareFrames(audio, await probeAudioFrames());
+      return { sourceSha256: meta.contentSha256, rows, durationMs, videoEndMs, ticks, width, height, audio };
     } });
 }
 
@@ -175,23 +274,25 @@ function requireChapterRangeBinding(plan, { file, requestRange, probeFingerprint
   'The chapter range belongs to another file, runtime, probe or request.', 'ENCODE_CHAPTER_RANGE_STALE');
 }
 
-async function prepareChapterRange({ file, identity, probe, rawChapters, requestRange, runtimeIdentity, signal }) {
+async function prepareChapterRange({ file, identity, probe, rawChapters, probeAudioFrames, requestRange, runtimeIdentity, signal }) {
   need(identity?.canonicalPath === file && runtimeIdentity === REGULAR_WINDOWS_PAIR, 'Use the inspected Windows source and paired runtime.');
-  const normalized = normalizeProbe(probe), [video] = normalized.streams;
-  need(normalized.format.format_name === 'matroska,webm' && normalized.streams.length === 1
+  const normalized = normalizeProbe(probe), [video, audio] = normalized.streams;
+  const hasFlac = typeof probeAudioFrames === 'function';
+  need(normalized.format.format_name === 'matroska,webm' && normalized.streams.length === (hasFlac ? 2 : 1)
+    && (!hasFlac || isChapterFlacStream(audio))
     && video.index === 0 && video.codec_type === 'video' && video.codec_name === 'h264' && video.profile === 'High'
     && video.pix_fmt === 'yuv420p' && video.field_order === 'progressive' && video.sample_aspect_ratio === '1:1'
     && video.avg_frame_rate === '30/1' && video.r_frame_rate === '30/1'
     && [video.color_primaries, video.color_space, video.color_transfer].every(value => value === 'bt709')
     && video.color_range === 'tv' && video.chroma_location === 'left' && !normalized.programs?.length && !normalized.stream_groups?.length,
-  'Chapter Time Range needs the measured video-only H.264 BT.709 Matroska layout.');
-  const observed = await observeChapters(file, identity, signal, 'V_MPEG4/ISO/AVC');
+  'Chapter Time Range needs the measured H.264 BT.709 Matroska layout.');
+  const observed = await observeChapters(file, identity, signal, 'V_MPEG4/ISO/AVC', null, hasFlac, probeAudioFrames);
   need(observed.rows.length > 0 && isDeepStrictEqual(observed.rows, observedRows(rawChapters))
     && normalized.chapters.length === observed.rows.length && observed.width === video.width && observed.height === video.height
     && observed.ticks.every((tick, index) => tick === Math.round(index * 1000 / 30))
-    && BigInt(observed.rows.at(-1).end) <= BigInt(observed.durationMs) * NS_PER_MS,
+    && BigInt(observed.rows.at(-1).end) <= BigInt(observed.videoEndMs) * NS_PER_MS,
   'The complete source chapters, frame grid or native geometry disagree with the inspected file.');
-  const range = resolveTimeRange(heldChapterVideoEvidence(normalized.mediaEvidence.streams[0], observed.durationMs), requestRange);
+  const range = resolveTimeRange(heldChapterVideoEvidence(normalized.mediaEvidence.streams[0], observed.videoEndMs), requestRange);
   need(range.kind === 'range', 'An explicit Time Range is required.');
   const { startUs, endUs } = range.resolved;
   need(endUs - startUs >= 200000 && endUs - startUs <= 30000000, 'The qualified chapter range spans 0.2 to 30 seconds.');
@@ -204,8 +305,22 @@ async function prepareChapterRange({ file, identity, probe, rawChapters, request
   const selectedDurationMs = selectedTicks.at(-1) + 33;
   need(kept.every(chapter => BigInt(chapter.end) <= BigInt(selectedDurationMs) * NS_PER_MS),
     'A clipped chapter extends beyond the last video frame. Adjust the range end.');
+  let audioSelection;
+  if (hasFlac) {
+    const start = Math.ceil(startUs * FLAC_SAMPLES_PER_MS / 1000);
+    const end = Math.ceil(endUs * FLAC_SAMPLES_PER_MS / 1000);
+    const origin = Math.round(startUs * FLAC_SAMPLES_PER_MS / 1000);
+    need(end <= observed.audio.sampleCount && start < end, 'The selected video interval needs a complete matching FLAC interval.');
+    const samples = end - start, tail = samples % FLAC_BLOCK_SAMPLES;
+    // An implicit sub-half-millisecond tail inherits the whole default FLAC
+    // block duration in the pinned Matroska muxer. Reblock without padding so
+    // the final coded block is full or has a positive stored duration.
+    const blockSamples = tail > 0 && tail < 24 ? Math.ceil(samples / Math.ceil(samples / FLAC_BLOCK_SAMPLES)) : FLAC_BLOCK_SAMPLES;
+    audioSelection = Object.freeze({ source: observed.audio, start, end, origin, phase: start - origin, blockSamples });
+  }
   const plan = Object.freeze({ sourceSha256: observed.sourceSha256, probeFingerprint: sha(JSON.stringify(normalized)), runtimeIdentity, range,
-    durationMs: observed.durationMs, completeVideoFrames: observed.ticks.length, chapters: Object.freeze(kept), clip });
+    durationMs: observed.videoEndMs, completeVideoFrames: observed.ticks.length, chapters: Object.freeze(kept), clip,
+    ...(audioSelection ? { audio: audioSelection } : {}) });
   plans.set(plan, { file, identity: Object.freeze({ ...identity }), selectedTicks, selectedDurationMs });
   return plan;
 }
@@ -247,7 +362,7 @@ function requireChapterSourceIdentity(plan, identity) {
 
 async function requireCurrentChapterRange(plan, signal) {
   const { file, identity } = requireChapterRangePlan(plan);
-  await observeChapters(file, identity, signal, 'V_MPEG4/ISO/AVC', plan.sourceSha256);
+  await observeChapters(file, identity, signal, 'V_MPEG4/ISO/AVC', plan.sourceSha256, Boolean(plan.audio));
 }
 
 async function requireCurrentChapterCarrier(plan, token, signal) {
@@ -314,12 +429,15 @@ async function verifyChapterRangeStage(plan, token, { stage, rawChapters, signal
   const binding = carriers.get(token), state = requireChapterRangePlan(plan);
   need(binding && binding.plan === plan && binding.stage === stage, 'Use the sealed stage from the exact chapter job.', 'ENCODE_CHAPTER_CARRIER');
   const seal = await readSealedStageContent(stage, { signal });
-  const readback = await observeChapters(stage.file, seal.identity, signal, 'V_MPEGH/ISO/HEVC', seal.sha256);
+  const readback = await observeChapters(stage.file, seal.identity, signal, 'V_MPEGH/ISO/HEVC', seal.sha256, Boolean(plan.audio));
   need(isDeepStrictEqual(readback.rows, plan.chapters) && isDeepStrictEqual(observedRows(rawChapters), plan.chapters)
-    && readback.durationMs === state.selectedDurationMs && isDeepStrictEqual(readback.ticks, state.selectedTicks),
+    && readback.videoEndMs === state.selectedDurationMs && isDeepStrictEqual(readback.ticks, state.selectedTicks)
+    && (!plan.audio || readback.audio.sampleCount === plan.audio.end - plan.audio.start
+      && readback.audio.defaultSamples === plan.audio.blockSamples),
   'The saved chapter IDs, titles, absolute ticks or video presentation differ from the held range.', 'ENCODE_CHAPTER_STAGE');
   const proof = Object.freeze({ sha256: seal.sha256, identity: Object.freeze({ ...seal.identity }), durationMs: readback.durationMs,
-    frames: readback.ticks.length, chapters: plan.chapters });
+    videoEndMs: readback.videoEndMs, frames: readback.ticks.length, chapters: plan.chapters,
+    ...(readback.audio ? { audio: readback.audio } : {}) });
   proofs.set(proof, { plan, file: stage.file });
   return proof;
 }
@@ -330,6 +448,7 @@ function requireChapterStageProof(plan, proof, file) {
   return proof;
 }
 
-module.exports = { WINDOWS_CHAPTER_RANGE, prepareChapterRange, heldChapterVideoEvidence, requireChapterRangeBinding,
+module.exports = { WINDOWS_CHAPTER_RANGE, WINDOWS_CHAPTER_FLAC_RANGE, isChapterFlacStream, requireChapterFlacFrame,
+  prepareChapterRange, heldChapterVideoEvidence, requireChapterRangeBinding,
   buildChapterRangeCarrier, requireChapterSourceIdentity, requireCurrentChapterRange, createOwnedChapterCarrier,
   requireCurrentChapterCarrier, consumeChapterRangeCarrier, verifyChapterRangeStage, requireChapterStageProof };

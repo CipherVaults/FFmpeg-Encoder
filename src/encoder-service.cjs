@@ -20,7 +20,7 @@ const { buildEncodeOperation, validateEncodeOperationOutput, fingerprintEncodeSo
 const { prepareSubRipFileRange, requireCurrentSubRipFileRange, verifySubRipFileRange } = require('./operation-subrip.cjs');
 const { prepareAacPacketRangeSource, requireCurrentAacPacketRangeSource, createOwnedAacPacketRangeCarrier,
   requireCurrentAacPacketRangeCarrier, verifyAacPacketRangeStage, AAC_PACKET_RANGE_SOURCE_LIMIT } = require('./operation-aac-range-source.cjs');
-const { prepareChapterRange, requireCurrentChapterRange, createOwnedChapterCarrier, requireCurrentChapterCarrier, verifyChapterRangeStage } =
+const { prepareChapterRange, isChapterFlacStream, requireCurrentChapterRange, createOwnedChapterCarrier, requireCurrentChapterCarrier, verifyChapterRangeStage } =
   require('./operation-chapter-range.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { isProportionalFamilySelection, assertProportionalCollectionSelection } = require('./operation-family.cjs');
@@ -1154,9 +1154,10 @@ class EncoderService extends EventEmitter {
         && request.resolution==='source' && subtitleProbe.format.format_name==='matroska,webm'
         && subtitleProbe.streams.some(stream=>stream.codec_type==='subtitle' && stream.codec_name==='subrip')
         ? await prepareSubRipFileRange({ file,identity,streams:subtitleProbe.streams,range:request.range,probeFingerprint:fingerprintEncodeSource(subtitleProbe),signal }) : null;
+      const chapterFlac = subtitleProbe.streams.length === 2 && isChapterFlacStream(subtitleProbe.streams[1]);
       const chapterCandidate = subtitleProbe.chapters?.length > 0 && subtitleProbe.format?.format_name === 'matroska,webm'
-        && subtitleProbe.streams.length === 1 && subtitleProbe.streams[0].codec_type === 'video'
-        && this.operationQualifications?.offersChapterRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity });
+        && (subtitleProbe.streams.length === 1 || chapterFlac) && subtitleProbe.streams[0].codec_type === 'video'
+        && this.operationQualifications?.offersChapterRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity, hasFlac: chapterFlac });
       const aacPacketRange = !chapterCandidate && this.operationQualifications?.offersAacPacketRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity })
         ? await prepareAacPacketRangeSource({ file, identity, probe: inspection.probe, requestRange: request.range,
           runtimeIdentity: this.runtimeIdentity, budget: AAC_PACKET_RANGE_SOURCE_LIMIT, signal }) : null;
@@ -1170,8 +1171,18 @@ class EncoderService extends EventEmitter {
         const raw = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'matroska',
           '-show_chapters', '-show_format', '-of', 'json', '-i', file], { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
         if (raw.stderr?.trim() || raw.stderrCapture?.truncated) throw fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The exact source chapter probe reported errors.');
+        const probeAudioFrames = chapterFlac ? async () => {
+          const audio = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file',
+            '-format_whitelist', 'matroska', '-select_streams', 'a:0', '-show_frames', '-show_entries',
+            'frame=media_type,stream_index,pts,nb_samples,pkt_pos,pkt_size,sample_fmt,channels,channel_layout:frame_side_data=side_data_type', '-of', 'json', '-i', file],
+          { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
+          if (audio.exitCode !== 0 || typeof audio.stdout !== 'string' || audio.stdoutCapture?.truncated
+              || audio.stderrCapture?.truncated !== false || typeof audio.stderr !== 'string' || audio.stderr.trim())
+            throw fail('ENCODE_CHAPTER_FLAC_CLOCK', 'The complete source FLAC probe reported errors.');
+          return audio.stdout;
+        } : undefined;
         chapterRange = await prepareChapterRange({ file, identity, probe: inspection.probe, rawChapters: raw.stdout,
-          requestRange: request.range, runtimeIdentity: this.runtimeIdentity, signal });
+          probeAudioFrames, requestRange: request.range, runtimeIdentity: this.runtimeIdentity, signal });
       }
       let operationPlan;
       try {
@@ -1237,7 +1248,8 @@ class EncoderService extends EventEmitter {
         ? 'Explicit re-encoding authorized for this file and prepared batch only.'
         : this.plan.overrides.has(item.id) ? 'Explicitly treated as original for this plan only.' : '',
         ...(chapterRange ? { chapterRangeInfo: { kept: chapterRange.chapters.length, clipped: chapterRange.clip.clipped.length,
-          removed: chapterRange.clip.removed.length }, rangeLimitUs: chapterRange.durationMs * 1000 } : {}),
+          removed: chapterRange.clip.removed.length }, rangeLimitUs: Math.min(chapterRange.durationMs * 1000,
+            chapterRange.audio ? Math.floor(chapterRange.audio.source.sampleCount * 1000 / 48) : Number.MAX_SAFE_INTEGER) } : {}),
         ...(aacPacketRange ? { aacRangeEdges: { start: aacPacketRange.audio.startDifference, end: aacPacketRange.audio.endDifference,
           startDifferenceUs: aacPacketRange.audio.startDifferenceUs, endDifferenceUs: aacPacketRange.audio.endDifferenceUs } } : {}),
         ...(subRipRange ? { subtitleChanges:clone(subRipRange.changes),

@@ -8,7 +8,8 @@ const { normalizeProbe } = require('./inspection.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireAacPacketRangeStageProof, requireAacPacketRangeIdentity, WINDOWS_AAC_PACKET_RANGE } = require('./operation-aac-range-source.cjs');
 const { sameStamp } = require('./source-identity.cjs');
-const { WINDOWS_CHAPTER_RANGE, requireChapterStageProof, requireChapterSourceIdentity } = require('./operation-chapter-range.cjs');
+const { WINDOWS_CHAPTER_RANGE, WINDOWS_CHAPTER_FLAC_RANGE, isChapterFlacStream, requireChapterFlacFrame,
+  requireChapterStageProof, requireChapterSourceIdentity } = require('./operation-chapter-range.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { assertEncodeOperationPlan, describeEncodeSubRipRange, describeEncodeAacPacketRange, describeEncodeChapterRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
@@ -166,12 +167,14 @@ const CONTAINER_CLOCK = 'matroska-packet-end-plus-codec-delay';
 const INPUT_GUARDS = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm,avi,mpegts'];
 const PROPERTY_FIELDS = ['sample_aspect_ratio', 'chroma_location', 'side_data_type'];
 const BENIGN_SEI_KEY = 'side_datum/h_26_45__user_data_unregistered_sei_message:side_data_type';
-function frameArgs(file, index, sourceProperties = false) {
+const CHAPTER_FLAC_FRAME_FIELDS = ['pkt_pos', 'pkt_size'];
+function frameArgs(file, index, sourceProperties = false, chapterFlac = false) {
   return ['-v', 'error', ...INPUT_GUARDS, '-select_streams', String(index), '-show_frames', '-show_entries',
-    `frame=${[...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS.slice(0, 2) : [])].join(',')}:frame_tags=:frame_side_data=${sourceProperties ? 'side_data_type' : ''}`, '-of', 'compact=p=1:nk=0:escape=c', '-i', file];
+    `frame=${[...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS.slice(0, 2) : []), ...(chapterFlac ? CHAPTER_FLAC_FRAME_FIELDS : [])].join(',')}:frame_tags=:frame_side_data=${sourceProperties || chapterFlac ? 'side_data_type' : ''}`, '-of', 'compact=p=1:nk=0:escape=c', '-i', file];
 }
-function checkFrame(line, stream, sourceProperties = false) {
-  const row = compactRow(line, 'frame', [...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS : [])]);
+function checkFrame(line, stream, sourceProperties = false, chapterFlac = false) {
+  const row = compactRow(line, 'frame', [...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS : []),
+    ...(chapterFlac ? [...CHAPTER_FLAC_FRAME_FIELDS, 'side_data_type'] : [])]);
   need(row.media_type === stream.codec_type && int(row.stream_index, 'Stream index', 0n) === BigInt(stream.index), 'Decoded frame belongs to another stream.');
   const time = mul(base(stream.time_base), int(row.pts, 'Decoded PTS'));
   if (stream.codec_type === 'video') {
@@ -193,6 +196,11 @@ function checkFrame(line, stream, sourceProperties = false) {
     'Decoded audio layout/format disagrees with the observed stream or is unavailable.');
   const samples = int(row.nb_samples, 'Decoded samples', 1n), rate = int(String(stream.sample_rate), 'Audio sample rate', 1n);
   need(rate <= 768000n && samples <= 2147483647n, 'Unsupported decoded audio dimensions.');
+  if (chapterFlac) {
+    need(row.side_data_type === undefined, 'The FLAC decoder reported unexpected side data.');
+    return { time, samples, rate, tick: numeric(int(row.pts, 'FLAC PTS', 0n)),
+      position: numeric(int(row.pkt_pos, 'FLAC block position', 0n)), size: numeric(int(row.pkt_size, 'FLAC payload size', 1n)) };
+  }
   return { time, samples, rate };
 }
 
@@ -233,9 +241,12 @@ async function collectOperationEvidence(options) {
     ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : []), ...(own(options, 'aacRangeProof') ? ['aacRangeProof'] : []), ...(own(options, 'chapterProof') ? ['chapterProof'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
-  const chapterRange = sourcePolicy?.id === WINDOWS_CHAPTER_RANGE ? describeEncodeChapterRange(plan) : null;
-  const chapterProof = chapterRange ? requireChapterStageProof(chapterRange, options.chapterProof, outputPath) : null;
-  need(Boolean(chapterProof) === own(options, 'chapterProof'), 'A chapter stage proof belongs only to its own source policy.');
+  const chapterPolicy = [WINDOWS_CHAPTER_RANGE, WINDOWS_CHAPTER_FLAC_RANGE].includes(sourcePolicy?.id);
+  const chapterRange = chapterPolicy ? describeEncodeChapterRange(plan) : null;
+  const chapterProof = chapterPolicy ? requireChapterStageProof(chapterRange, options.chapterProof, outputPath) : null;
+  const chapterAudio = chapterRange?.audio;
+  need(Boolean(chapterProof) === own(options, 'chapterProof') && Boolean(chapterAudio) === (sourcePolicy?.id === WINDOWS_CHAPTER_FLAC_RANGE)
+    && Boolean(chapterProof?.audio) === Boolean(chapterAudio), 'A chapter stage proof belongs only to its own source and audio policy.');
   const aacRange = sourcePolicy?.id === WINDOWS_AAC_PACKET_RANGE ? describeEncodeAacPacketRange(plan) : null;
   const aacProof = aacRange ? requireAacPacketRangeStageProof(aacRange, options.aacRangeProof, outputPath) : null;
   need(Boolean(aacProof) === own(options, 'aacRangeProof'), 'An AAC range stage proof belongs only to its own source policy.');
@@ -298,6 +309,10 @@ async function collectOperationEvidence(options) {
     }
   }
   const source = normalizeProbe(sourceProbe), output = normalizeProbe(options.outputProbe);
+  if (chapterAudio) need(source.streams.length === 2 && output.streams.length === 2
+    && isChapterFlacStream(source.streams[1]) && isChapterFlacStream(output.streams[1])
+    && plan.contract.audio.streams[0]?.mode === 'precision-flac' && timingQualification.aac === null,
+  'The chapter FLAC route requires its original and saved 48 kHz stereo s16 tracks.');
   if (sourceProperties && ['short-sdr-range-flac-v1', WINDOWS_FLAC_RANGE, WINDOWS_LONG_FLAC, UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL].includes(sourcePolicy.id)) {
     // The new source policy is specific to one integer-PCM range route. It
     // cannot be attached to an AAC or copied-audio plan to borrow its checks.
@@ -358,11 +373,12 @@ async function collectOperationEvidence(options) {
   const handles = [], spools = [], invocations = [];
   let spoolBytes = 0, completed = false;
   const receipt = { schema: VERSION, runtimeIdentity: plan.runtimeIdentity, planFingerprint: plan.planFingerprint, directory,
-    scope: chapterProof ? 'complete-decoded-timing-and-exact-native-chapters' : aacProof ? 'complete-decoded-timing-and-native-aac-packet-range' : explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
+    scope: chapterAudio ? 'complete-decoded-timing-native-chapters-and-exact-flac-pcm' : chapterProof ? 'complete-decoded-timing-and-exact-native-chapters' : aacProof ? 'complete-decoded-timing-and-native-aac-packet-range' : explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
       : plan.contract.audio.streams.some(stream => stream.mode === 'copy') ? 'complete-decoded-timing-and-copied-packet-identity'
         : 'complete-decoded-timing-and-selected-flac-pcm',
     publicationAuthorized: false, qualificationGranted: false,
-    cost: chapterProof ? 'Sequential complete source and output video timing with the exact native chapter stage.' : aacProof ? 'Sequential complete source/output timing and exact selected float32 AAC PCM. Main binds the independent native stage proof.' : explicitDiscard
+    cost: chapterAudio ? 'Complete native chapters and block clocks, sequential source and output timing, and exact selected FLAC PCM.'
+      : chapterProof ? 'Sequential complete source and output video timing with the exact native chapter stage.' : aacProof ? 'Sequential complete source/output timing and exact selected float32 AAC PCM. Main binds the independent native stage proof.' : explicitDiscard
       ? 'Sequential complete source and output timing, native Matroska clock inspection and complete output AAC decode to PCM. Main owns the total operation deadline.'
       : 'Sequential complete source/output timing decode; extra complete audio PCM decoding for FLAC. No original video prehash. timeoutMs and stream byte/row budgets apply per child; main owns the total operation deadline.',
     budget: { ...budget }, timingQualification: { ...timingQualification }, timelineComparisons: { video: null, audio: [] },
@@ -463,6 +479,8 @@ async function collectOperationEvidence(options) {
     await invoke('output-video-frames', ffprobe, frameArgs(outputPath, ov.index), lineSink(async line => {
       const frame = checkFrame(line, ov); need(!priorOutput || cmp(frame.time, priorOutput) > 0n, 'Output video PTS are not strictly increasing.'); priorOutput = frame.time;
       const next = await iterator.next(); need(!next.done, 'Output contains extra decoded video frames.', 'OPERATION_EVIDENCE_MEMBERSHIP');
+      if (chapterAudio) need(cmp(frame.time, sub(unpack(next.value.time), encoderVideoOrigin)) === 0n,
+        'The checked chapter FLAC route requires the exact rebased video tick.', 'OPERATION_EVIDENCE_MEMBERSHIP');
       maxError = Math.max(maxError, errorUs(sub(frame.time, sub(unpack(next.value.time), origin))));
       maxDurationError = Math.max(maxDurationError, errorUs(sub(frame.duration, unpack(next.value.duration))));
       need(maxDurationError <= timingQualification.videoDurationUs, 'An interior video frame duration differs beyond the independently qualified bound.', 'OPERATION_EVIDENCE_VIDEO_DURATION');
@@ -490,15 +508,22 @@ async function collectOperationEvidence(options) {
       const sa = source.streams.find(s => s.index === mapping.inputIndex), oa = output.streams.find(s => s.index === mapping.outputIndex);
       need(String(sa.sample_rate) === String(oa.sample_rate) && sa.channels === oa.channels && sa.channel_layout === oa.channel_layout, 'Audio rate/layout cannot change during validation.');
       const ranges = await spool(`selected-audio-${mapping.inputIndex}.jsonl`); let totalSamples = 0n, selectedSamples = 0n, selectedFirst, selectedEnd, priorEnd, selectedGaps = 0;
-      let completeAudioFirst, completeAudioGaps = 0;
+      let completeAudioFirst, completeAudioGaps = 0, sourceFlacBlocks = 0;
       const mode = plan.contract.audio.streams.find(s => s.index === mapping.inputIndex).mode;
-      const audioRange = aacRange ? { start: { n: aacStart, d: 48000n }, end: { n: aacEnd, d: 48000n } } : range;
+      const audioRange = chapterAudio ? { start: { n: BigInt(chapterAudio.start), d: 48000n }, end: { n: BigInt(chapterAudio.end), d: 48000n } }
+        : aacRange ? { start: { n: aacStart, d: 48000n }, end: { n: aacEnd, d: 48000n } } : range;
       if (aacRange) need(mode === 'copy' && mapping.inputIndex === 1 && mapping.outputIndex === 1
         && sa.sample_rate === '48000' && sa.channels === 2 && sa.channel_layout === 'stereo'
         && oa.time_base === '1/1000' && oa.extradata_hash === sa.extradata_hash,
       'Packet-aligned AAC verification requires the exact 48 kHz stereo decoder header and mapped tracks.');
-      await invoke(`source-audio-${mapping.inputIndex}-frames`, ffprobe, frameArgs(sourcePath, sa.index), lineSink(async line => {
-        const frame = checkFrame(line, sa), end = add(frame.time, { n: frame.samples, d: frame.rate });
+      await invoke(`source-audio-${mapping.inputIndex}-frames`, ffprobe, frameArgs(sourcePath, sa.index, false, Boolean(chapterAudio)), lineSink(async line => {
+        const frame = checkFrame(line, sa, false, Boolean(chapterAudio));
+        if (chapterAudio) {
+          requireChapterFlacFrame(chapterAudio.source, sourceFlacBlocks++, numeric(totalSamples), numeric(frame.samples),
+            frame.tick, frame.position, frame.size);
+          frame.time = { n: totalSamples, d: 48000n };
+        }
+        const end = add(frame.time, { n: frame.samples, d: frame.rate });
         if (aacRange) need(cmp(frame.time, { n: totalSamples, d: 48000n }) === 0n,
           'The complete original AAC decode is not contiguous from its held native origin.');
         need(!priorEnd || cmp(sub(frame.time, priorEnd), mul(base(sa.time_base), -1n)) >= 0n, 'Source audio decoded frames overlap beyond their observed timestamp tick.');
@@ -520,11 +545,15 @@ async function collectOperationEvidence(options) {
         totalSamples += frame.samples;
       }, sinkOptions), budget.maxFrameBytes);
       need(selectedSamples > 0n, 'No selected source audio samples.'); await ranges.seal();
+      if (chapterAudio) need(sourceFlacBlocks === chapterAudio.source.blocks.length && totalSamples === BigInt(chapterAudio.source.sampleCount)
+        && selectedSamples === BigInt(chapterAudio.end - chapterAudio.start), 'The complete source FLAC sample selection was not observed.');
       if (aacRange) need(totalSamples === BigInt(aacRange.sourceAudioSampleFrames)
         && selectedSamples === aacEnd - aacStart, 'The source decode does not cover the exact held AAC selection.');
       receipt.completeSource.audio.push({ inputIndex: mapping.inputIndex, sampleCount: String(totalSamples), firstTime: pack(completeAudioFirst), endTime: pack(priorEnd), gaps: completeAudioGaps });
       const audioOrigin = plan.expectedOutput.timestampOrigins?.audio?.find(item => item.inputIndex === mapping.inputIndex)?.effectiveOrigin;
       const effectiveAudioOrigin = aacRange ? origin : audioOrigin ? rational(audioOrigin) : { n: 0n, d: 1n };
+      if (chapterAudio) need(cmp(effectiveAudioOrigin, { n: BigInt(chapterAudio.origin), d: 48000n }) === 0n,
+        'The planned FLAC sample origin and filter origin differ.');
       receipt.encoderInputs.audio.push({ inputIndex: mapping.inputIndex, outputIndex: mapping.outputIndex, sampleCount: String(selectedSamples),
         firstTime: pack(sub(selectedFirst, effectiveAudioOrigin)), endTime: pack(sub(selectedEnd, effectiveAudioOrigin)), selectedGaps });
       // Lossy codec delay can move a discontinuity's sample-ordinal location.
@@ -534,10 +563,16 @@ async function collectOperationEvidence(options) {
         need(selectedGaps === 0, 'Discontinuous selected AAC input requires a separately qualified encoder-delay/sample-alignment contract.', 'OPERATION_EVIDENCE_AAC_GAPS_UNQUALIFIED');
       }
       const outputTimeline = await spool(`output-audio-${mapping.outputIndex}.jsonl`);
-      let decodedSamples = 0n, decodedFirst, decodedEnd;
+      let decodedSamples = 0n, decodedFirst, decodedEnd, outputFlacBlocks = 0;
       const decodedFrames = explicitDiscard ? [] : null;
-      await invoke(`output-audio-${mapping.outputIndex}-frames`, ffprobe, frameArgs(outputPath, oa.index), lineSink(async line => {
-        const frame = checkFrame(line, oa); need(!decodedEnd || cmp(sub(frame.time, decodedEnd), mul(base(oa.time_base), -1n)) >= 0n,
+      await invoke(`output-audio-${mapping.outputIndex}-frames`, ffprobe, frameArgs(outputPath, oa.index, false, Boolean(chapterAudio)), lineSink(async line => {
+        const frame = checkFrame(line, oa, false, Boolean(chapterAudio));
+        if (chapterAudio) {
+          requireChapterFlacFrame(chapterProof.audio, outputFlacBlocks++, numeric(decodedSamples), numeric(frame.samples),
+            frame.tick, frame.position, frame.size, chapterAudio.phase);
+          frame.time = { n: decodedSamples + BigInt(chapterAudio.phase), d: 48000n };
+        }
+        need(!decodedEnd || cmp(sub(frame.time, decodedEnd), mul(base(oa.time_base), -1n)) >= 0n,
           'Output audio frames overlap beyond timestamp quantization.');
         if (aacRange) {
           const tick = aacRange.audio.expectedNativeTicks[1 + Number(decodedSamples / 1024n)];
@@ -550,9 +585,11 @@ async function collectOperationEvidence(options) {
       }, sinkOptions), budget.maxFrameBytes);
       await outputTimeline.seal();
       if (aacRange) need(decodedSamples === selectedSamples, 'A selected AAC unit is missing or the decoder context became audible.');
+      if (chapterAudio) need(outputFlacBlocks === chapterProof.audio.blocks.length && decodedSamples === selectedSamples,
+        'The complete staged FLAC sample selection was not observed.');
       const timelineCheck = aacRange ? { comparedSamples: numeric(decodedSamples), clock: 'verified-native-aac-blocks' }
         : await compareAudioTimelines({ sourceRows: ranges.rows(), outputRows: outputTimeline.rows(), sampleRate: Number(sa.sample_rate),
-        sourceOrigin: origin, toleranceUs: timingQualification.audioTimelineUs, signal });
+        sourceOrigin: chapterAudio ? effectiveAudioOrigin : origin, toleranceUs: timingQualification.audioTimelineUs, signal });
       need(timelineCheck.comparedSamples === numeric(selectedSamples < decodedSamples ? selectedSamples : decodedSamples), 'Audio sample-clock coverage is incomplete.');
       receipt.timelineComparisons.audio.push({ inputIndex: mapping.inputIndex, mode, selectedSourceGaps: selectedGaps,
         unmatchedSourceTailSamples: numeric(selectedSamples > decodedSamples ? selectedSamples - decodedSamples : 0n),

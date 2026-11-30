@@ -273,3 +273,38 @@ All 34 tool children closed across the seven runs. Each lease released and each 
 | Fractional tail join `70f36e53-cdf1-4d1f-acc1-1a79fcf4f86d` | `5c728dc9e88bdbc4c9513ae0c482fe6ee97d67a9e50efb2384cdf7796df3178e` |
 
 Next, add a disjoint Windows chapter-plus-FLAC qualification for the held track shape. Bind the observed audio clocks to the current Prepare token and native stage. Select and hash PCM by exact sample ordinal, and validate the collector and encoder-input telemetry against the same selection. Use the quantized block ticks and the independently rounded final block duration for stored presentation, without changing existing tolerances. Exercise both fractional endpoints, video- and audio-dominant outputs, non-contiguous input refusal, stale-plan cancellation and protected publication. The canonical late-seek command and resource-based source lengths need separate coverage.
+
+## Qualify Windows Time Range with chapters and stereo FLAC
+
+November 30, 2026 Cairo. The standard Windows 9.1 v14 factory accepts the held, progressive 30 fps H.264 limited-range BT.709 Matroska layout with flat chapters and one continuous 48 kHz signed 16-bit stereo FLAC track. Its changed path is CPU HEVC Keep Source, slow, CRF 25 with Precision FLAC. Source bounds are 120 seconds and 64 MiB. A request spans 0.2 to 30 seconds and stays within both tracks. The 120-second source test used a 224×112 picture. Format, tuning and broader source coverage remain evidence-specific.
+
+Prepare checks the held file's native tracks, chapters and complete SHA-256 before asking pinned FFprobe for every decoded FLAC frame. It joins format, decoded count, block position, packet size and tick. Start selects exact sample ordinals and preserves the one-sample phase when required. The encoder uses complete input from the beginning for this route. Before protected publication, main joins exact native chapters, full decoded video, complete selected PCM, exact encoder-input telemetry, the verified stored A/V endpoint, and fresh source, carrier and stage identities.
+
+The pinned muxer can omit a terminal duration when it rounds to zero. The 16-sample control then inherited the 2,624-sample default and stored 274 ms though video ended at 226 ms and precise audio at 219 ms. The current command chooses a different block size where needed and supplies no padding. A full or shorter implicit final block is accepted only when its decoded duration rounds to the same positive tick count as the declared default. The 12,289-sample holdout used 3,073-sample blocks with a 3,070-sample final block. Both round to 64 ms and the stored audio end matches 256 ms. An arithmetic sweep verified all 1,430,401 permitted sample counts from 9,600 to 1,440,000 leave at least 24 samples in the final block and at most 352 audio blocks. The existing audio and duration tolerances stay at zero for this family.
+
+| Standard factory case | Exact clip | Decoded video frames | Stereo sample frames | Stored Matroska end |
+| --- | --- | --- | --- | --- |
+| Both original chapter IDs | 0.600001–1.999999 s | 41 | 67,199 | 1,400 ms |
+| Original second chapter ID | 1.600–2.420 s | 25 | 39,360 | 833 ms |
+| Between chapters | 1.170–1.410 s | 7 | 11,520 | 263 ms |
+| Fractional audio end rounds down on the sample clock | 1.140–1.366334 s | 6 | 10,865 | 227 ms |
+| Fractional audio end rounds up on the sample clock | 1.140–1.366501 s | 6 | 10,873 | 227 ms |
+| Full terminal FLAC block | 1.140–1.396 s | 7 | 12,288 | 260 ms |
+| Reblocked terminal FLAC | 1.140–1.396001 s | 7 | 12,289 | 260 ms |
+| Late cut across two chapters, 120-second source | 89.999999–119.999999 s | 900 | 1,440,000 | 30,000 ms |
+
+Prepared Cancel cleared the chapter summary and revoked a stale Start. A cut past the last video frame refused before Start. A separate 20 ms audio-shift control refused with `ENCODE_CHAPTER_FLAC_CLOCK` and acquired no Start or output. The video-only chapter regression retained its two positive cases and the isolated gap case. Resolve Encode passed again after source seal renewal.
+
+| Final-scope evidence | Receipt SHA-256 |
+| --- | --- |
+| Stock `f44580cc-5226-4ffa-a59f-09646d6d3ec6`. First three rows passed and published. The fourth remained unverified. | `8ccda5182fc4c49786e283391dfcea7eead8187e0d4ca2916e5a4ce3124c485e` |
+| Isolated fractional end down `0ac39ed9-aea6-44c0-9240-943635d12a94` | `e58d534a66cc5b0b6d831fb2bf09b002e95ef47d75ddf32af38af7ee1f316b9e` |
+| Isolated fractional end up `ba632e41-ea7b-4ae0-a906-fc35d244f431` | `1badc85fa74dcb93af75f6c953590321262bdb6d2c4db275ea8ccf732eaf71de` |
+| Isolated full terminal block `ed87d911-deb7-42e4-9c64-743b57380671` | `629d8b67134d4849d1e37c9ad3ff22c16b130f8312faf9e5a6c3f909d049bfe9` |
+| Isolated reblocked tail and audio-shift refusal `3f426c79-f11d-4142-ae60-7544509b9991` | `55e0e48e5f14e78d6134d19f07090f5a8bad6d8c42c81c622575de05c111a465` |
+| Stock 120-second source `94b4f545-d53d-4a74-9e0a-b819512fe908` | `c73683d3d1d31a48c64724b7fd7f6c8c86b4788d3d14535bb0e4346de473175c` |
+| Video-only partial receipt `a73329a4-868b-4182-b4ac-772e6335b6a5` and isolated gap `cfb80561-ec42-4082-a5bb-a5645a341ea5` | `f16cd184fad6d06695739aa81aea1c700a438f52550aeb2a381f4a1bfe581b46` / `ff125a85ac6070f1aa834805d273661c6337832670e74d4ce82034df9e9c1910` |
+
+The two stock partial receipts remain **failed overall**. Their owned test wrapper refused an unstable storage scan before admitting a later FFprobe. The corresponding stages remained unverified. Their earlier published outputs and the isolated replacements were separately rehashed against their sealed stages and current raw module pins. The failed prospective receipts `c5b3a5bd`, `813804db`, `46fb25fc` and `1040c9fe` survive with their original tool and runner outcomes. The independent component short-tail control `4e605436` has SHA-256 `14dfbd8e126fd4da87a70497af46cb34906c9d82478994535f1345b7ae82a0fc`. The final prospective tail and shifted-source check is `e2d2d46d`, SHA-256 `80314037b09fb7d2127fabda5018ef678f4adb220ca231ecbf38697b9cd9f98e`. The preceding late prospectus `92fa6b5a` has SHA-256 `80fb2cd288a07c9f2c5e20230794ee084c217429fcdfb07e9cd189f7ea16d642`.
+
+All invoked children closed and all leases released. The 428 selected Windows-host source/service/workbench checks and eight Linux source and package relocation checks passed. The Linux active map retains 180 entries and the inert plan retains 195 application files. Windows visible and clean Linux native product acceptance remain open.

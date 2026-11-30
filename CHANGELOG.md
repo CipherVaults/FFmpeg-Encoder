@@ -1,3 +1,7 @@
+## Regular v0.7 integration candidate — November 30, 2026
+
+- Windows Time Range can clip flat chapters while preserving all selected stereo FLAC samples on the qualified H.264 Matroska layout. The service checks the video and audio endpoints independently. [Windows qualification](0-%20Documentation/Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
+
 ## Claude continuation — October 29–30, 2026 (unaccepted alpha)
 
 - Resume non-HDR 0.7 under Claude Code (record 35) with an enforced safety guard, evidence-bound test runs and a lean Claude entry; project truth stays in the repository records.

@@ -1,3 +1,7 @@
+## Regular Windows chapter and FLAC range — November 30, 2026
+
+Prepare binds the exact native Matroska layout and complete decoded FLAC frame positions to the held source and pinned runtime. Start uses an exclusively owned chapter carrier and selects audio by sample ordinal. The sealed stage, full decoded frame and sample evidence, encoder-input telemetry and source recheck are required before the main process publishes. [Chapter and FLAC service evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
+
 ## Paused working-tree ownership — October 26 documentation reconciliation
 
 Committed checkpoint8ef7ad1 contains the reviewed pure native file builder. Fourteen additional source/test files now preserve a draft composition: native runtime pair/source/selection bindings, owned discovery and child/EOF/runner/sink barriers, same-child observation, retained staging and a complete-file template observer. These are local uncommitted implementation drafts; the latest tree is not final-tested/reviewed, and the template observer is unreviewed/untested. The draft runtime calls the builder but is not wired into the application's normal file service/UI or a qualified production policy. Complete oracle/validation/publication remains unfinished.

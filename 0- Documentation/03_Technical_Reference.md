@@ -1,3 +1,7 @@
+## Regular Windows Time Range with chapters and FLAC — November 30, 2026
+
+The measured CPU HEVC Keep Source operation accepts one progressive 30 fps H.264 BT.709 video and one 48 kHz signed 16-bit stereo FLAC track in Matroska with flat chapters. Audio uses a continuous zero-origin sample clock and exact ordinal selection. Its verified stored endpoint is the last native block position plus the explicit or applicable default duration. Chapter overhang remains bounded by the decoded video end. The stored container duration equals the later verified endpoint. [Chapter and FLAC service evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
+
 ## Paused code and qualification boundaries — October26 documentation reconciliation
 
 Use8ef7ad1 as the last committed/tested candidate anchor. The uncommitted runtime composes the original builder/source/native-selection owners and owns fixed tool/discovery children through close, both EOFs and sinks. Later raw-digest/role/consent/lease changes, the output-scoped bitexact command flag and the new128MiB complete Matroska template observer are not final-tree verified. The template is unreviewed/untested; do not treat its parser/design as an adopted production guarantee. Complete output oracle/validation/publication and actual native tuple proof remain open, with production file policies0.

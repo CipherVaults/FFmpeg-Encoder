@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 45045,
-      "sha256": "8f02c79d427496b258763cbad29e670ec13e74190b5c27d7b228c28f33539e86"
+      "sha256": "fb7e571e10832a6f62f05d6f4995ecdb98536b7d2937080f0e510183f779e718"
     },
     {
       "root": "source",
@@ -1044,16 +1044,16 @@
       "source": "src/encode-operation.cjs",
       "target": "electron/resources/app/src/encode-operation.cjs",
       "group": "application",
-      "bytes": 77537,
-      "sha256": "7f2590ca81ecaf1864063e0f1a78f11b4f2d714d7a04bc1ea575202959e2cc20"
+      "bytes": 79017,
+      "sha256": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c"
     },
     {
       "root": "source",
       "source": "src/encode-preservation-catalog.cjs",
       "target": "electron/resources/app/src/encode-preservation-catalog.cjs",
       "group": "application",
-      "bytes": 11146,
-      "sha256": "833afa2a531336ec713db5cfb7574e795d7f09c91503f008c100f44235318167"
+      "bytes": 11338,
+      "sha256": "bafcc4f36d00ae47ee3e5d6784615751485a87f8b6aa2065d19b3aaac030ce2c"
     },
     {
       "root": "source",
@@ -1100,8 +1100,8 @@
       "source": "src/encoder-service.cjs",
       "target": "electron/resources/app/src/encoder-service.cjs",
       "group": "application",
-      "bytes": 194958,
-      "sha256": "7ec1972993598e77662d5340bd54617e62d1dc8a5c5f9959dcfde1bfc2bdd221"
+      "bytes": 196228,
+      "sha256": "fd099a73a11f7a8b25707dd96fecf5575f411fb9d1f3cc4fc1172228eeb4bf68"
     },
     {
       "root": "source",
@@ -1396,8 +1396,8 @@
       "source": "src/operation-chapter-range.cjs",
       "target": "electron/resources/app/src/operation-chapter-range.cjs",
       "group": "application",
-      "bytes": 22443,
-      "sha256": "a355bbf5f86fc8ae342ee8e69a06293cbc81adae3a8d990a5688274d59bfaf06"
+      "bytes": 30773,
+      "sha256": "c23063a5965a3a8db6caeed864836a62c0edb7858cbd6627913bb4433401d9ed"
     },
     {
       "root": "source",
@@ -1420,8 +1420,8 @@
       "source": "src/operation-controls.cjs",
       "target": "electron/resources/app/src/operation-controls.cjs",
       "group": "application",
-      "bytes": 17623,
-      "sha256": "f6c76942a46bb6bb50e73f87922ddf92f55aa482c4c3bcacb522f0fb6d8fba0c"
+      "bytes": 18317,
+      "sha256": "5ea6cf0706c415e4977878d5d6048fa062b07c851ab428081d77994f302bb19f"
     },
     {
       "root": "source",
@@ -1436,16 +1436,16 @@
       "source": "src/operation-evidence.cjs",
       "target": "electron/resources/app/src/operation-evidence.cjs",
       "group": "application",
-      "bytes": 66123,
-      "sha256": "72cf90d554af2675f9e874fae95db964e22530bc70dfa90d0230f73aa9914d21"
+      "bytes": 69437,
+      "sha256": "9916a4d88a39f28390b21cdab8854e9e4d96c003065c186d848439cc97515c7b"
     },
     {
       "root": "source",
       "source": "src/operation-family.cjs",
       "target": "electron/resources/app/src/operation-family.cjs",
       "group": "application",
-      "bytes": 80974,
-      "sha256": "aff4e15e7088fec8472faf51e057cdcff2484f45e4a1db0ca7758e04eee97959"
+      "bytes": 82044,
+      "sha256": "15dddaf33a30a4f24b6200682a57c8fae1a48792dc5216e636ecf12d2e1a9c3a"
     },
     {
       "root": "source",

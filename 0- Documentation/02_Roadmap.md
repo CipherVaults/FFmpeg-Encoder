@@ -1,3 +1,7 @@
+## Regular v0.7 checkpoint — November 30, 2026 Cairo
+
+Milestone Q includes verified Windows Time Range for flat Matroska chapters with one eligible stereo FLAC track. Broader Windows media coverage and TS Remux timing remain open, followed by the remaining Windows and Linux qualification and packaging. [Chapter and FLAC service evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
+
 ## Current roadmap — October 29, 2026: development active under Claude continuation
 
 The October 26 temporary pause is lifted for non-HDR work ([record 35](35_0.7_Claude_Continuation_Authority_2026-10-29.md)). The approved order is unchanged: finish non-HDR P01–P04 software (native AMF/QSV file runtime, exact-reference oracle, validation, publication and service lifecycle; ordinary CPU/NVIDIA compatibility), document exact external limits (no local AMD/Intel hardware; AMF same-component producer pending an owner technical disposition), then eligible Q01–Q08, R01–R08 and finally S01–S06 with amendment32 final-source QA and both installer and portable packages. HDR P05–P09 remains deferred. A candidate logo set is an owner-requested independent R07 item; the shipped icon stays until Ahmed selects.

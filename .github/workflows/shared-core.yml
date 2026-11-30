@@ -26,6 +26,11 @@ jobs:
     steps:
       - name: Check out exact event revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        env:
+          # The preservation catalogs verify the raw bytes in the checked-out tree.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
         with:
           persist-credentials: false
       - name: Set up pinned Node (no dependency cache)

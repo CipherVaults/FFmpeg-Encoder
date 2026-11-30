@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zlib
 
@@ -44,15 +45,40 @@ def download(relative, destination, size, sha, end):
     require(0 < size <= 64 * 2**20, "Snapshot object exceeds the input bound")
     opener = urllib.request.build_opener(signed_index.NoRedirect)
     url = f"{URL}/{relative}"
+    request = urllib.request.Request(url, headers={"User-Agent": "FFmpegEncoder-Noble-Staging/1.0"})
+    for attempt in range(3):
+        remaining = end - time.monotonic()
+        require(remaining > 0, f"Snapshot deadline exceeded before {relative}")
+        try:
+            response = opener.open(request, timeout=min(20, remaining))
+            break
+        except urllib.error.HTTPError as error:
+            delay = 2 * (attempt + 1)
+            if error.code not in (500, 502, 503, 504) or attempt == 2 or delay >= end - time.monotonic():
+                raise
+            error.close()
+            print(f"Retrying snapshot {relative} after HTTP {error.code}", flush=True)
+            time.sleep(delay)
     digest = hashlib.sha256()
     count = 0
-    with opener.open(url, timeout=20) as response, destination.open("xb") as file:
+    with response:
         require(response.status == 200 and response.url == url, "Wrong snapshot input")
-        while chunk := response.read1(64 * 2**10):
-            count += len(chunk)
-            require(count <= size and time.monotonic() < end, "Snapshot input exceeded its bound")
-            file.write(chunk)
-            digest.update(chunk)
+        require(time.monotonic() < end, f"Snapshot deadline exceeded before {relative}")
+        socket = response.fp.raw._sock
+        with destination.open("xb") as file:
+            while not response.isclosed():
+                remaining = end - time.monotonic()
+                require(remaining > 0, f"Snapshot deadline exceeded during {relative}")
+                socket.settimeout(min(20, remaining))
+                chunk = response.read1(min(64 * 2**10, size + 1 - count))
+                require(time.monotonic() < end, f"Snapshot deadline exceeded during {relative}")
+                if not chunk:
+                    break
+                count += len(chunk)
+                require(count <= size, "Snapshot input exceeded its byte bound")
+                file.write(chunk)
+                digest.update(chunk)
+    require(time.monotonic() < end, f"Snapshot deadline exceeded after {relative}")
     require((count, digest.hexdigest()) == (size, sha), f"Unexpected snapshot object {relative}")
 
 

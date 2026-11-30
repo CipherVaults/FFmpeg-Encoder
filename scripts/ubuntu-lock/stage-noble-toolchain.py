@@ -27,7 +27,8 @@ spec.loader.exec_module(noble)
 
 def fetch(url, path, size, digest):
     opener = urllib.request.build_opener(noble.signed_index.NoRedirect)
-    with opener.open(url, timeout=35) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": "FFmpegEncoder-Noble-Staging/1.0"})
+    with opener.open(request, timeout=35) as response:
         data = response.read(size + 1)
         assert response.url == url and response.status == 200
     assert len(data) == size and noble.resolver.sha(data) == digest

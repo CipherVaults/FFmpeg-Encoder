@@ -215,3 +215,28 @@ Fresh controls passed with the same application modules and the regular factory.
 Five focused local checks passed, covering the new selection and AAC refusal, the current Linux source identities, the historical 97 producer pins, and the inert package plan. The supplemental Linux suite run on Windows produced 66 passes and 18 Linux-host setup failures. A pristine copy of the preceding integration commit produced the same 84 test outcomes on Windows. Ubuntu hosted source checks exercise the Linux-only assertions.
 
 The first exact hosted run, [46286221924](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46286221924), remains failed. Both hosts caught the stale test hash for the intentionally changed regular catalog export. Windows also exposed its short-name temporary directory alias when the new fixture exercised the native path guard. The corrections are confined to tests. The catalogue comparison proved the same legacy policy and every prior regular route, with only the v11 identity and newly added route changing. The native fixture now creates its owned child under the canonical temporary directory. All 17 tests in the exact hosted Remux selection then passed locally.
+
+## Qualify flat chapters in Windows Time Range
+
+November 30, 2026 Cairo. The regular Windows 9.1 service uses `encode-windows-9.1-v13:2026-11-30:flat-chapter-range` for Keep Source H.265 CPU, slow, CRF 25 Matroska output in the measured video-only layout. Admission requires flat nonoverlapping chapters, one explicit `und` title each, a single progressive 30 fps H.264 High BT.709 track with 1 ms blocks and at most 1080p, and up to 32 chapter rows. The source cap is 120 seconds and 64 MiB with a 0.2 to 30 second selection. Other input shapes need their own qualification.
+
+Prepare joins the raw FFprobe chapter UID lexemes to the held native file. The native check rejects linked segments, extended chapter controls, foreign tag targets and inconsistent track fields. Start maps only the chapter table from a temporary Matroska carrier created exclusively in the job's reservation. An empty intersection maps no chapters. The held source, exact native staged chapter rows and timestamps, full decoded timing, provenance and protected publication all remain required. The native stage end must equal the complete decoded video end. The renderer shows the counts for the current prepared operation and after a confirmed save.
+
+| Requested Time Range | Expected and saved chapters | Verified video output |
+| --- | --- | --- |
+| 0.600001 to 1.999999 s | First scene, ID 9007199254740992, from 0 to 0.529999 s. Closing scene, ID 9007199254740993, from 0.859999 to 1.399998 s. | 41 frames, 1.400 s stored and decoded end |
+| 1.600 to 2.420 s with explicit audio Copy on the video-only source | Closing scene retains ID 9007199254740993 from 0 to 0.820 s. | 25 frames, 0.833 s stored and decoded end |
+| 1.170 to 1.410 s | No chapters. | 7 frames, 0.263 s stored and decoded end |
+
+The owned 224×112 test input had 75 frames. The 0 to 0.267 s request would have saved a chapter through 0.267 s with a 0.266 s video end. Prepare refused it and the output directory stayed empty. Separate prepared cancellation revoked the stale Start and cleared the planned chapter disclosure. On the final stock run, three Starts led to three protected saves, all 25 media children closed, the lease released and the runner recorded zero live owned children. An independent readback matched all three outputs and 129 exact source-module hashes. The source and held copy retained their original hashes.
+
+| Readback | SHA-256 |
+| --- | --- |
+| Native transport `f1d90d43-ab92-444a-9b8c-34aa35950745`, 11 closed children and no service Starts | `60fe68c3b6804eb4c6613ecefb501e7bfb3c8cd77aaafdc16fc679666a736c5e` |
+| First service prospectus `1fde79f2-765a-4cd9-8abb-7aca40054f14`, before the reviewed extra guards | `77455450e444f99e11f25fa26a3f3f11d6bbb731e4784eb768ec4b65a9489970` |
+| Reviewed service prospectus `d136b4ad-6abb-4f65-a716-45c0b50745f3` | `646db3b39f54fa87b5599b609195e6a419addeb6d0306123a727d4c7940567d5` |
+| Intermediate stock `dde0b39d-9615-44e6-829b-38a5417642be`, before the legacy probe compatibility correction | `9b927206a3b5e33d2b64e2fa457f9125953c866b3881ed62fc752ecc50655669` |
+| Standard factory `4af6578c-6e1a-4948-8fb4-68e84c782e13`, before the new module was normalized to repository line endings | `a8dec43ff27877cc8ca32a24d9ab48a39ca48ec1c8dd1c37efbd816e1f134755` |
+| Final standard-factory stock `59f8995a-9199-4822-b1a7-0a2692ecc02f` | `347b84460ece0116adeec2c5d101a3f462b5e4ee4d60e27d033687128922c66c` |
+
+The full service suite exposed a regression when an existing injected inspection left out the chapters array. Chapter admission now handles that shape before consulting the catalog. The updated service suite passed all 86 cases. The separate 341 focused chapter, ordinary, Resolve and workbench tests passed. All eight Linux source and package relocation checks passed with 180 current product pins and 195 application package rows. The tests cover service behavior and a simulated workbench. Visible Windows and clean Linux acceptance remain open.

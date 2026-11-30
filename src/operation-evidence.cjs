@@ -8,8 +8,9 @@ const { normalizeProbe } = require('./inspection.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireAacPacketRangeStageProof, requireAacPacketRangeIdentity, WINDOWS_AAC_PACKET_RANGE } = require('./operation-aac-range-source.cjs');
 const { sameStamp } = require('./source-identity.cjs');
+const { WINDOWS_CHAPTER_RANGE, requireChapterStageProof, requireChapterSourceIdentity } = require('./operation-chapter-range.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
-const { assertEncodeOperationPlan, describeEncodeSubRipRange, describeEncodeAacPacketRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
+const { assertEncodeOperationPlan, describeEncodeSubRipRange, describeEncodeAacPacketRange, describeEncodeChapterRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
@@ -229,9 +230,12 @@ async function compareAudioTimelines({ sourceRows, outputRows, sampleRate, sourc
 
 async function collectOperationEvidence(options) {
   exact(options, ['plan', 'sourceProbe', 'outputProbe', 'sourcePath', 'outputPath', 'stageDirectory', 'ffmpeg', 'ffprobe', 'run', 'signal', 'budget', 'timingQualification', ...(own(options, 'sourcePolicy') ? ['sourcePolicy'] : []),
-    ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : []), ...(own(options, 'aacRangeProof') ? ['aacRangeProof'] : [])], 'Main collector request');
+    ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : []), ...(own(options, 'aacRangeProof') ? ['aacRangeProof'] : []), ...(own(options, 'chapterProof') ? ['chapterProof'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
+  const chapterRange = sourcePolicy?.id === WINDOWS_CHAPTER_RANGE ? describeEncodeChapterRange(plan) : null;
+  const chapterProof = chapterRange ? requireChapterStageProof(chapterRange, options.chapterProof, outputPath) : null;
+  need(Boolean(chapterProof) === own(options, 'chapterProof'), 'A chapter stage proof belongs only to its own source policy.');
   const aacRange = sourcePolicy?.id === WINDOWS_AAC_PACKET_RANGE ? describeEncodeAacPacketRange(plan) : null;
   const aacProof = aacRange ? requireAacPacketRangeStageProof(aacRange, options.aacRangeProof, outputPath) : null;
   need(Boolean(aacProof) === own(options, 'aacRangeProof'), 'An AAC range stage proof belongs only to its own source policy.');
@@ -259,7 +263,8 @@ async function collectOperationEvidence(options) {
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
     const windowsLongFlac = approvedSource && sourcePolicy.id === WINDOWS_LONG_FLAC
       && sourcePolicy.rate === 60 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-    need(aacProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 150000000 || measuredNvenc || windowsLongFlac || windowsLongFullCopy
+    need(chapterProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 120000000
+      || aacProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 150000000 || measuredNvenc || windowsLongFlac || windowsLongFullCopy
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
@@ -338,6 +343,11 @@ async function collectOperationEvidence(options) {
     need(['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].every(key => String(sourceBefore[key]) === approvedSource[key]),
       'Source identity changed since proportional selection.', 'OPERATION_EVIDENCE_CHANGED');
   }
+  if (chapterProof) {
+    requireChapterSourceIdentity(chapterRange, { ...stamps(sourceBefore), canonicalPath: sourcePath });
+    need(outputBefore.nlink === 1n && sameStamp(chapterProof.identity, { ...stamps(outputBefore), canonicalPath: outputPath }),
+      'The output changed after its native chapter proof.', 'OPERATION_EVIDENCE_CHANGED');
+  }
   if (aacProof) {
     requireAacPacketRangeIdentity(aacRange, { ...stamps(sourceBefore), canonicalPath: sourcePath });
     need(outputBefore.nlink === 1n && sameStamp(aacProof.identity, { ...stamps(outputBefore), canonicalPath: outputPath }),
@@ -348,11 +358,11 @@ async function collectOperationEvidence(options) {
   const handles = [], spools = [], invocations = [];
   let spoolBytes = 0, completed = false;
   const receipt = { schema: VERSION, runtimeIdentity: plan.runtimeIdentity, planFingerprint: plan.planFingerprint, directory,
-    scope: aacProof ? 'complete-decoded-timing-and-native-aac-packet-range' : explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
+    scope: chapterProof ? 'complete-decoded-timing-and-exact-native-chapters' : aacProof ? 'complete-decoded-timing-and-native-aac-packet-range' : explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
       : plan.contract.audio.streams.some(stream => stream.mode === 'copy') ? 'complete-decoded-timing-and-copied-packet-identity'
         : 'complete-decoded-timing-and-selected-flac-pcm',
     publicationAuthorized: false, qualificationGranted: false,
-    cost: aacProof ? 'Sequential complete source/output timing and exact selected float32 AAC PCM. Main binds the independent native stage proof.' : explicitDiscard
+    cost: chapterProof ? 'Sequential complete source and output video timing with the exact native chapter stage.' : aacProof ? 'Sequential complete source/output timing and exact selected float32 AAC PCM. Main binds the independent native stage proof.' : explicitDiscard
       ? 'Sequential complete source and output timing, native Matroska clock inspection and complete output AAC decode to PCM. Main owns the total operation deadline.'
       : 'Sequential complete source/output timing decode; extra complete audio PCM decoding for FLAC. No original video prehash. timeoutMs and stream byte/row budgets apply per child; main owns the total operation deadline.',
     budget: { ...budget }, timingQualification: { ...timingQualification }, timelineComparisons: { video: null, audio: [] },
@@ -704,6 +714,7 @@ async function collectOperationEvidence(options) {
       decodedEvidence.audio.push(evidence);
     }
     if (aacRange) receipt.aacRangeProof = aacProof;
+    if (chapterRange) receipt.chapterProof = chapterProof;
     if (packetClock) decodedEvidence.containerClock = { representation: options.containerClockPolicy, streams: clockStreams,
       ...(explicitDiscard ? { nativeDurationTicks: receipt.explicitAacClock.durationTicks, discardPaddingNs: receipt.explicitAacClock.discardPaddingNs } : {}) };
     if (windowsFullCopy) decodedEvidence.copyClock = await observeFullCopyAacClock({
@@ -711,6 +722,7 @@ async function collectOperationEvidence(options) {
     });
     const sourceAfter = await binding(sourcePath), sourceDisposition = sourceChange(sourceBefore, sourceAfter);
     if (aacProof) requireAacPacketRangeIdentity(aacRange, { ...stamps(sourceAfter), canonicalPath: sourcePath });
+    if (chapterProof) requireChapterSourceIdentity(chapterRange, { ...stamps(sourceAfter), canonicalPath: sourcePath });
     need(sourceDisposition !== 'changed', 'Source content-related identity changed during evidence collection.', 'OPERATION_EVIDENCE_CHANGED');
     receipt.sourceAfter = stamps(sourceAfter); receipt.sourceIdentityDisposition = sourceDisposition;
     if (sourceDisposition === 'ctime-only') receipt.sourceIdentityWarning = 'Only ctime changed in the observed filesystem stamp. This is not proof of unchanged bytes; main must apply completed-source bounded-identity/warning policy. No cache, source or publication authority is granted.';

@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Windows Time Range chapters
+
+The standard Windows service now clips flat chapters for the measured video-only H.264 Matroska input. Both edges, a surviving second chapter and an empty intersection passed. The status row describes planned and saved chapter counts. Prepared Cancel cleared that disclosure and revoked Start. The older injected probe without chapter fields again passes after the compatibility correction. The final service, focused source tests and Linux plan readback passed. [Windows chapter range evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-flat-chapters-in-windows-time-range) · [Resolve regression](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-resolve-encode-after-chapter-range-integration)
+
 # 📘 Session checkpoint — November 30, 2026 — Faster first Windows inspection
 
 Ahmed asked to implement the measured improvements. Windows now uses four decoder threads on eligible Encode inputs and borrows the idle worker for longer single-file batches on a host with eight or more logical CPUs. The timed comparisons matched inspection evidence. A harness assertion assumed launch order followed call order. A corrected real Cancel test confirmed both children close, and a fresh Prepare and warm reuse passed. [Inspection evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#enable-faster-first-inspection-on-windows)

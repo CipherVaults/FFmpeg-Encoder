@@ -2079,6 +2079,30 @@ test('packet-aligned audio discloses signed edges only for the current plan or p
   assert.match(disclosure.textContent, /^Copied AAC packet boundaries/);
 });
 
+test('chapter counts follow a current range plan and a confirmed published output', async () => {
+  const range = { startUs: 600001, endUs: 1999999 };
+  const h = await processingHarness({ durationSeconds: 3, rangeLimitUs: 3000000, fileOverrides: [{ range }] });
+  const counts = { kept: 2, clipped: 2, removed: 0 };
+  const ready = h.snapshot();
+  ready.items[0].chapterRangeInfo = counts;
+  h.update(ready);
+  const detail = h.row(0).querySelector('[data-testid="chapter-range-info"]');
+  assert.equal(detail.hidden, false);
+  assert.equal(detail.textContent, 'Planned chapters. 2 kept, 2 clipped at the range edges, 0 outside the range.');
+  h.control(0, 'start').value = '0.8';
+  await h.control(0, 'start').emit('input');
+  assert.equal(detail.hidden, true);
+
+  const completed = h.snapshot('completed');
+  Object.assign(completed.items[0], { status: 'success', chapterRangeInfo: counts, outputDisposition: { published: false } });
+  h.update(completed);
+  assert.equal(detail.hidden, true);
+  completed.items[0].outputDisposition.published = true;
+  h.update({ ...completed, revision: completed.revision + 1 });
+  assert.equal(detail.hidden, false);
+  assert.equal(detail.textContent, 'Saved chapters. 2 kept, 2 clipped at the range edges, 0 outside the range.');
+});
+
 test('a finished changed-path row shows asked versus kept timing and the AAC delay as plain read-only text', async () => {
   const h = await processingHarness({ durationSeconds: 4, rangeLimitUs: 4000000 });
   const timing = { timeline: 'request-relative', requested: { startUs: 3000000, endUs: null }, resolved: { startUs: 3000000, endUs: 4000000 },

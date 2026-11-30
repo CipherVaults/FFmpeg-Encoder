@@ -946,6 +946,7 @@
     for (const entry of itemRows.values()) {
       renderSubtitleChanges(entry, showPlannedSubtitles);
       renderAacRangeEdges(entry, showPlannedSubtitles);
+      renderChapterRange(entry, showPlannedSubtitles);
     }
     putStatusChange('selected-count', `${selectedIds.size} selected · ${(snapshot.items || []).length} found`);
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
@@ -1193,6 +1194,14 @@
     const start = edges.start?.numerator, end = edges.end?.numerator;
     if (typeof start !== 'string' || typeof end !== 'string') { aacRangeDetail.hidden = true; aacRangeDetail.textContent = ''; return; }
     aacRangeDetail.textContent = `${prefix}. ${edge(edges.startDifferenceUs, start, 'Start')}. ${edge(edges.endDifferenceUs, end, 'End')}.`;
+  }
+
+  function renderChapterRange({ item, chapterRangeDetail }, showPlanned) {
+    const saved = item.status === 'success' && item.outputDisposition?.published === true;
+    const summary = saved || showPlanned && selectableStatuses.has(item.status) ? item.chapterRangeInfo : null;
+    chapterRangeDetail.hidden = !summary || ![summary.kept, summary.clipped, summary.removed]
+      .every(count => Number.isSafeInteger(count) && count >= 0 && count <= 32);
+    chapterRangeDetail.textContent = chapterRangeDetail.hidden ? '' : `${saved ? 'Saved chapters' : 'Planned chapters'}. ${summary.kept} kept, ${summary.clipped} clipped at the range edges, ${summary.removed} outside the range.`;
   }
 
   function renderSubtitleChanges(entry, showPlanned) {
@@ -1807,6 +1816,10 @@
     aacRangeDetail.className = 'file-detail';
     aacRangeDetail.dataset.testid = 'aac-range-edges';
     aacRangeDetail.hidden = true;
+    const chapterRangeDetail = document.createElement('div');
+    chapterRangeDetail.className = 'file-detail';
+    chapterRangeDetail.dataset.testid = 'chapter-range-info';
+    chapterRangeDetail.hidden = true;
     const subtitleDetails = document.createElement('div');
     const subtitleLabel = document.createElement('p'), subtitleList = document.createElement('ul');
     subtitleDetails.className = 'file-detail';
@@ -1898,7 +1911,7 @@
       const entry = itemRows.get(item.id);
       if (entry) loadEncodingDetails(entry);
     });
-    body.append(output, outputControls, outputNotice, summary, reason, timing, aacRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
+    body.append(output, outputControls, outputNotice, summary, reason, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
     details.append(name, body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
@@ -1920,7 +1933,7 @@
     untested.setAttribute('role', 'img');
     statusCell.append(status, untested);
     row.append(useCell, fileCell, statusCell);
-    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, aacRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],

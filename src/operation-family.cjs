@@ -11,8 +11,9 @@ const { ToolError } = require('./process-runner.cjs');
 const { validateSettings, selectVideo } = require('./media.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { resolveTimeRange, resolveAudio, resolveGeometry } = require('./operation-contract.cjs');
-const { assertEncodeOperationPlan, describeEncodeOperationSource, describeEncodeSubRipRange, describeEncodeAacPacketRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
+const { assertEncodeOperationPlan, describeEncodeOperationSource, describeEncodeSubRipRange, describeEncodeAacPacketRange, describeEncodeChapterRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
+const { WINDOWS_CHAPTER_RANGE, requireChapterRangeBinding, requireChapterSourceIdentity } = require('./operation-chapter-range.cjs');
 const { WINDOWS_AAC_PACKET_RANGE, AAC_PACKET_RANGE_CLOCK, AAC_PACKET_RANGE_SOURCE_LIMIT, requireAacPacketRangeBinding } =
   require('./operation-aac-range-source.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
@@ -82,7 +83,7 @@ const FAMILY = 'short-sdr-range-v1', MAX_EXTENT_US = 120000000, MAX_BYTES = 512 
 // frame of the video (as measured). No budget raised.
 const WINDOWS_FLAC_RANGE = 'windows-pcm-flac-range-v1';
 const isWindowsFlac = id => id === WINDOWS_FLAC_RANGE || id === WINDOWS_LONG_FLAC;
-const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_FLAC_RANGE, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY, WINDOWS_AAC_PACKET_RANGE]);
+const FULL = 'full-sdr-resize-copy-v1', FLAC = 'short-sdr-range-flac-v1', FULL_MIN_SECONDS = 10n, FULL_MAX_SECONDS = 31n, FAMILY_IDS = Object.freeze([FAMILY, FULL, FLAC, WINDOWS_FLAC_RANGE, WINDOWS_AAC_FAMILY, WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_SUBRIP_FAMILY, WINDOWS_AAC_PACKET_RANGE, WINDOWS_CHAPTER_RANGE]);
 const AAC_FRAME = Object.freeze({ n: 1024n, d: 48000n });
 const AMBIGUOUS = 'OPERATION_FAMILY_AMBIGUOUS';
 const INVALID = 'INVALID_OPERATION_QUALIFICATION', REQUIRED = 'OPERATION_QUALIFICATION_REQUIRED', STALE = 'OPERATION_QUALIFICATION_STALE';
@@ -203,8 +204,9 @@ function family(value) {
   const nvencClock = nvencAacClockForFamily(value.id);
   const explicitDiscard = windowsPcmAac || nvencClock !== null;
   const subRip = value.id === WINDOWS_SUBRIP_FAMILY, aacPacketRange = value.id === WINDOWS_AAC_PACKET_RANGE;
+  const chapterRange = value.id === WINDOWS_CHAPTER_RANGE;
   const endpoint = qualification(value.qualification, runtimeIdentity);
-  const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac || subRip || aacPacketRange, explicitDiscard);
+  const timing = timingQualification(value.timingQualification, runtimeIdentity, full || flac || subRip || aacPacketRange || chapterRange, explicitDiscard);
   need(aacPacketRange === (endpoint.containerDuration === AAC_PACKET_RANGE_CLOCK),
     'The native packet-range clock belongs solely to its measured family.');
   if (aacPacketRange) {
@@ -215,6 +217,11 @@ function family(value) {
       && timing.videoDurationUs <= 1067 && timing.audioTimelineUs === 0,
     'The packet-aligned AAC range requires the measured Windows CPU settings, untouched PCM and bounded clocks.');
   }
+  if (chapterRange) need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === 'h265-cpu' && config.preset === 'slow'
+    && config.quality === 25 && config.recipeId == null && endpoint.containerDuration === 'end-timestamp'
+    && endpoint.tolerances.videoTimestampUs <= 500 && endpoint.tolerances.durationUs === 0 && endpoint.tolerances.sampleCount === 0
+    && timing.videoDurationUs === 0 && timing.audioTimelineUs === 0,
+  'Chapter Time Range needs the qualified Windows CPU settings and exact native duration.');
   if (subRip) need(runtimeIdentity === REGULAR_WINDOWS_PAIR && config.profileId === 'h265-cpu'
     && endpoint.containerDuration === 'end-timestamp' && Object.values(endpoint.tolerances).every(value=>value===0)
     && timing.videoDurationUs === 0 && timing.audioTimelineUs === 0,
@@ -582,6 +589,12 @@ function boundSource(value, familyId, scopeOnly = false) {
       && span >= 500000 && span <= 30000000,
     'The measured packet-aligned AAC range requires a 0.5–30 second selection from a source of up to 150 seconds.');
     facts = { rate: 30, held };
+  } else if (familyId === WINDOWS_CHAPTER_RANGE) {
+    const held = describeEncodeChapterRange(plan);
+    requireChapterRangeBinding(held, { file: source.canonicalPath, requestRange: plan.contract.request.range,
+      probeFingerprint: fingerprint, runtimeIdentity });
+    requireChapterSourceIdentity(held, source);
+    facts = { rate: 30, held };
   } else {
     facts = familyId === WINDOWS_SUBRIP_FAMILY ? subRipSourceFacts(plan, probe, BigInt(source.size))
       : sourceFacts(probe, BigInt(source.size), proportional, familyId, runtimeIdentity);
@@ -592,7 +605,7 @@ function boundSource(value, familyId, scopeOnly = false) {
 }
 // Binds one family's own scope to bindings already read once; options are never re-read.
 function forFamily(base, familyId) {
-  const request = [WINDOWS_SUBRIP_FAMILY, WINDOWS_AAC_PACKET_RANGE].includes(familyId) ? base.plan.contract.request
+  const request = [WINDOWS_SUBRIP_FAMILY, WINDOWS_AAC_PACKET_RANGE, WINDOWS_CHAPTER_RANGE].includes(familyId) ? base.plan.contract.request
     : requestScope(base.plan.contract.request, base.facts, base.plan.contract, familyId);
   if (proportionalId(familyId)) {
     const sourceExtentUs = extentUs(maximum(maximum(base.facts.extents.video, base.facts.extents.audio), base.facts.extents.container));
@@ -702,6 +715,13 @@ class OperationFamilySelector {
       need(selected.plan === current.plan && same(selected.state, current.state), 'The exact plan, source, probe, runtime, environment, settings, request or budget changed.'); return selected.result; });
   }
   invalidate(diagnosticReason) { need(typeof diagnosticReason === 'string' && /^[\x20-\x7e]{1,512}$/.test(diagnosticReason) && diagnosticReason.trim(), 'Invalidation requires a bounded diagnostic reason.'); this.#epoch++; }
+  offersChapterRange({ request, settings: requested, runtimeIdentity }) {
+    return request?.range != null && request.operation === 'encode' && request.target === 'matroska'
+      && request.resolution === 'source' && request.hdrPolicy === 'preserve' && request.aacBitrateKbps === null
+      && request.omissionRequestIds.length === 0 && requested.recipeId == null
+      && this.#families.some(family => family.id === WINDOWS_CHAPTER_RANGE && family.runtimeIdentity === runtimeIdentity
+        && requested.profileId === family.settings.profileId && requested.preset === family.settings.preset && requested.quality === family.settings.quality);
+  }
   offersAacPacketRange({ request, settings: requested, runtimeIdentity }) {
     return request?.range != null && request.operation === 'encode' && request.target === 'matroska'
       && request.resolution === 'source' && request.hdrPolicy === 'preserve' && request.audioPolicy === 'copy'
@@ -795,6 +815,16 @@ class OperationFamilySelector {
         && evidence.planFingerprint === selected.state.planFingerprint && evidence.sourcePath === selected.state.sourceIdentity.canonicalPath, 'Complete source collection must bind this exact plan, runtime and source path.');
       record(evidence.completeSource, ['video', 'audio']);
       const video = evidence.completeSource.video, facts = selected.facts, full = selected.state.familyId === FULL, proportional = proportionalId(selected.state.familyId);
+      if (selected.state.familyId === WINDOWS_CHAPTER_RANGE) {
+        const audio = list(evidence.completeSource.audio, 1, 'Complete chapter source audio');
+        need(audio.length === 0 && video.frames === facts.held.completeVideoFrames && rational(video.firstTime, true).n === 0n
+          && compare(rational(video.endTime, true), rat(BigInt(facts.held.durationMs), 1000n)) === 0n
+          && ['maximumNominalCadenceErrorUs', 'maximumNominalDurationErrorUs', 'maximumNominalPhaseErrorUs']
+            .every(key => Number.isInteger(video[key]) && video[key] >= 0 && video[key] <= 667)
+          && video.properties?.policy === WINDOWS_CHAPTER_RANGE && video.properties.framesChecked === video.frames,
+        'The whole decoded video must match the held native chapter source, with no audio.');
+        return true;
+      }
       if (selected.state.familyId === WINDOWS_AAC_PACKET_RANGE) {
         const { held } = facts, audio = list(evidence.completeSource.audio, 1, 'Complete packet-range source audio');
         need(video.frames === held.sourceVideoFrames && rational(video.firstTime, true).n === 0n

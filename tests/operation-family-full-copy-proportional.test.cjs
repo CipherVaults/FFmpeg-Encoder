@@ -167,7 +167,7 @@ test('Windows Full copy uses the default factory to derive longer CPU budgets wi
     const longer = candidate(duration);
     assert.deepEqual(service.resolveEncodeControls(longer.plan, settings), { budget: null, executionBudgetMs: EXECUTION_BUDGET_MS });
     const selected = selection(longer);
-    assert.equal(selected.policyIdentity, 'encode-windows-9.1-v12:2026-11-30:packet-aligned-aac-range');
+    assert.equal(selected.policyIdentity, 'encode-windows-9.1-v13:2026-11-30:flat-chapter-range');
     assert.equal(selected.sourcePolicy.id, WINDOWS_LONG_FULL_COPY);
     assert.equal(isProportionalFamilySelection(selected, longer.plan), true);
     assert.equal(selected.qualification.tolerances.sampleCount, 0);

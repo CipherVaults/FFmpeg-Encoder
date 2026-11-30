@@ -5,7 +5,7 @@ const {parseProbeJson}=require('./inspection.cjs');
 const {clipChapters,CHAPTER_LIMIT}=require('./operation-chapters.cjs');
 const fail=(code,msg)=>{throw Object.assign(new Error(msg),{code});};
 const MAX_RAW_BYTES=2*1024*1024, FIELDS=['id','start','end'];
-function clipMatroskaProbeChapters(raw, interval, targetTimeBase) {
+function readMatroskaProbeChapters(raw) {
   if(typeof raw!=='string'||!raw.length||raw.length>MAX_RAW_BYTES||Buffer.byteLength(raw)>MAX_RAW_BYTES)
     fail('CHAPTER_PROBE_LIMIT','Chapter extraction needs a bounded original FFprobe JSON report.');
   // Retain the existing duplicate-key and provenance checks; in particular, do not
@@ -41,6 +41,11 @@ function clipMatroskaProbeChapters(raw, interval, targetTimeBase) {
       }
     });
   }
-  return clipChapters({chapters:p.chapters,interval,targetTimeBase});
+  return p.chapters;
 }
-module.exports={clipMatroskaProbeChapters};
+
+function clipMatroskaProbeChapters(raw, interval, targetTimeBase) {
+  return clipChapters({ chapters: readMatroskaProbeChapters(raw), interval, targetTimeBase });
+}
+
+module.exports = { readMatroskaProbeChapters, clipMatroskaProbeChapters };

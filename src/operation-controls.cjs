@@ -15,6 +15,7 @@ const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { WINDOWS_AAC_PACKET_RANGE, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
+const { WINDOWS_CHAPTER_RANGE } = require('./operation-chapter-range.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_AAC_FAMILY, WINDOWS_NVENC_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS,
   WINDOWS_NVENC_LONG_AAC_FAMILY, WINDOWS_NVENC_LONG_AAC_CLOCK } = require('./operation-aac-discard-clock.cjs');
@@ -105,6 +106,15 @@ const WINDOWS_SUBRIP_RANGE = Object.freeze({
   evidenceIds:Object.freeze([SUBRIP_EXACT,'8c90d6bf-4eba-4c5b-b6e9-c6b17c85d992:off-frame-range',
     'fa4e43fb-3bd7-4fe7-ab45-1d8d6d26832d:stereo','a6bb64f8-12b3-4a27-aa4b-649d9e1c3bac:720p-stereo']),
 });
+function windowsChapterRangeFamily(evidenceId, ...supportingEvidence) {
+  return Object.freeze({ id: WINDOWS_CHAPTER_RANGE, runtimeIdentity: REGULAR_WINDOWS_PAIR, environment: null, settings: RESIZE_SETTINGS,
+    budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS,
+    qualification: Object.freeze({ evidenceId, runtimeIdentity: REGULAR_WINDOWS_PAIR, containerDuration: 'end-timestamp',
+      tolerances: Object.freeze({ videoTimestampUs: 500, audioTimestampUs: 0, avSyncUs: 0, durationUs: 0, sampleCount: 0 }) }),
+    timingQualification: Object.freeze({ evidenceId, runtimeIdentity: REGULAR_WINDOWS_PAIR, videoDurationUs: 0, audioTimelineUs: 0, aac: null }),
+    evidenceIds: Object.freeze([evidenceId, ...supportingEvidence]) });
+}
+
 function windowsAacPacketRangeFamily(evidenceId, ...supportingEvidence) {
   return Object.freeze({
     id: WINDOWS_AAC_PACKET_RANGE, runtimeIdentity: REGULAR_WINDOWS_PAIR, environment: null, settings: RESIZE_SETTINGS,
@@ -146,12 +156,14 @@ function windowsFlacRange(settings, environment, primary, companion, resourceBin
 }
 
 const REGULAR_WINDOWS_ENCODE = Object.freeze({
-  policyIdentity: 'encode-windows-9.1-v12:2026-11-30:packet-aligned-aac-range',
+  policyIdentity: 'encode-windows-9.1-v13:2026-11-30:flat-chapter-range',
   families: Object.freeze([
     resizeFamily(UHD_FULL_FAMILY_ID, UHD_FULL_RESOURCE_POLICY, 'uhd-full', '7a86e7e6-296b-4b7a-b478-171b58c6263a'),
     resizeFamily(RESIZE_1440_FAMILY_ID, RESIZE_1440_RESOURCE_POLICY, '1440p-range', '382855fe-cf94-41e2-a4a7-cf30ccf58a78'),
     WINDOWS_AAC_RANGE,
     WINDOWS_SUBRIP_RANGE,
+    windowsChapterRangeFamily('windows-q06:sha256:646db3b39f54fa87b5599b609195e6a419addeb6d0306123a727d4c7940567d5',
+      'windows-q06-carrier:sha256:60fe68c3b6804eb4c6613ecefb501e7bfb3c8cd77aaafdc16fc679666a736c5e'),
     windowsAacPacketRangeFamily(
       'windows-q04:sha256:d4d4e1856b0e07988724ff140ad0f64c6ae4b20d4aeaa7d35946864cfdbe4fe2',
       'windows-q04-long-saved-case:sha256:f03fdd9afa261b2e0ac355327ec59b7d2012253cd4f2a3797245087483a2764b',
@@ -228,4 +240,4 @@ function createOperationControls({ runtime, stateDir, families, policyIdentity,
     // operation without preventing ordinary Full application startup.
     operationStorage: () => openEvidenceStorage({ root: path.join(stateDir, 'operation-evidence') }) };
 }
-module.exports = { windowsAacPacketRangeFamily, createOperationControls, EVIDENCE_BUDGET, EXECUTION_BUDGET_MS };
+module.exports = { windowsChapterRangeFamily, windowsAacPacketRangeFamily, createOperationControls, EVIDENCE_BUDGET, EXECUTION_BUDGET_MS };

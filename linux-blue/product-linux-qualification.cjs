@@ -129,12 +129,12 @@ const SOURCE_PINS = {
     "sha256": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901"
   },
   "src/encode-operation.cjs": {
-    "bytes": 73694,
-    "sha256": "54ca9536192c3a2c6d9fa937a4816a9865fbb9c487ad862141d6e8412867ab7a"
+    "bytes": 77537,
+    "sha256": "7f2590ca81ecaf1864063e0f1a78f11b4f2d714d7a04bc1ea575202959e2cc20"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 10680,
-    "sha256": "f5c04b85b9931bf787bae9a02e973379b14cbbdd307df78fabeaadc7bed440fd"
+    "bytes": 11146,
+    "sha256": "833afa2a531336ec713db5cfb7574e795d7f09c91503f008c100f44235318167"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -157,8 +157,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 190038,
-    "sha256": "1648349be12580860c029c360c34b330d9d6607178b83e4793a58800bfb13c71"
+    "bytes": 194958,
+    "sha256": "7ec1972993598e77662d5340bd54617e62d1dc8a5c5f9959dcfde1bfc2bdd221"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -284,6 +284,18 @@ const SOURCE_PINS = {
     "bytes": 12263,
     "sha256": "44fb69d9934d57f220b6d948178147ea7a76f31590bbc96dbf676eeb66dabcea"
   },
+  "src/operation-chapter-probe.cjs": {
+    "bytes": 2942,
+    "sha256": "482f5397039afe3956cbcb903c8a827208465f719012e37a58a70b19a53a1fc2"
+  },
+  "src/operation-chapter-range.cjs": {
+    "bytes": 22443,
+    "sha256": "a355bbf5f86fc8ae342ee8e69a06293cbc81adae3a8d990a5688274d59bfaf06"
+  },
+  "src/operation-chapters.cjs": {
+    "bytes": 8673,
+    "sha256": "b2c5ac0491cca29ea129966812b388bf2c2fa0046e97065bf2e1e2f66e277696"
+  },
   "src/operation-aac-range-source.cjs": {
     "bytes": 23683,
     "sha256": "02b035bfe047ec99026b8658582d8700ab346e04706f1e6cecb7c6ef05f45f26"
@@ -301,20 +313,20 @@ const SOURCE_PINS = {
     "sha256": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d"
   },
   "src/operation-controls.cjs": {
-    "bytes": 16558,
-    "sha256": "0df4e89f956539438a391ee6c4a833f0452c5ccd52e3104db6596dcad1060489"
+    "bytes": 17623,
+    "sha256": "f6c76942a46bb6bb50e73f87922ddf92f55aa482c4c3bcacb522f0fb6d8fba0c"
   },
   "src/operation-draft.cjs": {
     "bytes": 9030,
     "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
   },
   "src/operation-evidence.cjs": {
-    "bytes": 64747,
-    "sha256": "16b2ed16619c0ff079b60d69a383e8d2cfd1041edad2b7c906db803e2ed9c644"
+    "bytes": 66123,
+    "sha256": "72cf90d554af2675f9e874fae95db964e22530bc70dfa90d0230f73aa9914d21"
   },
   "src/operation-family.cjs": {
-    "bytes": 78332,
-    "sha256": "41be00b29f259aea55c5a3fde5341d048df94828a36032bc3ab773017ee10ca3"
+    "bytes": 80974,
+    "sha256": "aff4e15e7088fec8472faf51e057cdcff2484f45e4a1db0ca7758e04eee97959"
   },
   "src/operation-names.cjs": {
     "bytes": 1511,
@@ -541,8 +553,8 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/renderer.js": {
-    "bytes": 176695,
-    "sha256": "dedb17df3d56539ba5d60849b8b4584438425ec7c88dd95adfda32a41903f2ed"
+    "bytes": 177690,
+    "sha256": "0efb9f43a0287d6df0c9fc97a09ecd388087cd7bbbf6791af95a3c53c422b239"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,

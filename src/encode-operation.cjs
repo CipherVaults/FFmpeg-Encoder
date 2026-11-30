@@ -15,6 +15,8 @@ const { isWindowsNvencAacClock, WINDOWS_NVENC_AAC_SETTINGS,
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
 const { readFileStamp } = require('./source-identity.cjs');
+const { heldChapterVideoEvidence, requireChapterRangeBinding, consumeChapterRangeCarrier, requireChapterStageProof } =
+  require('./operation-chapter-range.cjs');
 const { requireAacPacketRangeBinding, consumeAacPacketRangeCarrier, requireAacPacketRangeStageProof, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
 const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
 const PACKET_CLOCK = 'matroska-packet-end-plus-codec-delay';
@@ -31,6 +33,7 @@ const plans = new WeakMap();
 const subRipCarriers = new WeakMap();
 const SUBRIP_INPUT = '<main-owned subtitle input assigned at start>';
 const AAC_RANGE_INPUT = '<main-owned AAC packet range input assigned at start>';
+const CHAPTER_RANGE_INPUT = '<main-owned chapter input assigned at start>';
 const own = (value, key) => Object.hasOwn(value, key);
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -187,24 +190,32 @@ function buildCompatibility(options) {
 }
 
 function buildEncodeOperation(options) {
-  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection', 'subRipRange', 'aacPacketRange'];
+  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection', 'subRipRange', 'aacPacketRange', 'chapterRange'];
   record(options, allowed, ['input', 'output', 'settings', 'inspection', 'request'], 'Encode operation');
-  const { input, output, outputId, generationDescription, runtimeIdentity = null, subRipRange, aacPacketRange } = options;
+  const { input, output, outputId, generationDescription, runtimeIdentity = null, subRipRange, aacPacketRange, chapterRange } = options;
   record(options.inspection, ['probe', 'color', 'duration', 'evidence', 'summary', 'warnings', 'sampling', 'cache'], ['probe', 'color'], 'Inspection');
   if (own(options, 'preservationSelection')) {
-    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined || subRipRange !== undefined || aacPacketRange !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
+    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined || subRipRange !== undefined || aacPacketRange !== undefined || chapterRange !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
     require('./encode-preservation.cjs').assertEncodePreservationBuilder(options.preservationSelection,
       { probe: options.inspection.probe, input: options.input, settings: options.settings, request: options.request, runtimeIdentity: options.runtimeIdentity });
     return buildCompatibility(options);
   }
   if (ordinaryRequest(options.request)) {
     if (options.identityOrientationQualification !== undefined) fail('INVALID_ENCODE_OPERATION', 'Keep Source does not consume an orientation override.');
-    if (subRipRange !== undefined || aacPacketRange !== undefined) fail('INVALID_ENCODE_OPERATION', 'Full Keep Source does not consume a range carrier.');
+    if (subRipRange !== undefined || aacPacketRange !== undefined || chapterRange !== undefined) fail('INVALID_ENCODE_OPERATION', 'Full Keep Source does not consume a range carrier.');
     return buildCompatibility(options);
   }
   const probe = normalizeProbe(options.inspection.probe), color = structuredClone(options.inspection.color);
   const settings = validateSettings(options.settings), video = selectVideo(probe), mapped = mappedStreams(probe, video);
-  const videoEvidence = structuredClone(probe.mediaEvidence.streams.find(stream => stream.index === video.index));
+  let videoEvidence = structuredClone(probe.mediaEvidence.streams.find(stream => stream.index === video.index));
+  if (chapterRange !== undefined) {
+    requireChapterRangeBinding(chapterRange, { file: input, requestRange: options.request.range, probeFingerprint: hash(probe), runtimeIdentity });
+    if (subRipRange !== undefined || aacPacketRange !== undefined || options.request.resolution !== 'source'
+        || options.request.hdrPolicy !== 'preserve' || mapped.length !== 1
+        || settings.profileId !== 'h265-cpu' || settings.preset !== 'slow' || settings.quality !== 25 || settings.recipeId != null)
+      fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter Time Range needs the qualified Windows CPU Keep Source operation.');
+    videoEvidence = heldChapterVideoEvidence(videoEvidence, chapterRange.durationMs);
+  }
   let subtitleInputIndex;
   if (subRipRange !== undefined) {
     requireSubRipFileRangeBinding(subRipRange, { input, range: options.request.range, probeFingerprint: hash(probe) });
@@ -292,7 +303,17 @@ function buildEncodeOperation(options) {
       args.splice(args.indexOf('-map'), 0, '-protocol_whitelist', 'file', '-format_whitelist', 'matroska', '-i', SUBRIP_INPUT);
       requirements.push('complete-held-subrip-range-transcript-and-clipped-cue-disclosure');
     }
-    if (isRange && probe.chapters.length) fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter intersection/rebasing must be qualified before this range can be prepared.');
+    if (chapterRange) {
+      const mapping = args.indexOf('-map_chapters');
+      if (mapping < 0 || args[mapping + 1] !== '0' || args.lastIndexOf('-map_chapters') !== mapping)
+        fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The chapter range requires one canonical input chapter mapping.');
+      args[mapping + 1] = chapterRange.chapters.length ? '1' : '-1';
+      if (chapterRange.chapters.length)
+        args.splice(args.indexOf('-map'), 0, '-protocol_whitelist', 'file', '-format_whitelist', 'matroska', '-i', CHAPTER_RANGE_INPUT);
+      requirements.push('exact-native-source-and-rebased-chapter-table');
+    } else if (isRange && probe.chapters.length) {
+      fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter intersection/rebasing must be qualified before this range can be prepared.');
+    }
     if (aacPacketRange !== undefined) {
       requireAacPacketRangeBinding(aacPacketRange, { file: input, requestRange: contract.request.range, probeFingerprint: hash(probe), runtimeIdentity });
       const [audio] = contract.audio.streams;
@@ -401,9 +422,10 @@ function buildEncodeOperation(options) {
   const result = freeze({ version: ENCODE_OPERATION_VERSION, args, contract, expectedOutput: expected, compatibilityPath,
     runtimeIdentity, planFingerprint: hash({ settings, probe, color, request: contract.request, runtimeIdentity, outputId: outputId ?? null,
       ...(isRange ? { timestampOrigins } : {}), ...(subRipRange ? { subtitleInputIndex, source:subRipRange.sourceSha256, carrier:subRipRange.carrierSha256 } : {}),
-      ...(aacPacketRange ? { aacSource: aacPacketRange.sourceSha256, aacRange: aacPacketRange.audio } : {}) }),
+      ...(aacPacketRange ? { aacSource: aacPacketRange.sourceSha256, aacRange: aacPacketRange.audio } : {}),
+      ...(chapterRange ? { chapterSource: chapterRange.sourceSha256, chapters: chapterRange.chapters } : {}) }),
     qualificationRequirements: requirements, executionAuthority: 'main-owned-prepared-plan-required' });
-  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration, ...(subRipRange ? { subRipRange } : {}), ...(aacPacketRange ? { aacPacketRange } : {}) });
+  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration, ...(subRipRange ? { subRipRange } : {}), ...(aacPacketRange ? { aacPacketRange } : {}), ...(chapterRange ? { chapterRange } : {}) });
   return result;
 }
 
@@ -558,9 +580,11 @@ function operationTiming(plan, video, audio) {
 function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
   const errors = [], warnings = [];
   try {
-    record(options, ['qualification', 'decodedEvidence', 'resolveEvidence', 'aacRangeProof'], [], 'Output-validation options');
+    record(options, ['qualification', 'decodedEvidence', 'resolveEvidence', 'aacRangeProof', 'chapterProof'], [], 'Output-validation options');
     const state = plans.get(plan);
     if (!state) fail('INVALID_OPERATION_VALIDATION', 'Output validation requires the genuine immutable main-built plan.');
+    if (own(options, 'chapterProof') && !state.chapterRange)
+      fail('INVALID_OPERATION_VALIDATION', 'A chapter stage proof belongs only to its own operation.');
     const output = normalizeProbe(rawOutputProbe);
     const input = structuredClone(state.probe), inputVideo = selectVideo(input), actualVideo = selectVideo(output);
     if (plan.validationMode === 'full-preservation-selection') {
@@ -626,6 +650,12 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
         }
         aacProof = requireAacPacketRangeStageProof(state.aacPacketRange, options.aacRangeProof);
       }
+      const chapterProof = state.chapterRange ? requireChapterStageProof(state.chapterRange, options.chapterProof) : null;
+      const decodedVideo = options.decodedEvidence?.video;
+      if (chapterProof && (output.format.format_name !== 'matroska,webm' || output.streams.length !== 1
+          || chapterProof.frames !== decodedVideo?.outputFrameCount
+          || chapterProof.durationMs * 1000 !== decodedVideo?.lastOutputPtsUs + decodedVideo?.lastOutputDurationUs))
+        fail('ENCODE_CHAPTER_STAGE', 'The checked chapters and complete video must belong to the same Matroska stage.');
       decoded = decodedEvidence(options.decodedEvidence, plan, qualified, errors, warnings, aacProof);
       // Reuse the established metadata/stream/color validator against the
       // explicitly transformed expectation. Its old blanket duration/FPS check
@@ -645,13 +675,13 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
         const storedTail = decoded.copyClock?.codedDefaultDuration ? item.discardPaddingSamples : 0;
         return Math.round(item.lastOutputEndUs + (item.encoderDelaySamples + storedTail) * 1000000 / rate);
       }));
-      const expectedDurationUs = aacProof ? aacProof.video.durationTicks * 1000 : usesPacketClock(qualified.containerDuration) ? decoded.containerEndUs : qualified.containerDuration === COPY_CLOCK ? copyEnd()
+      const expectedDurationUs = chapterProof ? chapterProof.durationMs * 1000 : aacProof ? aacProof.video.durationTicks * 1000 : usesPacketClock(qualified.containerDuration) ? decoded.containerEndUs : qualified.containerDuration === COPY_CLOCK ? copyEnd()
         : qualified.containerDuration === 'span' ? decoded.maximumEndUs - decoded.minimumStartUs : decoded.maximumEndUs;
       const containerDuration = Number(output.format.duration);
       if (decoded.copyClock && Math.round(containerDuration * 1000000) !== decoded.copyClock.durationTicks * 1000) {
         errors.push('Reported container duration differs from its native stored AAC clock.');
       }
-      if (!Number.isFinite(containerDuration) || containerDuration <= 0 || Math.abs((aacProof ? Math.round(containerDuration * 1000000) : containerDuration * 1000000) - expectedDurationUs) > qualified.tolerances.durationUs) errors.push('Container duration differs from decoded full output extent beyond the measured tolerance.');
+      if (!Number.isFinite(containerDuration) || containerDuration <= 0 || Math.abs((aacProof || chapterProof ? Math.round(containerDuration * 1000000) : containerDuration * 1000000) - expectedDurationUs) > qualified.tolerances.durationUs) errors.push('Container duration differs from decoded full output extent beyond the measured tolerance.');
       const expectedSar = plan.contract.geometry.output.sampleAspectRatio;
       if (expectedSar) {
         const sar = rationalNumber(actualVideo.sample_aspect_ratio), expected = rat(expectedSar);
@@ -687,6 +717,9 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
         }
       }
     }
+    if (state.chapterRange) input.chapters = state.chapterRange.chapters.map(row => ({
+      id: row.id, time_base: '1/1000000000', start: row.start, end: row.end, tags: { title: row.title },
+    }));
     const legacy = validateOutput({ probe: input, color: state.color, duration: plan.compatibilityPath ? state.duration : null }, output, state.settings);
     errors.push(...legacy.errors);
     if (plan.expectedOutput.outputId) {
@@ -724,6 +757,11 @@ function assertEncodeOperationPlan(plan, bindings) {
 function describeEncodeOperationSource(plan) {
   assertEncodeOperationPlan(plan);
   return freeze(structuredClone(plans.get(plan).probe));
+}
+
+function describeEncodeChapterRange(plan) {
+  assertEncodeOperationPlan(plan);
+  return plans.get(plan).chapterRange ?? null;
 }
 
 function describeEncodeAacPacketRange(plan) {
@@ -813,7 +851,14 @@ async function resolveEncodeAacRangeInvocation(plan, { stage, outputFolder, tele
   return resolveBoundEncodeInvocation(plan, { output: stage.file, telemetry }, null, file);
 }
 
-function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier, aacCarrierFile = null) {
+async function resolveEncodeChapterRangeInvocation(plan, { stage, outputFolder, telemetry, chapterCarrier, signal }) {
+  const range = describeEncodeChapterRange(plan);
+  if (!range) fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The original chapter range plan is required.');
+  const carrier = await consumeChapterRangeCarrier(range, chapterCarrier, { stage, outputFolder, signal });
+  return resolveBoundEncodeInvocation(plan, { output: stage.file, telemetry }, null, null, carrier);
+}
+
+function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier, aacCarrierFile = null, chapterCarrier = null) {
   assertEncodeOperationPlan(plan);
   const state = plans.get(plan);
   if (!state.instrumentation || typeof output !== 'string' || !path.isAbsolute(output) || /[\0\r\n]/.test(output)) {
@@ -823,7 +868,9 @@ function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier, aacC
     fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'Only this prepared Encode job’s original unused subtitle carrier can resolve its input.');
   if (Boolean(state.aacPacketRange) !== Boolean(aacCarrierFile))
     fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'The original AAC carrier must bind this range invocation.');
-  const stageDirectory = carrier ? carrier.reservation.directory : aacCarrierFile ? path.dirname(aacCarrierFile) : null;
+  if (Boolean(state.chapterRange) !== Boolean(chapterCarrier))
+    fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The original chapter carrier must bind this range invocation.');
+  const stageDirectory = chapterCarrier?.directory ?? (carrier ? carrier.reservation.directory : aacCarrierFile ? path.dirname(aacCarrierFile) : null);
   const actual = assertTelemetryBinding(telemetry, { runtimeIdentity: plan.runtimeIdentity,
     planFingerprint: plan.planFingerprint, streams: state.instrumentation.streams, ...(stageDirectory ? { stageDirectory } : {}) });
   const paths = state.instrumentation.streams.map((_, index) => actual[index * 4 + 1]);
@@ -831,6 +878,7 @@ function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier, aacC
   const args = plan.args.map(value => {
     if (value === SUBRIP_INPUT) return carrier.file;
     if (value === AAC_RANGE_INPUT) return aacCarrierFile;
+    if (value === CHAPTER_RANGE_INPUT) return chapterCarrier.file;
     const index = state.instrumentation.placeholders.indexOf(value); return index < 0 ? value : paths[index];
   });
   args[args.length - 1] = output; return freeze(args);
@@ -874,6 +922,6 @@ function validateEncodeOperationTelemetry(plan, telemetry, evidence) {
     doesNotEstablish: ['video-pixel-identity', 'lossless-audio-identity', 'last-video-frame-duration', 'output-or-publication-validity'] });
 }
 
-module.exports = { describeEncodeAacPacketRange, resolveEncodeAacRangeInvocation, ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
+module.exports = { describeEncodeChapterRange, resolveEncodeChapterRangeInvocation, describeEncodeAacPacketRange, resolveEncodeAacRangeInvocation, ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
   withEncodeOperationTelemetry, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier, resolveEncodeOperationInvocation,
   resolveEncodeSubRipInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource, describeEncodeSubRipRange };

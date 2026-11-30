@@ -63,12 +63,12 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/candidate-runtime.cjs": "92b8b5169302bfe0225ea5d5ca4802cec62c239b367605ce6f400f19eb0b50a9",
   "src/container-clock.cjs": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7",
   "src/diagnostics.cjs": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901",
-  "src/encode-operation.cjs": "54ca9536192c3a2c6d9fa937a4816a9865fbb9c487ad862141d6e8412867ab7a",
+  "src/encode-operation.cjs": "7f2590ca81ecaf1864063e0f1a78f11b4f2d714d7a04bc1ea575202959e2cc20",
   "src/encode-preservation-producers.cjs": "0fd773d1bb0c0fab1af9d28861d80107e5e34809d7f3057467882d83f6f0de76",
   "src/encode-preservation-workspace.cjs": "9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a",
   "src/encode-preservation.cjs": "4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
-  "src/encoder-service.cjs": "1648349be12580860c029c360c34b330d9d6607178b83e4793a58800bfb13c71",
+  "src/encoder-service.cjs": "7ec1972993598e77662d5340bd54617e62d1dc8a5c5f9959dcfde1bfc2bdd221",
   "src/inspection-cache.cjs": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f",
   "src/inspection.cjs": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6",
   "src/ipc.cjs": "4342a871911f5d345d61d4764e7eb4e6c4554102226ea805f8e1c03c6aa564de",
@@ -76,12 +76,15 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/media-evidence.cjs": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502",
   "src/media.cjs": "302f405f817109afb1865925767564ab363d10fd4de701764b57cb0a5499bb07",
   "src/operation-contract.cjs": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d",
+  "src/operation-chapter-probe.cjs": "482f5397039afe3956cbcb903c8a827208465f719012e37a58a70b19a53a1fc2",
+  "src/operation-chapter-range.cjs": "a355bbf5f86fc8ae342ee8e69a06293cbc81adae3a8d990a5688274d59bfaf06",
+  "src/operation-chapters.cjs": "b2c5ac0491cca29ea129966812b388bf2c2fa0046e97065bf2e1e2f66e277696",
   "src/operation-aac-range-source.cjs": "02b035bfe047ec99026b8658582d8700ab346e04706f1e6cecb7c6ef05f45f26",
   "src/operation-packet-range.cjs": "4c32b522832308c35a58ecbe9ae5b888544f28795a8ec9b20d6efde02ba53763",
-  "src/operation-family.cjs": "41be00b29f259aea55c5a3fde5341d048df94828a36032bc3ab773017ee10ca3",
-  "src/operation-controls.cjs": "0df4e89f956539438a391ee6c4a833f0452c5ccd52e3104db6596dcad1060489",
+  "src/operation-family.cjs": "aff4e15e7088fec8472faf51e057cdcff2484f45e4a1db0ca7758e04eee97959",
+  "src/operation-controls.cjs": "f6c76942a46bb6bb50e73f87922ddf92f55aa482c4c3bcacb522f0fb6d8fba0c",
   "src/operation-draft.cjs": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a",
-  "src/operation-evidence.cjs": "16b2ed16619c0ff079b60d69a383e8d2cfd1041edad2b7c906db803e2ed9c644",
+  "src/operation-evidence.cjs": "72cf90d554af2675f9e874fae95db964e22530bc70dfa90d0230f73aa9914d21",
   "src/operation-names.cjs": "185a019d034db77c0e6c4f06ffc7a4d32817296cf394f1fe6b8ede383977e56c",
   "src/operation-runtime.cjs": "c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c",
   "src/output-access.cjs": "52e5ab6793ce5ea493fcc922d49dad3d25202cff50aaaca953a919bb5b1d8d0c",
@@ -96,7 +99,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/source-identity.cjs": "fe6f73342936aa70ed6bbda98348da6fb892d05ddb566ee6d1664ba3f38e42bd",
   "src/storage-eligibility.cjs": "a03a88ed0820beb807719d0e92ddbd761932efa8a11e9891cc6893902f930196",
   "ui/index.html": "8b729c5091932e7adceb57b1efe86b0d94ff45add1c8d6968b61216644b2a432",
-  "ui/renderer.js": "dedb17df3d56539ba5d60849b8b4584438425ec7c88dd95adfda32a41903f2ed",
+  "ui/renderer.js": "0efb9f43a0287d6df0c9fc97a09ecd388087cd7bbbf6791af95a3c53c422b239",
   "ui/styles.css": "87113f5ac8725663cca0847941c35ce1d6b5c66f099ed436e7026acdb2e2b146"
 });
 const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab220ea90f';
@@ -106,8 +109,9 @@ const RESOLVE_ENCODE_MAINTENANCE = '310ed43e931e463686b440433725091701279df295e8
 const RESOLVE_ISO_READER_MAINTENANCE = 'd8db8b4b222ac855503eebcfaa11fcea72ab4df9c6a6c2fa90ff7e0a4a3dcf5e';
 const RESOLVE_Q04_MAINTENANCE = 'cf29497f2f469dd9e97945fb80456cb2c574106b2903367cc6dcc8830c308511';
 const RESOLVE_INSPECTION_MAINTENANCE = '1651a035886d84bbaf4bd280e4f0dc35b21b4482f7642a2d66f90e40dc1ee94d';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:inspect-sha256:'
-  + RESOLVE_INSPECTION_MAINTENANCE;
+const RESOLVE_Q06_MAINTENANCE = '8d3a550d37c20f63ab74cfda87e97f25c1c09caff9b842401ab1b0d7a314a8e6';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:q06-sha256:'
+  + RESOLVE_Q06_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -120,7 +124,8 @@ function loadResolveEncodePolicies() {
     evidenceIds: Object.freeze(['resolve-owned-full:sha256:' + RESOLVE_PROOF, 'resolve-encode-maintenance:sha256:' + RESOLVE_ENCODE_MAINTENANCE,
       'resolve-iso-reader-maintenance:sha256:' + RESOLVE_ISO_READER_MAINTENANCE,
       'resolve-q04-maintenance:sha256:' + RESOLVE_Q04_MAINTENANCE,
-      'resolve-inspection-maintenance:sha256:' + RESOLVE_INSPECTION_MAINTENANCE]),
+      'resolve-inspection-maintenance:sha256:' + RESOLVE_INSPECTION_MAINTENANCE,
+      'resolve-q06-maintenance:sha256:' + RESOLVE_Q06_MAINTENANCE]),
   })]);
 }
 

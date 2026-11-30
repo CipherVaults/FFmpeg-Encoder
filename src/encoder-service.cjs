@@ -16,10 +16,12 @@ const catalogSettings = request => { const resolved = resolveCatalogSettings(req
 const { encodeOutputName } = require('./operation-names.cjs');
 const { buildEncodeOperation, validateEncodeOperationOutput, fingerprintEncodeSource, withEncodeOperationTelemetry,
   resolveEncodeOperationInvocation, resolveEncodeSubRipInvocation, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier,
-  validateEncodeOperationTelemetry, resolveEncodeAacRangeInvocation } = require('./encode-operation.cjs');
+  validateEncodeOperationTelemetry, resolveEncodeAacRangeInvocation, resolveEncodeChapterRangeInvocation } = require('./encode-operation.cjs');
 const { prepareSubRipFileRange, requireCurrentSubRipFileRange, verifySubRipFileRange } = require('./operation-subrip.cjs');
 const { prepareAacPacketRangeSource, requireCurrentAacPacketRangeSource, createOwnedAacPacketRangeCarrier,
   requireCurrentAacPacketRangeCarrier, verifyAacPacketRangeStage, AAC_PACKET_RANGE_SOURCE_LIMIT } = require('./operation-aac-range-source.cjs');
+const { prepareChapterRange, requireCurrentChapterRange, createOwnedChapterCarrier, requireCurrentChapterCarrier, verifyChapterRangeStage } =
+  require('./operation-chapter-range.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { isProportionalFamilySelection, assertProportionalCollectionSelection } = require('./operation-family.cjs');
 const { collectOperationEvidence } = require('./operation-evidence.cjs');
@@ -703,7 +705,7 @@ class EncoderService extends EventEmitter {
     this.plan.generated.clear(); this.plan.reencodeAuthorizations.clear();
     this.plan.encodePreservationGrants?.clear(); this.plan.encodePreservationCandidates?.clear();
     for (const item of this.state.items) {
-      delete item.encodePreservation; delete item.warnings; delete item.aacRangeEdges;
+      delete item.encodePreservation; delete item.warnings; delete item.aacRangeEdges; delete item.chapterRangeInfo;
       Object.assign(item, { status: 'unprocessed', reencodeAuthorized: false,
         reasonCode: 'ENCODING_SETTINGS_CHANGED', reason: 'Encoding settings changed. Prepare this draft again before starting.' });
     }
@@ -1152,15 +1154,32 @@ class EncoderService extends EventEmitter {
         && request.resolution==='source' && subtitleProbe.format.format_name==='matroska,webm'
         && subtitleProbe.streams.some(stream=>stream.codec_type==='subtitle' && stream.codec_name==='subrip')
         ? await prepareSubRipFileRange({ file,identity,streams:subtitleProbe.streams,range:request.range,probeFingerprint:fingerprintEncodeSource(subtitleProbe),signal }) : null;
-      const aacPacketRange = this.operationQualifications?.offersAacPacketRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity })
+      const chapterCandidate = subtitleProbe.chapters?.length > 0 && subtitleProbe.format?.format_name === 'matroska,webm'
+        && subtitleProbe.streams.length === 1 && subtitleProbe.streams[0].codec_type === 'video'
+        && this.operationQualifications?.offersChapterRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity });
+      const aacPacketRange = !chapterCandidate && this.operationQualifications?.offersAacPacketRange?.({ request, settings, runtimeIdentity: this.runtimeIdentity })
         ? await prepareAacPacketRangeSource({ file, identity, probe: inspection.probe, requestRange: request.range,
           runtimeIdentity: this.runtimeIdentity, budget: AAC_PACKET_RANGE_SOURCE_LIMIT, signal }) : null;
+      let chapterRange = null;
+      let operationRuntimeToken = null;
+      if (chapterCandidate) {
+        if (!this.operationRuntime) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Chapter Time Range needs the current pinned runtime observer.');
+        operationRuntimeToken = await this.operationRuntime.observe({ hardware: profile.hardware, signal });
+        if (this.operationRuntime.snapshot(operationRuntimeToken).runtimeIdentity !== this.runtimeIdentity)
+          throw fail('OPERATION_RUNTIME_STALE', 'The current executable pair differs from the prepared runtime.');
+        const raw = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'matroska',
+          '-show_chapters', '-show_format', '-of', 'json', '-i', file], { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
+        if (raw.stderr?.trim() || raw.stderrCapture?.truncated) throw fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The exact source chapter probe reported errors.');
+        chapterRange = await prepareChapterRange({ file, identity, probe: inspection.probe, rawChapters: raw.stdout,
+          requestRange: request.range, runtimeIdentity: this.runtimeIdentity, signal });
+      }
       let operationPlan;
       try {
         operationPlan = buildEncodeOperation({ input: file, output: destination, settings, inspection,
           request: item.operationRequest, runtimeIdentity: this.runtimeIdentity, outputId, generationDescription,
           ...(subRipRange ? { subRipRange } : {}),
           ...(aacPacketRange ? { aacPacketRange } : {}),
+          ...(chapterRange ? { chapterRange } : {}),
           ...(encodePreservationSelection ? { preservationSelection: encodePreservationSelection } : {}),
           ...(this.operationQualifications?.orientationQualification?.({ inspection, request: item.operationRequest, runtimeIdentity: this.runtimeIdentity, settings }) || {}) });
       } catch (error) {
@@ -1179,8 +1198,8 @@ class EncoderService extends EventEmitter {
       const preparedControls = operationPlan.compatibilityPath || encodePreservationSelection ? null
         : encodeControls(this.resolveEncodeControls(operationPlan, settings));
       const preparedControlSettings = preparedControls ? frozenControlCopy(settings) : null;
-      const operationRuntimeToken = !operationPlan.compatibilityPath && this.operationRuntime
-        ? await this.operationRuntime.observe({ hardware: profile.hardware, signal }) : null;
+      if (!operationRuntimeToken && !operationPlan.compatibilityPath && this.operationRuntime)
+        operationRuntimeToken = await this.operationRuntime.observe({ hardware: profile.hardware, signal });
       const runtimeObservation = operationRuntimeToken ? this.operationRuntime.snapshot(operationRuntimeToken) : null;
       if (runtimeObservation && runtimeObservation.runtimeIdentity !== this.runtimeIdentity) throw fail('OPERATION_RUNTIME_STALE', 'The current executable pair differs from the prepared runtime.');
       if (preparedControls && (this.plan !== preparedPlan || signal.aborted || !isDeepStrictEqual(settings, preparedPlan.settings)
@@ -1209,6 +1228,7 @@ class EncoderService extends EventEmitter {
         outputId, generationDescription, operationPlan, preparedArgs, qualificationBindings, qualificationSelection, operationRuntimeToken,
         ...(subRipRange ? { subRipRange } : {}),
         ...(aacPacketRange ? { aacPacketRange } : {}),
+        ...(chapterRange ? { chapterRange } : {}),
         ...(preparedControls ? { encodeControls: preparedControls, encodeControlsOwner: preparedPlan,
           encodeControlsSettings: preparedControlSettings } : {}),
         ...(encodePreservationSelection ? { encodePreservation: true, encodePreservationSelection, encodePreservationOwner: this.plan,
@@ -1216,6 +1236,8 @@ class EncoderService extends EventEmitter {
       const ready = { status: 'ready', summary: inspection.summary, reason: item.reencodeAuthorized
         ? 'Explicit re-encoding authorized for this file and prepared batch only.'
         : this.plan.overrides.has(item.id) ? 'Explicitly treated as original for this plan only.' : '',
+        ...(chapterRange ? { chapterRangeInfo: { kept: chapterRange.chapters.length, clipped: chapterRange.clip.clipped.length,
+          removed: chapterRange.clip.removed.length }, rangeLimitUs: chapterRange.durationMs * 1000 } : {}),
         ...(aacPacketRange ? { aacRangeEdges: { start: aacPacketRange.audio.startDifference, end: aacPacketRange.audio.endDifference,
           startDifferenceUs: aacPacketRange.audio.startDifferenceUs, endDifferenceUs: aacPacketRange.audio.endDifferenceUs } } : {}),
         ...(subRipRange ? { subtitleChanges:clone(subRipRange.changes),
@@ -1229,7 +1251,7 @@ class EncoderService extends EventEmitter {
         }
         if (encodePreservationSelection) requireEncodePreservation.call(this, entry);
         pendingPreparedReady = { entry, ready, planId: preparedPlan.id, request: item.operationRequest };
-      } else if (aacPacketRange) {
+      } else if (aacPacketRange || chapterRange) {
         pendingPreparedReady = { entry, ready, planId: preparedPlan.id, request: item.operationRequest };
       } else {
         this.plan.entries.set(item.id, entry);
@@ -1567,7 +1589,7 @@ class EncoderService extends EventEmitter {
       // A newly owned draft must never display the previous target's verdict
       // or proposed verification while its fresh inspection is still pending.
       if (remux) for (const field of ['remux', 'verificationMethod', 'verificationClaim']) delete item[field];
-      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'subtitleChanges', 'aacRangeEdges', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
+      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
     }
     const signal = this.begin('preparing');
     this.state.preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
@@ -1627,7 +1649,7 @@ class EncoderService extends EventEmitter {
         if (this.plan?.operation === 'remux') this.remuxOperations?.invalidate();
         this.plan = null; this.state.planId = null; this.state.operationDraft = null;
         for (const item of this.state.items) {
-          item.reencodeAuthorized = false; delete item.aacRangeEdges;
+          item.reencodeAuthorized = false; delete item.aacRangeEdges; delete item.chapterRangeInfo;
           if (['ready', 'conflict', 'pending'].includes(item.status)) { item.status = 'cancelled'; item.reason = 'Preparation cancelled. Prepare again.'; }
         }
         // The first receipt may already say Ready when abort arrives during its
@@ -1861,7 +1883,7 @@ class EncoderService extends EventEmitter {
       }
       if (entry?.vendor) requireVendorArgs(entry);
       this.requirePreparedEncodeControls(entry);
-      if (entry?.aacPacketRange) this.operationQualifications.requireCurrent(entry.qualificationSelection, entry.qualificationBindings);
+      if (entry?.aacPacketRange || entry?.chapterRange) this.operationQualifications.requireCurrent(entry.qualificationSelection, entry.qualificationBindings);
       if (entry?.mkvAacClock || entry?.remuxAssessment?.expectedOutput?.relationships?.removedTimecode) {
         requireRemuxGrants.call(this, entry);
       }
@@ -1873,7 +1895,7 @@ class EncoderService extends EventEmitter {
     this.requireNativeStart(selected);
     for (const item of this.state.items) if (['ready', 'conflict'].includes(item.status)) {
       item.status = selected.has(item.id) ? 'pending' : 'unprocessed';
-      if (item.status === 'unprocessed') delete item.aacRangeEdges;
+      if (item.status === 'unprocessed') { delete item.aacRangeEdges; delete item.chapterRangeInfo; }
     }
     if (this.plan.draft) {
       const draft = this.plan.draft.snapshot();
@@ -1907,7 +1929,7 @@ class EncoderService extends EventEmitter {
         let operationController;
         let operationExpired = false, remuxFailure = null, remuxGroup = null;
         let advanceRemux = () => {};
-        let storage, storageReservation, storageMonitor, storageFailure, telemetry, subRipCarrier, subRipSeal, aacCarrier, aacRangeProof;
+        let storage, storageReservation, storageMonitor, storageFailure, telemetry, subRipCarrier, subRipSeal, aacCarrier, aacRangeProof, chapterCarrier, chapterProof;
         let storageWatch = Promise.resolve();
         try {
           const qualificationOwner = entry.remux ? this.remuxOperations : entry.hdr ? this.hdrOperations : this.operationQualifications;
@@ -2155,12 +2177,16 @@ class EncoderService extends EventEmitter {
             if (entry.subRipRange) subRipCarrier=await createEncodeSubRipCarrier(entry.operationPlan,{storage,reservation:storageReservation,signal:jobSignal});
             if (entry.aacPacketRange) aacCarrier = await createOwnedAacPacketRangeCarrier(entry.aacPacketRange,
               { storage, reservation: storageReservation, signal: jobSignal });
+            if (entry.chapterRange) chapterCarrier = await createOwnedChapterCarrier(entry.chapterRange,
+              { storage, reservation: storageReservation, signal: jobSignal });
             args.splice(0, args.length, ...(entry.hdr
               ? this.hdrOperations.resolveInvocation(entry.operationPlan, { output: stage.file, telemetry })
               : subRipCarrier ? await resolveEncodeSubRipInvocation(entry.operationPlan,{output:stage.file,telemetry,subRipCarrier,signal:jobSignal})
                 : aacCarrier ? await resolveEncodeAacRangeInvocation(entry.operationPlan,
                   { stage, outputFolder: this.plan.output, telemetry, aacCarrier, signal: jobSignal })
-                  : resolveEncodeOperationInvocation(entry.operationPlan, { output: stage.file, telemetry })));
+                  : chapterCarrier ? await resolveEncodeChapterRangeInvocation(entry.operationPlan,
+                    { stage, outputFolder: this.plan.output, telemetry, chapterCarrier, signal: jobSignal })
+                    : resolveEncodeOperationInvocation(entry.operationPlan, { output: stage.file, telemetry })));
           }
           entry.actualArgs = Object.freeze([...args]);
           invocationId = randomUUID();
@@ -2187,6 +2213,13 @@ class EncoderService extends EventEmitter {
             await requireCurrentAacPacketRangeSource(entry.aacPacketRange, jobSignal);
             validatingSource = false;
             await requireCurrentAacPacketRangeCarrier(entry.aacPacketRange, aacCarrier, jobSignal);
+            requireQualification(); notCancelled(jobSignal);
+          }
+          if (chapterCarrier) {
+            validatingSource = true;
+            await requireCurrentChapterRange(entry.chapterRange, jobSignal);
+            validatingSource = false;
+            await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
             requireQualification(); notCancelled(jobSignal);
           }
           const encodeResult = await run(this.ffmpeg, args, { signal: jobSignal, timeoutMs: 0, onProgress: record => {
@@ -2267,6 +2300,12 @@ class EncoderService extends EventEmitter {
             }
             if (aacCarrier) aacRangeProof = await verifyAacPacketRangeStage(entry.aacPacketRange, aacCarrier,
               { stage, maxBytes: AAC_PACKET_RANGE_SOURCE_LIMIT.maxSourceBytes, signal: jobSignal, verifyVideo: true });
+            if (chapterCarrier) {
+              if (result.stderr?.trim() || result.stderrCapture?.truncated)
+                throw fail('ENCODE_CHAPTER_STAGE', 'The exact saved chapter probe reported errors.');
+              chapterProof = await verifyChapterRangeStage(entry.chapterRange, chapterCarrier,
+                { stage, rawChapters: result.stdout, signal: jobSignal });
+            }
             const evidence = entry.remux ? await collectRemuxEvidence({ assessment: entry.remuxAssessment,
               transportPreparation: entry.transportPreparation, sourceEnvelope: entry.operationPlan.sourceEnvelope,
               ...(entry.aacTail ? { aacTailWitness: entry.aacTail } : {}),
@@ -2290,6 +2329,7 @@ class EncoderService extends EventEmitter {
               ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal,
               budget: qualified.budget, timingQualification: qualified.timingQualification,
               ...(aacRangeProof ? { aacRangeProof } : {}),
+              ...(chapterProof ? { chapterProof } : {}),
               ...(qualified.sourcePolicy ? { sourcePolicy: qualified.sourcePolicy } : {}),
               ...(isProportionalFamilySelection(qualified, entry.operationPlan) ? { familySelection: qualified } : {}),
               ...(qualified.qualification.containerDuration === 'matroska-packet-end-plus-codec-delay'
@@ -2298,8 +2338,8 @@ class EncoderService extends EventEmitter {
             if (remuxGroup) { entry.operationRuntimeGroup = await this.operationRuntime.closeRemuxGroup(remuxGroup); remuxGroup = null; }
             entry.operationEvidence = evidence;
             if (entry.remux) { item.verificationMethod = evidence.verificationMethod; item.verificationClaim = evidence.verificationClaim; }
-            if (aacRangeProof && evidence.status !== 'completed') throw fail(evidence.failure?.code || 'OPERATION_EVIDENCE_INVALID',
-              evidence.failure?.message || 'Complete packet-range evidence is required.');
+            if ((aacRangeProof || chapterProof) && evidence.status !== 'completed') throw fail(evidence.failure?.code || 'OPERATION_EVIDENCE_INVALID',
+              evidence.failure?.message || (aacRangeProof ? 'Complete packet-aligned range evidence is required.' : 'Complete chapter range evidence is required.'));
             qualificationOwner.verifyCollectedSource?.(entry.qualificationSelection, evidence);
             if (entry.operationPlan.instrumentation && (!entry.hdr || evidence.status === 'completed')) {
               entry.telemetryValidation = entry.hdr
@@ -2331,7 +2371,7 @@ class EncoderService extends EventEmitter {
             validation = entry.remux ? this.remuxOperations.validate(entry.operationPlan, outputProbe, evidence)
               : entry.hdr ? this.hdrOperations.validate(entry.operationPlan, outputProbe, evidence)
               : validateEncodeOperationOutput(entry.operationPlan, outputProbe,
-                { qualification: qualified.qualification, decodedEvidence: evidence.decodedEvidence, ...(aacRangeProof ? { aacRangeProof } : {}) });
+                { qualification: qualified.qualification, decodedEvidence: evidence.decodedEvidence, ...(aacRangeProof ? { aacRangeProof } : {}), ...(chapterProof ? { chapterProof } : {}) });
           } else if (entry.encodePreservation) {
             requireEncodePreservation.call(this, entry);
             let resolveEvidence;
@@ -2431,6 +2471,16 @@ class EncoderService extends EventEmitter {
               throw fail('PACKET_RANGE_AAC_EVIDENCE', 'The checked packet-aligned stage changed before publication.');
             requireQualification(); notCancelled(jobSignal);
           }
+          if (chapterProof) {
+            await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
+            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
+            if (currentStage.sha256 !== chapterProof.sha256 || !sameStamp(currentStage.identity, chapterProof.identity))
+              throw fail('ENCODE_CHAPTER_STAGE', 'The verified chapter stage changed before publication.');
+            validatingSource = true;
+            await requireCurrentChapterRange(entry.chapterRange, jobSignal);
+            validatingSource = false;
+            requireQualification(); notCancelled(jobSignal);
+          }
           if (resolveStageSeal) {
             const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
             if (currentStage.sha256 !== resolveStageSeal.sha256 || !sameStamp(currentStage.identity, resolveStageSeal.identity))
@@ -2463,6 +2513,7 @@ class EncoderService extends EventEmitter {
           if (published && checkedTiming) item.timing = checkedTiming;
           if (!published && entry.subRipRange) delete item.subtitleChanges;
           if (!published && entry.aacPacketRange) delete item.aacRangeEdges;
+          if (!published && entry.chapterRange) delete item.chapterRangeInfo;
           item.outcome = published ? item.warnings?.length ? 'saved-with-warning' : 'saved' : 'destination-collision';
           item.outputDisposition = { kind: published ? 'published' : 'retained-completed', published, ...(published ? { file: entry.destination } : {}) };
           item.reason = published ? item.warnings?.length ? 'Output saved. ' + item.warnings.map(warning => warning.message).join(' ') : '' : 'Another output won the publication race.';
@@ -2492,7 +2543,7 @@ class EncoderService extends EventEmitter {
           }
           // Deletion, empty files and failed identity reads are invalidation
           // too; an errno must not leave a misleading authorized UI state.
-          if (validatingSource || ['INPUT_CHANGED', 'GENERATED_SOURCE', 'PACKET_RANGE_AAC_STALE'].includes(error.code)) {
+          if (validatingSource || ['INPUT_CHANGED', 'GENERATED_SOURCE', 'PACKET_RANGE_AAC_STALE', 'ENCODE_CHAPTER_RANGE_STALE'].includes(error.code)) {
             item.reencodeAuthorized = false;
             entry.reencodeAuthorized = false;
             this.plan.reencodeAuthorizations.delete(item.id);
@@ -2515,6 +2566,7 @@ class EncoderService extends EventEmitter {
         } finally {
           if (entry.subRipRange && item.outputDisposition?.published !== true) delete item.subtitleChanges;
           if (entry.aacPacketRange && item.outputDisposition?.published !== true) delete item.aacRangeEdges;
+          if (entry.chapterRange && item.outputDisposition?.published !== true) delete item.chapterRangeInfo;
           if (ordinaryGuard) {
             try { await ordinaryGuard.close(); }
             catch (error) { ordinaryGuardClosureFailure = true; stoppedByFailure = true;
@@ -2607,7 +2659,7 @@ class EncoderService extends EventEmitter {
       stoppedByFailure = true;
       this.state.error = VENDOR_PROFILES.some(row => row.id === this.state.settings?.profileId) ? vendorRefusal(error).reason : error.message;
     } finally {
-      for (const item of this.state.items) if (item.status === 'pending') { item.status = 'unprocessed'; delete item.aacRangeEdges; }
+      for (const item of this.state.items) if (item.status === 'pending') { item.status = 'unprocessed'; delete item.aacRangeEdges; delete item.chapterRangeInfo; }
       const terminalPhase = signal.aborted ? 'cancelled' : stoppedByFailure ? 'failed' : 'completed';
       await this.recordIncident({ stage: 'session', reason: 'BATCH_FINISHED', context: {
         phase: terminalPhase, counts: this.snapshot().counts, settings: this.plan.settings,
@@ -2655,32 +2707,34 @@ class EncoderService extends EventEmitter {
     const preparedEntries = this.plan?.entries ? [...this.plan.entries.values()] : [];
     const preparedSubRip = preparedEntries.some(entry => entry.subRipRange);
     const preparedAacRange = preparedEntries.some(entry => entry.aacPacketRange);
+    const preparedChapterRange = preparedEntries.some(entry => entry.chapterRange);
     // A ready native plan holds selection tokens and contracts; Cancel revokes them (record 37 §3.5).
     const preparedNative = this.plan?.operation === 'native-encode';
-    if (!this.busy && (this.plan?.operation === 'remux' || preparedHdr || preparedPreservation || preparedNative || preparedSubRip || preparedAacRange) && this.state.phase === 'ready') {
+    if (!this.busy && (this.plan?.operation === 'remux' || preparedHdr || preparedPreservation || preparedNative || preparedSubRip || preparedAacRange || preparedChapterRange) && this.state.phase === 'ready') {
       const remux = this.plan.operation === 'remux';
       if (remux) {
         this.remuxOperations.invalidate(); this.plan.remuxGrants.clear(); this.plan.remuxCandidates.clear();
         this.plan.remuxAudioOffers.clear(); this.plan.remuxAudioChoices.clear();
       }
       if (preparedNative) this.plan.nativeSelection = null;
-      if (preparedSubRip || preparedAacRange) this.operationQualifications.invalidate('Prepared media range cancelled');
+      if (preparedSubRip || preparedAacRange || preparedChapterRange) this.operationQualifications.invalidate('Prepared media range cancelled');
       this.hdrOperations?.invalidate(); this.plan.entries.clear();
       this.encodePreservationOperations?.invalidate(); this.plan.encodePreservationGrants.clear(); this.plan.encodePreservationCandidates.clear();
       this.plan = null; this.state.planId = null; this.state.operationDraft = null;
       for (const item of this.state.items) if (['ready', 'conflict'].includes(item.status)) {
         delete item.subtitleChanges;
         delete item.aacRangeEdges;
+        delete item.chapterRangeInfo;
         item.status = 'cancelled'; item.reason = `Prepared ${remux ? 'Remux' : preparedPreservation ? 'Encode preservation' : 'HDR'} cancelled. Prepare again to create new authority.`;
         if (preparedNative) item.reason = NATIVE_MESSAGES.PREPARED_NATIVE_CANCELLED;
-        else if (preparedSubRip || preparedAacRange) item.reason = 'Prepared Time Range cancelled. Prepare again to start a new export.';
+        else if (preparedSubRip || preparedAacRange || preparedChapterRange) item.reason = 'Prepared Time Range cancelled. Prepare again to start a new export.';
       }
       // Keep admission closed across asynchronous diagnostics and saved writes.
       // This cancellation must never fall through and abort a later batch.
       this.state.phase = 'cancelling';
       this.preparedCancellation = (async () => {
         try {
-          await this.recordIncident({ stage: 'cancellation', reason: preparedNative ? 'PREPARED_NATIVE_CANCELLED' : remux ? 'PREPARED_REMUX_CANCELLED' : preparedPreservation ? 'PREPARED_ENCODE_PRESERVATION_CANCELLED' : preparedSubRip ? 'PREPARED_SUBRIP_CANCELLED' : preparedAacRange ? 'PREPARED_AAC_RANGE_CANCELLED' : 'PREPARED_HDR_CANCELLED' });
+          await this.recordIncident({ stage: 'cancellation', reason: preparedNative ? 'PREPARED_NATIVE_CANCELLED' : remux ? 'PREPARED_REMUX_CANCELLED' : preparedPreservation ? 'PREPARED_ENCODE_PRESERVATION_CANCELLED' : preparedSubRip ? 'PREPARED_SUBRIP_CANCELLED' : preparedAacRange ? 'PREPARED_AAC_RANGE_CANCELLED' : preparedChapterRange ? 'PREPARED_CHAPTER_RANGE_CANCELLED' : 'PREPARED_HDR_CANCELLED' });
         } finally {
           await drainWrites();
           this.state.phase = 'cancelled'; this.finishedAt = Date.now(); this.emitState();

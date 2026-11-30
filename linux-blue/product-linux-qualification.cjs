@@ -133,8 +133,8 @@ const SOURCE_PINS = {
     "sha256": "f1ec8006c749402b6c92b4330bd0fc6bccc7c32eaec09f2225efdc21704dd66f"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 9849,
-    "sha256": "d4fecd2ee8d0e7a0034e416d9806474f63074a1891a5b4d5ecf79dd1249dafe6"
+    "bytes": 10018,
+    "sha256": "3b9b6d69907404c69e36fc2e773c5570255dd7b5cecf62f21de9ee49d1f84e51"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -433,8 +433,8 @@ const SOURCE_PINS = {
     "sha256": "e6b2b011ca6b840cd1540f3491cace78f506e92a4c81dd2956e15d29a82e6a14"
   },
   "src/remux-native-reader.cjs": {
-    "bytes": 9010,
-    "sha256": "29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b"
+    "bytes": 9274,
+    "sha256": "cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767"
   },
   "src/remux-native-samples.cjs": {
     "bytes": 13302,

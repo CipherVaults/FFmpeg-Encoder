@@ -225,10 +225,10 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // Current per-file Remux journal settlement does not requalify the old source.
  // Windows integration changes current shared bytes without replacing the old Linux proof.
  const regularWindowsSourceDeltas={
-   'src/encode-preservation-catalog.cjs': ['1bce9f0b0c9a79a18e6d1c89fb181200ee366603dfe28097f1ace3d809bbf17f',9849,'d4fecd2ee8d0e7a0034e416d9806474f63074a1891a5b4d5ecf79dd1249dafe6'],
+   'src/encode-preservation-catalog.cjs': ['1bce9f0b0c9a79a18e6d1c89fb181200ee366603dfe28097f1ace3d809bbf17f',10018,'3b9b6d69907404c69e36fc2e773c5570255dd7b5cecf62f21de9ee49d1f84e51'],
    'src/encode-preservation-workspace.cjs': ['30031b818ca362ea71c79a4cab6b6038e3b29ecaa5bc8efef00ce5fa5017bda9',7556,'9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a'],
    'src/encode-preservation.cjs': ['7de7fde7f20544f6b8480ca14b275865694163d3ed5608891c91c2be7aaabab4',17346,'4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc'],
-   'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9010,'29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b'],
+   'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9274,'cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767'],
    'src/operation-telemetry.cjs': ['ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814',18261,'40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02'],
    'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',29159,'559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511'],
    'src/capabilities.cjs': ['88b697955e5f938c98455faf0f2b98e51b98295cf0237da7dab9ecd360f31aca',13289,'d7784aeae2535d49a8619ded8aee8ccbcfd3fd41662493952018c9d91e7c0be0'],

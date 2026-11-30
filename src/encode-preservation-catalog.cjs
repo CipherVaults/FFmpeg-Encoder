@@ -88,7 +88,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/regular-windows-runtime.cjs": "6a4ff865f95b55b4afeeccc85781c1c213121f94c3bffdb23deff5a811d4fe76",
   "src/remux-ebml-reader.cjs": "3d75bb67e8e7f12942ce007e175e71553632351d1545c3250bbc34f2453b9f6e",
   "src/remux-native-inventory.cjs": "b98c0bbd232c6581cfaff9fd6579a2094baf7d0b48842a1a27910b32e45c5fa2",
-  "src/remux-native-reader.cjs": "29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b",
+  "src/remux-native-reader.cjs": "cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767",
   "src/source-catalog-seals.cjs": "87bfdd9f0f72a3d3c124a3f1befc8fe07a26daa727c18ba1c2fd77573c9404e7",
   "src/source-identity.cjs": "fe6f73342936aa70ed6bbda98348da6fb892d05ddb566ee6d1664ba3f38e42bd",
   "src/storage-eligibility.cjs": "a03a88ed0820beb807719d0e92ddbd761932efa8a11e9891cc6893902f930196",
@@ -100,8 +100,9 @@ const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab2
 // The shared service's pre-queue Remux change was independently reviewed and
 // the short Resolve Encode was requalified on the exact new service bytes.
 const RESOLVE_ENCODE_MAINTENANCE = '310ed43e931e463686b440433725091701279df295e894b865e3b3b4105cff87';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v1:sha256:' + RESOLVE_PROOF
-  + ':maintenance:' + RESOLVE_ENCODE_MAINTENANCE;
+const RESOLVE_ISO_READER_MAINTENANCE = 'd8db8b4b222ac855503eebcfaa11fcea72ab4df9c6a6c2fa90ff7e0a4a3dcf5e';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:iso-reader-sha256:'
+  + RESOLVE_ISO_READER_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -111,7 +112,8 @@ function loadResolveEncodePolicies() {
     id: 'regular-windows-resolve-hvc1-linked-timecode-v1',
     sourceClass: RESOLVE_SOURCE_CLASS,
     runtimeIdentity: REGULAR_WINDOWS_PAIR,
-    evidenceIds: Object.freeze(['resolve-owned-full:sha256:' + RESOLVE_PROOF, 'resolve-encode-maintenance:sha256:' + RESOLVE_ENCODE_MAINTENANCE]),
+    evidenceIds: Object.freeze(['resolve-owned-full:sha256:' + RESOLVE_PROOF, 'resolve-encode-maintenance:sha256:' + RESOLVE_ENCODE_MAINTENANCE,
+      'resolve-iso-reader-maintenance:sha256:' + RESOLVE_ISO_READER_MAINTENANCE]),
   })]);
 }
 

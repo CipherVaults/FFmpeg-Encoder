@@ -12,7 +12,7 @@ const need = (v, text) => { if (!v) throw new ToolError('REMUX_NATIVE_STRUCTURE'
 async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent}) {
   need(Number.isSafeInteger(maxRecords)&&maxRecords>0&&Number.isSafeInteger(maxRecords*256+8388608), 'Invalid native metadata budget.');
   need(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&Number.isSafeInteger(Date.now()+timeoutMs), 'Invalid native metadata deadline.');
-  if (completeContent !== undefined) need(family === 'matroska' && completeContent && identity?.canonicalPath === file
+  if (completeContent !== undefined) need(['matroska', 'isobmff'].includes(family) && completeContent && identity?.canonicalPath === file
     && [completeContent.maxBytes, completeContent.maxElements, completeContent.maxNodes]
       .every(value => Number.isSafeInteger(value) && value > 0),
     'A complete native observation needs a bound identity and a finite file size.');
@@ -30,7 +30,13 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
     const typeCounts = completeContent ? new Map() : undefined;
     async function read(at,n){stop();need(Number.isSafeInteger(at)&&Number.isSafeInteger(n)&&at>=0&&n>=0&&n<=65536&&at+n<=Number(before.size)
       &&(bytesRead+=n)<=limit,'Native metadata byte/extent budget exceeded.');const b=Buffer.alloc(n);for(let p=0;p<n;){const r=await handle.read(b,p,n-p,at+p);stop();need(r.bytesRead>0,'Truncated native metadata.');p+=r.bytesRead;}return b;}
-    const add=(type,body,end,path,parent)=>{need(++count<=(completeContent?.maxNodes ?? maxRecords*16+8192),'Native metadata element count exceeded.');seenTypes.add(type);
+    const add=(type,body,end,path,parent)=>{
+      need(++count<=(completeContent?.maxNodes ?? maxRecords*16+8192),'Native metadata element count exceeded.');
+      if (family === 'isobmff' && completeContent) {
+        need(count <= completeContent.maxElements, 'The complete file exceeds its native element limit.');
+        typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
+      }
+      seenTypes.add(type);
       const node={type,body,end,path,parent,children:[]};if(parent)parent.children.push(node);nodes.push(node);return node;};
     const isoMasters=new Set(['moov','trak','mdia','minf','stbl','edts','tapt','dinf','udta','wave','mvex','moof','traf','mfra','tref','sinf','schi','iprp','ipco','ilst','sv3d','proj']);
     async function iso(start,end,depth,parent=null){need(depth<=12,'Native atom depth exceeded.');for(let at=start;at<end;){

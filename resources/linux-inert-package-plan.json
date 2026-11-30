@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 44324,
-      "sha256": "b9c0091fe1e7e471041b34183e5ab9c5b01ad4609cef77f52a1b7cdedc6c29ec"
+      "bytes": 44325,
+      "sha256": "ebb305869c5f171c4d91af29b58c565c3613488ef9d175e18bc856572ede9f9a"
     },
     {
       "root": "source",
@@ -1052,8 +1052,8 @@
       "source": "src/encode-preservation-catalog.cjs",
       "target": "electron/resources/app/src/encode-preservation-catalog.cjs",
       "group": "application",
-      "bytes": 9849,
-      "sha256": "d4fecd2ee8d0e7a0034e416d9806474f63074a1891a5b4d5ecf79dd1249dafe6"
+      "bytes": 10018,
+      "sha256": "3b9b6d69907404c69e36fc2e773c5570255dd7b5cecf62f21de9ee49d1f84e51"
     },
     {
       "root": "source",
@@ -1366,6 +1366,14 @@
       "group": "application",
       "bytes": 12263,
       "sha256": "44fb69d9934d57f220b6d948178147ea7a76f31590bbc96dbf676eeb66dabcea"
+    },
+    {
+      "root": "source",
+      "source": "src/operation-aac-range-source.cjs",
+      "target": "electron/resources/app/src/operation-aac-range-source.cjs",
+      "group": "application",
+      "bytes": 22187,
+      "sha256": "b3a106ee623dd082a64c34d6a0871b21780eee2eb154234dfe572a26203a7187"
     },
     {
       "root": "source",
@@ -1692,8 +1700,8 @@
       "source": "src/remux-native-reader.cjs",
       "target": "electron/resources/app/src/remux-native-reader.cjs",
       "group": "application",
-      "bytes": 9010,
-      "sha256": "29400c53170ee383bb11a4ff580be4bc558af54935711c9af7423dc4bf060d3b"
+      "bytes": 9274,
+      "sha256": "cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767"
     },
     {
       "root": "source",

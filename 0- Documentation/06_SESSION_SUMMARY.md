@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Held AAC source and stage binding
+
+The source observer now binds native tables and complete bytes on one held MP4. Prepare keeps extents and the reserved job reads the payloads. The fixture refused stale source and range, altered sound balance, duplicate carrier use and an unrelated stage. The successful late cut proved the exact coded and decoded result. Fresh prospective and stock Resolve Encode maintained the shared source seal. Normal Q04 integration still needs a scoped family, complete output validation and the visible timing disclosure. [Held AAC source evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#bind-the-aac-carrier-to-its-current-source-and-stage) · [Resolve reader maintenance](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#requalify-resolve-encode-after-the-native-reader-extension)
+
 # 📘 Session checkpoint — November 30, 2026 — Deterministic AAC carrier
 
 The audio carrier now writes the verified Matroska ticks directly from exact original-source packet times. Two direct A/V lab stages preserved the selected video clocks and complete audio samples. The final component rejects disabled playback and independently detects clock or payload changes even when the file has a new seal. The stock app still requires held-source and full-stage service integration. [Deterministic AAC carrier evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#build-a-deterministic-aac-carrier)

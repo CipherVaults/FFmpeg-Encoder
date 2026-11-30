@@ -126,3 +126,17 @@ The pre-queue change invalidated the active Resolve Encode service pin. A fresh 
 | Corrected stock Encode `f7b6760c-4ebe-47b7-b592-fe6bd6290fe6`, 310,306 bytes | `c51773a613a2c7fe0a6ddc76cb9fb38d440d069183c22fc38fbf096ff408b6b1` |
 
 The stock Remux runner SHA-256 is `5ab7b70a25271f31b46cf5c8ea9be17ccee36de02628caa50066ed7ff8b20a35`. The corrected Encode runner SHA-256 is `ba49a559101087794223afb47869a757bed6c2871fe6195d52af3406a704ad13`. All 174 focused local checks passed. Readback verified 175 Linux source pins and all 192 application entries in the inert package plan. Clean Linux runtime qualification remains open. The additional Resolve frame rates, MOV sources, and exact timecode preservation each require their own evidence.
+
+## Requalify Resolve Encode after the native reader extension
+
+November 30, 2026 Cairo. AAC source preparation adds bounded full-content read support to the flat ISO reader. Existing calls retain their earlier branches, with exact raw reader SHA-256 now `cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767`. The old Resolve seal returned zero until prospective qualification succeeded. The current registry retains all prior evidence IDs and adds the matching reader proof. The policy revision uses a bounded identity. The first stock attempt stopped before any child because the proposed combined identity exceeded its 256-character limit. The corrected standard factory run reverified the exact final producer set.
+
+Both fresh Resolve runs saved 240 video frames and all 376 AAC packets with the measured BT.709 and timed-track choice. All 384,000 decoded samples per channel matched byte for byte. Each accepted one Start and closed 68 session children and one version child. The first refused stock attempt recorded zero Starts and zero children. All leases released. Local affected checks passed 200 cases. Readback verified 175 Linux source pins and all 193 application entries in the 294-row inert package plan. Linux native execution and packages retain their own gates.
+
+| Retained test | Receipt SHA-256 |
+| --- | --- |
+| Prospective reader proof `f754c1ab-3410-4157-990c-4bffe1871317`, 310,940 bytes | `d8db8b4b222ac855503eebcfaa11fcea72ab4df9c6a6c2fa90ff7e0a4a3dcf5e` |
+| Refused policy-length attempt `9f1c1a9c-3b1c-4c57-8ec6-6c2e51446d60`, 49,030 bytes | `8cd570004806972f4b16e5027dcd36e40814efdee6116bfec8f382f9dd2e0588` |
+| Verified corrected stock factory `9c10b97d-ad23-4eed-b456-b338ba74e5e8`, 310,653 bytes | `786a70ce918b6efca714b1006ea83e2b52fd43509387b84fe4e18627a4eac7b5` |
+
+The prospective runner SHA-256 is `7963c6e5b09d8819626241a59a5209563354aeae44c516e59291034a6f3df400`. The stock runner SHA-256 is `9af5356c1d3a63471b477e36bac8b8cb207b9bc7c13dcda7494650c3c5e22da3`. The source comparison leaves the Resolve Remux route's ISO metadata calls in their original non-complete mode. The current Remux contract and native boundary tests passed. The earlier full-length media receipt retains its original exact scope.

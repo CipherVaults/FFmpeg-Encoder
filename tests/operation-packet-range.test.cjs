@@ -161,3 +161,24 @@ test('native AAC verification refuses changed media, disabled playback and unbou
   await rejectMutation(firstTick + 2, /clock/);
   await rejectMutation(bytes.length - 1, /payload/);
 });
+
+test('complete flat ISO reads seal media bytes independently of the native metadata cap', async t => {
+  const { atom, writeFixture } = require('./helpers/mov-fixture.cjs');
+  const { readNativeMetadata } = require('../src/remux-native-reader.cjs');
+  const { readFileStamp } = require('../src/source-identity.cjs');
+  const bytes = Buffer.concat([atom('ftyp', Buffer.from('isom0000')), atom('free', Buffer.from([7])),
+    atom('mdat', Buffer.alloc(9 * 1024 * 1024, 0x5a))]);
+  const fixture = await writeFixture(t, bytes);
+  const identity = await readFileStamp(fixture.path);
+  const options = {
+    file: fixture.path, identity, family: 'isobmff', maxRecords: 1, timeoutMs: 5000,
+    completeContent: { maxBytes: fixture.bytes, maxElements: 3, maxNodes: 3 },
+    withMetadata: meta => ({ sha256: meta.contentSha256, nativeBytes: meta.bytesRead(), types: [...meta.typeCounts] }),
+  };
+  assert.deepEqual(await readNativeMetadata(options),
+    { sha256: fixture.sha256, nativeBytes: 24, types: [['ftyp', 1], ['free', 1], ['mdat', 1]] });
+  await assert.rejects(readNativeMetadata({ ...options, completeContent: { ...options.completeContent, maxElements: 2 } }),
+    { code: 'REMUX_NATIVE_STRUCTURE', message: /native element limit/ });
+  await assert.rejects(readNativeMetadata({ ...options, completeContent: { ...options.completeContent, maxBytes: fixture.bytes - 1 } }),
+    { code: 'REMUX_NATIVE_CONTENT_LIMIT' });
+});

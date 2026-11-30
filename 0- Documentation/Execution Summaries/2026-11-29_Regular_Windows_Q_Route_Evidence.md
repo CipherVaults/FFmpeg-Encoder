@@ -191,3 +191,20 @@ Regular Windows Encode catalog v3 now has a separate CPU HEVC Matroska Time Rang
 ## Evidence reuse boundaries
 
 Retain the 1,340 historical TS results and every historical failure as recorded. Inputs are reusable after equivalent identity and permission checks, and the independent linear frame and PTS method stays reusable. Existing outcome rows become historical when the runtime, policy, admission rules or material dependencies change. The remaining 364 historical comparisons carry no automatic 9.1 credit. Prioritize exact fresh normal-service proof when an unverified row affects promised behavior. Fixture identities and per-row decisions still need an inspectable inventory where the older raw row list is outside this checkout. No historical comparison was replayed in this reconciliation. [Current TS acceptance boundary](2026-11-21_Regular_Windows_9.1_and_TS_Seek.md)
+
+## Measure first-time Windows Encode inspection
+
+November 30, 2026 Cairo. The regular Windows entry uses two file workers. One file still takes one worker and runs its start, middle and end frame probes in order. The unified Linux workbench configuration uses one worker. Remux uses its own metadata and preservation checks. [Accepted 0.6 inspection record](2026-09-09_Inspection_Reuse.md)
+
+On the pinned Windows 9.1 pair, seven fresh service-cache contexts read and hashed the 53,071,360-byte FFprobe file after runtime verification. The median was 181.054 ms. A current filesystem identity read alone took 0.887 ms median. The operating-system cache was warm. This bounds an opportunity to reuse the already checked startup digest if its checked handle and the current ordinary pathname have the same exact identity. A changed or missing identity still requires the full hash. No runtime trust change was made.
+
+The same first-time frame commands ran on two copied and SHA-256-verified 1080p files on F:. Each file ran three paired rounds with reversed order in the middle. The experimental arm ran the first two existing commands together and the final command after both closed. It rebuilt the regular inspection result in the original order. All frame observations, including preroll, timestamps, color and diagnostics, and the reconstructed result were equal in every round.
+
+| Source | Frame window counts | Serial median | At most two children median |
+| --- | --- | ---: | ---: |
+| 150-second H.264 SDR | 60 / 60 / 60 | 2.254 s | 1.389 s |
+| 6-minute Resolve HEVC | 60 / 32 / 64 | 1.446 s | 1.100 s |
+
+These are frame-sampling component measurements with no app inspection cache or operating-system cache flush. They exclude metadata acquisition, gathering the folder, writing the persisted cache, and workbench Ready. The isolated metadata probes took 287 and 284 ms. This experiment did not test multi-file contention, an HDD, malformed input, live cancellation or Linux. Before integration, confirm that the existing per-file worker priority, two-child budget, bounds, deterministic evidence and close-on-cancel behavior all hold. Another cold preparation cost worth measuring on a populated app profile is the cache store's repeated directory scan. The scan protects disk entry and byte limits.
+
+Readback `ffeead46-b340-484b-b847-94d70fa13687` has 123,922 bytes and SHA-256 `10cfc52176f7f3815a28451bfa8810a2a82ac84d966a5d315943b7c2a941b463`. Runner SHA-256 `4824c0cdc9ec747158b1aeb973cc2892f76263b5dd7406e924f73d34ffe27aa9`. Both owned source hashes matched before and after. All 38 inspector children closed, peak two, with zero accepted Starts and the media lease released.

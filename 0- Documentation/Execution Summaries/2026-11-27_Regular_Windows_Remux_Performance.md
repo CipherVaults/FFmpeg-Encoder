@@ -925,3 +925,16 @@ November 30, 2026 Cairo. The two exact wide TS carriers reused the existing raw 
 All 1,800 AVC and 2,814 AAC packet payloads, sizes and exact clocks matched per track on both sources. The independent observer interleaved both tracks differently in global order, starting at ordinal two. That disqualifies the exact ordered packet join. The private receipt stays failed. The paired child intervals were 190.214 ms low and 1,283.998 ms high versus 332.254 ms and 1,165.731 ms for the stock observer. The paired route was slower on the high tier. The full-service 6 s/GB and 3 s targets remain open.
 
 Receipt `1c0dfd7b-4a58-46c3-9c95-da7fbbb8b852`, SHA-256 `d6efd1621abf9913c02dd6f1a13b763518246c5360620f62b11da131afbeb4ff`. All six children closed, zero Starts ran and the lease released. Harness SHA-256 `cbb4f1d7f65069ba4a208e3a90de679063bf865d169dfce2e97ea0472ba8cebc`.
+
+## Attribute the stock TS service intervals
+
+November 30, 2026 Cairo. A separate read-only audit verified the exact matched receipt `6b99ff63-d5f8-48e4-b36c-1a61448e64a7`, its 99 stock children and all 105 stock diagnostic-event digests. There were three stock jobs at each source size, 14,331,992, 106,187,288 and 287,544,872 bytes. The audit rejoined child admission, native service event and terminal clocks. It counts overlapping children once and excludes the Ready wait and copy child. Each row reconciled to the retained wall-clock value within 3 ms.
+
+| Stock interval | Low median | Middle median | High median |
+| --- | ---: | ---: | ---: |
+| Source packet admission to source coded-header admission | 532 ms | 873 ms | 1,473 ms |
+| Mux close to output packet or coded-header admission | 774 ms | 880 ms | 1,140 ms |
+| Output proof pair first admission to last proof completion | 551 ms | 763 ms | 2,538 ms |
+| Last independent endpoint proof to terminal | 729 ms | 796 ms | 881 ms |
+
+The output packet child completed later than the parallel coded-header child in all nine jobs. The post-mux interval includes the stage metadata probe and the raw-header and native inventory barrier. The latter was 395, 387 and 390 ms across the three tiers. The saved trace does not isolate the native inventory duration. Terminal gaps include durable event writes and cleanup. Even assigning zero cost to the whole post-mux interval would project 13.624 s/GB and 3.627 s fixed. Assigning zero cost to the entire terminal interval would project 13.862 s/GB and 3.817 s fixed. Keep the actual stock result of 14.964 s/GB and 4.381 s fixed as the measured baseline. No source, tolerance, media or service timing run changed.

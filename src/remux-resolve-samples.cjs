@@ -10,9 +10,7 @@ const { assertIdentityMatches, readSourceIdentity } = require('./source-identity
 
 const MOVIE_SCALE = 15360n;
 const AUDIO_SCALE = 48000n;
-const VIDEO_STEP = 512n;
 const AUDIO_STEP = 1024n;
-const MAX_AUDIO_PACKETS = Math.ceil(MAX_RESOLVE_FRAMES * 1600 / Number(AUDIO_STEP)) + 2;
 
 function need(ok, message) {
   if (!ok) throw new ToolError('REMUX_RESOLVE_SAMPLE_TABLES', message);
@@ -31,20 +29,23 @@ function exact(value, limit) {
   return n;
 }
 
-function layout(normalized) {
+function layout(normalized, clock) {
   const [video, audio, timecode] = normalized.streams;
   const videoCount = exact(video.nb_frames, BigInt(MAX_RESOLVE_FRAMES));
-  const audioCount = exact(audio.nb_frames, BigInt(MAX_AUDIO_PACKETS));
-  need(videoCount > 0n && audioCount > 0n && video.time_base === '1/15360' && audio.time_base === '1/48000'
+  const videoStep = BigInt(clock.step);
+  const maxAudioPackets = Math.ceil(MAX_RESOLVE_FRAMES * 48000 / clock.rate / Number(AUDIO_STEP)) + 2;
+  const audioCount = exact(audio.nb_frames, BigInt(maxAudioPackets));
+  need(videoCount > 0n && audioCount > 0n && video.time_base === `1/${clock.scale}` && audio.time_base === '1/48000'
+    && video.r_frame_rate === `${clock.rate}/1` && video.avg_frame_rate === `${clock.rate}/1`
     && String(video.start_pts) === '0' && String(audio.start_pts) === '0',
   'The measured Resolve tracks must carry the original video and AAC time bases and start at zero.');
   const specs = [
-    { kind: 'video', scale: MOVIE_SCALE, count: videoCount, step: VIDEO_STEP,
-      duration: exact(video.duration_ts, VIDEO_STEP * videoCount) },
+    { kind: 'video', scale: MOVIE_SCALE, count: videoCount, step: videoStep,
+      duration: exact(video.duration_ts, videoStep * videoCount) },
     { kind: 'audio', scale: AUDIO_SCALE, count: audioCount, step: AUDIO_STEP,
       duration: exact(audio.duration_ts, AUDIO_STEP * audioCount) },
   ];
-  need(specs[0].duration === VIDEO_STEP * videoCount && specs[1].duration > 0n,
+  need(specs[0].duration === videoStep * videoCount && specs[1].duration > 0n,
     'The inspected Resolve file must carry complete video and positive audio clocks.');
   if (timecode) specs.push({ kind: 'data', scale: MOVIE_SCALE, count: 1n, step: specs[0].duration, duration: specs[0].duration });
   return specs;
@@ -94,9 +95,9 @@ function requireLocalTables(meta, tracks) {
     'A Resolve sample table is outside its own native stbl.');
 }
 
-async function observeSide(side, signal, source) {
+async function observeSide(side, signal, source, clock) {
   const probe = side.probe;
-  const specs = layout(probe);
+  const specs = layout(probe, clock);
   const count = specs.reduce((sum, spec) => sum + Number(spec.count), 0);
   const observation = await readNativeMetadata({ file: side.file, identity: side.identity, family: 'isobmff',
     maxRecords: count, timeoutMs: 60000, signal, async withMetadata(meta) {
@@ -138,7 +139,7 @@ async function observeSide(side, signal, source) {
         const indexRows = [...state.indexed];
         if (spec.kind === 'video') {
           const ordered = rows.map(row => row.pts).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-          need(indexRows.length > 0 && ordered.every((pts, ordinal) => pts === BigInt(ordinal) * VIDEO_STEP),
+          need(indexRows.length > 0 && ordered.every((pts, ordinal) => pts === BigInt(ordinal) * spec.step),
             'The original Resolve presentation grid or native HEVC access points are incomplete.');
         }
         return Object.freeze({ interval: Object.freeze(interval), index: index + 1, indexRows: Object.freeze(indexRows), rows: Object.freeze(rows) });
@@ -159,10 +160,10 @@ function equalRecord(before, after) {
 async function observeResolveRemuxSamplePair({ source, output, sourceWitness, signal }) {
   const snapshot = side => ({ file: side.file, identity: structuredClone(side.identity), probe: normalizeProbe(side.probe) });
   const input = snapshot(source), stage = snapshot(output);
-  requireResolveRemuxSource(sourceWitness, input);
+  const { videoClock } = requireResolveRemuxSource(sourceWitness, input);
   await verifyResolveRemuxNativeOutput({ ...stage, sourceWitness, sourceIdentity: input.identity, sourceProbe: input.probe, signal });
-  const originalMovie = await observeSide(input, signal, true);
-  const savedMovie = await observeSide(stage, signal, false);
+  const originalMovie = await observeSide(input, signal, true, videoClock);
+  const savedMovie = await observeSide(stage, signal, false, videoClock);
   const before = originalMovie.tracks, after = savedMovie.tracks;
   for (const [i, current] of after.entries()) {
     const original = before[i];
@@ -177,7 +178,7 @@ async function observeResolveRemuxSamplePair({ source, output, sourceWitness, si
   }
   await Promise.all([input, stage].map(async side => assertIdentityMatches(side.identity, await readSourceIdentity(side.file, { signal }),
     { digest: true, stage: 'resolve-remux-sample-pair', message: 'The Resolve file changed during the paired comparison.' })));
-  return Object.freeze({ source: Object.freeze(before), output: Object.freeze(after),
+  return Object.freeze({ source: Object.freeze(before), output: Object.freeze(after), videoClock,
     durationSummary: Object.freeze({ source: originalMovie.movieDuration, output: savedMovie.movieDuration, scale: MOVIE_SCALE }) });
 }
 

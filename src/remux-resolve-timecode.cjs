@@ -3,8 +3,7 @@
 const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
-const { describeEncodePreservationSource } = require('./encode-preservation.cjs');
-const { RESOLVE_SOURCE_CLASS } = require('./encode-resolve-color.cjs');
+const { describeResolveRemuxPreservationSource } = require('./encode-preservation.cjs');
 const { readNativeMetadata } = require('./remux-native-reader.cjs');
 const { isoValue } = require('./remux-native-isobmff.cjs');
 const { assertIdentityMatches, readSourceIdentity, sameIdentity } = require('./source-identity.cjs');
@@ -26,10 +25,10 @@ function one(nodes, type) {
 }
 
 function describeSource(probe) {
-  const description = describeEncodePreservationSource(probe);
+  const description = describeResolveRemuxPreservationSource(probe);
   const [video, audio, timed] = probe.streams;
   const [group] = probe.stream_groups ?? [];
-  need(description?.sourceClass === RESOLVE_SOURCE_CLASS && audio.codec_tag_string === 'mp4a'
+  need(description && audio.codec_tag_string === 'mp4a'
     && probe.streams.every((stream, index) => stream.index === index && stream.id === '0x' + (index + 1))
     && group?.index === 0 && group.id === timed.id && String(group.nb_streams) === '2'
     && timed.time_base === '1/15360' && String(timed.start_pts) === '0' && String(timed.nb_frames) === '1'
@@ -69,7 +68,7 @@ async function nativeTrackEntry(meta, track, index) {
   return { entry, samples };
 }
 
-async function checkTimecode(meta, track, timed, reference) {
+async function checkTimecode(meta, track, timed, reference, clock, movieData) {
   const edge = one(reference.children, 'tmcd');
   need(reference.children.length === 1 && edge.end - edge.body === 4
     && (await meta.read(edge.body, 4)).readUInt32BE() === 3,
@@ -77,14 +76,35 @@ async function checkTimecode(meta, track, timed, reference) {
   const sample = track.entry;
   need(sample.end - sample.body === 28, 'The native timecode sample description has an unsupported extent.');
   const bytes = await meta.read(sample.body + 8, 20);
-  need(bytes.readUInt32BE(0) === 0 && bytes.readUInt32BE(4) === 0 && bytes.readUInt32BE(8) === 15360
-    && bytes.readUInt32BE(12) === 512 && bytes.readUInt32BE(16) === 0x1e000000
+  need(bytes.readUInt32BE(0) === 0 && bytes.readUInt32BE(4) === 0 && bytes.readUInt32BE(8) === clock.scale
+    && bytes.readUInt32BE(12) === clock.step && bytes.readUInt32BE(16) === clock.rate * 2 ** 24
     && 'SHA256:' + createHash('sha256').update(bytes).digest('hex') === timed.extradata_hash,
-  'The measured timecode declaration and the inspected 30 fps configuration must agree.');
+  'The original native timecode declaration must agree with the measured picture clock.');
   const sizes = one(track.samples.children, 'stsz');
   need(!track.samples.children.some(node => node.type === 'stz2') && sizes.end - sizes.body === 12
     && (await meta.read(sizes.body, 12)).equals(Buffer.from('000000000000000400000001', 'hex')),
   'The native timecode track must contain the single measured four-byte sample.');
+  // Verify the actual non-drop starting count at its single held sample,
+  // using the same data reference that the validated description selects.
+  const chunks = one(track.samples.children, 'stsc');
+  need(chunks.end - chunks.body === 20
+    && (await meta.read(chunks.body, 20)).equals(Buffer.from('0000000000000001000000010000000100000001', 'hex')),
+  'The linked timecode sample must occupy its single declared chunk.');
+  const offsets = track.samples.children.filter(node => node.type === 'stco' || node.type === 'co64');
+  need(offsets.length === 1, 'The linked timecode sample requires exactly one chunk offset.');
+  const offsetTable = offsets[0], width = offsetTable.type === 'stco' ? 4 : 8;
+  need(offsetTable.end - offsetTable.body === 8 + width, 'The linked timecode chunk offset has an invalid extent.');
+  const record = await meta.read(offsetTable.body, 8 + width);
+  const offset = width === 4 ? BigInt(record.readUInt32BE(8)) : record.readBigUInt64BE(8);
+  need(record.readUInt32BE(0) === 0 && record.readUInt32BE(4) === 1
+    && offset >= BigInt(movieData.body) && offset + 4n <= BigInt(movieData.end),
+  'The linked timecode sample must be fully contained in the original local media.');
+  const label = Object.entries(timed.tags || {}).find(([key]) => key.toLowerCase() === 'timecode')?.[1];
+  const fields = /^(\d{2}):([0-5]\d):([0-5]\d):(\d{2})$/.exec(label);
+  need(fields && Number(fields[4]) < clock.rate, 'The native non-drop timecode requires a matching starting label.');
+  const count = (((Number(fields[1]) * 60 + Number(fields[2])) * 60 + Number(fields[3])) * clock.rate) + Number(fields[4]);
+  need((await meta.read(Number(offset), 4)).readInt32BE() === count,
+    'The native timecode sample does not match the inspected starting label.');
   need(meta.nodes.filter(node => node.type === 'tmcd').every(node => node === edge || node === sample),
     'The source includes an additional native timecode declaration.');
 }
@@ -104,7 +124,7 @@ async function checkAvDescriptions(meta, video, audio, streams) {
   }
 }
 
-async function inspectLayout({ file, identity, probe, source, signal }) {
+async function inspectLayout({ file, identity, probe, source, description, signal }) {
   need(identity?.canonicalPath === file && sameIdentity(identity, identity),
     'The Resolve observation needs the current main-owned file identity.');
   await readNativeMetadata({ file, identity, signal, family: 'isobmff', maxRecords: 4096, timeoutMs: 15000,
@@ -127,7 +147,7 @@ async function inspectLayout({ file, identity, probe, source, signal }) {
       if (source) {
         need(references.length === 1 && references[0].parent === nativeTracks[0],
           'The source must contain only one direct track reference on the named video.');
-        await checkTimecode(meta, observed[2], probe.streams[2], references[0]);
+        await checkTimecode(meta, observed[2], probe.streams[2], references[0], description.videoClock, movieData);
       } else {
         need(references.length === 0 && !meta.seenTypes.has('tmcd') && !meta.seenTypes.has('tcmi'),
           'A native timecode track or link remained after the explicit omission.');
@@ -140,7 +160,7 @@ async function inspectLayout({ file, identity, probe, source, signal }) {
 async function observeResolveRemuxSource({ file, identity, probe, signal }) {
   const normalized = normalizeProbe(probe);
   const description = describeSource(normalized);
-  await inspectLayout({ file, identity, probe: normalized, source: true, signal });
+  await inspectLayout({ file, identity, probe: normalized, source: true, description, signal });
   const witness = Object.freeze({});
   witnesses.set(witness, { identity: structuredClone(identity), description,
     configurations: normalized.streams.slice(0, 2).map(stream => stream.extradata_hash) });

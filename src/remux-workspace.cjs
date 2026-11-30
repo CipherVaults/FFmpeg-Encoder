@@ -93,7 +93,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const mp3Source = this.remuxOperations.allowsStandaloneMp3?.(request.target) && path.extname(file).toLowerCase() === '.mp3'
     ? await prepareMp3Source(file, identity, { signal }) : undefined;
   const source = (mp3Source ? normalizeMp3RemuxProbe : normalizeProbe)(structuredClone(probe));
-  const resolveTimecode = this.remuxOmissionDecisionsSupported !== false && this.remuxOperations.allowsResolveTimecode?.(request.target)
+  const resolveTimecode = this.remuxOmissionDecisionsSupported !== false && this.remuxOperations.allowsResolveTimecode?.(request.target, source.streams[0]?.avg_frame_rate)
     ? await observeResolveRemuxConsent({ file, identity, probe: source, signal, target: request.target, runtimeIdentity: this.runtimeIdentity }) : null;
   if (resolveTimecode && (signal?.aborted || this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision)) {
     throw fail('REMUX_OMISSION_STALE', 'The preparation changed during Resolve timecode inspection.');

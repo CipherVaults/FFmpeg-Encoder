@@ -49,7 +49,7 @@ function canonicalRequest(request, settings, sourceClass) {
   if (hash(validated) !== hash(settings)) fail('ENCODE_PRESERVATION_SETTINGS', 'Only canonical validated encoder settings are accepted.');
 }
 
-function describeEncodePreservationSource(rawProbe) {
+function describeTimedSource(rawProbe, resolveRemux = false) {
   const probe = normalized(rawProbe), evidence = probe.mediaEvidence;
   if (!probe.format.format_name?.split(',').includes('mov') || probe.streams.length !== 3 || probe.chapters.length
       || evidence.container.relationships.state !== 'known' || probe.programs.length || probe.stream_groups.length !== 1) return null;
@@ -58,7 +58,9 @@ function describeEncodePreservationSource(rawProbe) {
   const timed = probe.streams.find(stream => stream.codec_type === 'data');
   if (!video || !audio || !timed || probe.streams.some(stream => ![video, audio, timed].includes(stream))) return null;
   const resolve = video.codec_name === 'hevc' && video.codec_tag_string === 'hvc1' && probe.format.tags?.major_brand === 'isom';
-  const cadence = resolve ? '30/1' : '60/1';
+  if (resolveRemux && !resolve) return null;
+  const rate = resolve && !(resolveRemux && video.avg_frame_rate === '60/1') ? 30 : 60;
+  const cadence = `${rate}/1`;
   if ((!resolve && video.codec_name !== 'av1') || video.profile !== 'Main' || video.pix_fmt !== 'yuv420p'
       || video.width !== 1920 || video.height !== 1080 || video.coded_width !== 1920
       || (video.coded_height !== 1080 && !(resolve && video.coded_height === 1088))
@@ -74,7 +76,7 @@ function describeEncodePreservationSource(rawProbe) {
   if (audio.codec_name !== 'aac' || audio.profile !== 'LC' || audioEvidence.sampleRate.state !== 'known' || audioEvidence.sampleRate.value !== '48000'
       || audioEvidence.channels.state !== 'known' || audioEvidence.channels.value !== '2' || audio.channel_layout !== 'stereo' || (audio.side_data_list || []).length) return null;
   if (resolve && (!/^[1-9][0-9]{0,5}$/.test(video.nb_frames) || Number(video.nb_frames) > MAX_RESOLVE_FRAMES
-    || video.time_base !== '1/15360' || String(video.duration_ts) !== String(Number(video.nb_frames) * 512)
+    || video.time_base !== '1/15360' || String(video.duration_ts) !== String(Number(video.nb_frames) * (15360 / rate))
     || !/^0x[0-9a-f]{1,8}$/i.test(video.id)
     || video.chroma_location !== 'left' || audio.sample_fmt !== 'fltp' || audio.time_base !== '1/48000'
     || String(video.start_pts) !== '0' || String(audio.start_pts) !== '0')) return null;
@@ -95,7 +97,15 @@ function describeEncodePreservationSource(rawProbe) {
   return freeze({ sourceClass: resolve ? RESOLVE_SOURCE_CLASS : SOURCE_CLASS, ...(resolve ? { videoId: video.id } : {}), videoIndex: video.index, audioIndex: audio.index, streamIndex: timed.index,
     streamFingerprint: hash(timed), relationshipFingerprint: hash(group), probeFingerprint: hash(probe),
     relationshipIndex: group.index, label: `Stream ${timed.index}: timed timecode (tmcd) and its linked video relationship`,
-    warning: WARNING });
+    warning: WARNING, ...(resolveRemux ? { videoClock: { rate, scale: 15360, step: 15360 / rate } } : {}) });
+}
+
+function describeEncodePreservationSource(rawProbe) {
+  return describeTimedSource(rawProbe);
+}
+
+function describeResolveRemuxPreservationSource(rawProbe) {
+  return describeTimedSource(rawProbe, true);
 }
 
 function getEncodePreservationSelection(selection, probe, context = {}) {
@@ -190,6 +200,6 @@ class EncodePreservationOperations {
   }
 }
 
-module.exports = { EncodePreservationOperations, SOURCE_CLASS, MODE, WARNING, describeEncodePreservationSource,
+module.exports = { EncodePreservationOperations, SOURCE_CLASS, MODE, WARNING, describeEncodePreservationSource, describeResolveRemuxPreservationSource,
   getEncodePreservationSelection, assertEncodePreservationBuilder, fingerprintEncodePreservationProbe, fingerprintEncodePreservationIdentity,
   fingerprintEncodePreservationSettings };

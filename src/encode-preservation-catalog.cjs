@@ -66,7 +66,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/encode-operation.cjs": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c",
   "src/encode-preservation-producers.cjs": "0fd773d1bb0c0fab1af9d28861d80107e5e34809d7f3057467882d83f6f0de76",
   "src/encode-preservation-workspace.cjs": "9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a",
-  "src/encode-preservation.cjs": "4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc",
+  "src/encode-preservation.cjs": "d084a290ce4e1605fa1628731d756599e3a8736ec6f776e99b0a1d7b7992324f",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
   "src/encoder-service.cjs": "fd099a73a11f7a8b25707dd96fecf5575f411fb9d1f3cc4fc1172228eeb4bf68",
   "src/inspection-cache.cjs": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f",
@@ -111,8 +111,9 @@ const RESOLVE_Q04_MAINTENANCE = 'cf29497f2f469dd9e97945fb80456cb2c574106b2903367
 const RESOLVE_INSPECTION_MAINTENANCE = '1651a035886d84bbaf4bd280e4f0dc35b21b4482f7642a2d66f90e40dc1ee94d';
 const RESOLVE_Q06_MAINTENANCE = '8d3a550d37c20f63ab74cfda87e97f25c1c09caff9b842401ab1b0d7a314a8e6';
 const RESOLVE_Q06_FLAC_MAINTENANCE = '980d90e903a6172815a1e6595f2d538c3b8c8ab4179b2b4400ea5186b4a24bab';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:q06-flac-sha256:'
-  + RESOLVE_Q06_FLAC_MAINTENANCE;
+const RESOLVE_REMUX_SIXTY_MAINTENANCE = '88b975ef6ae8a59bfb5ad6ff74a58eb9764f498f2fcd3ff95959d5da3e2c2c6d';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:remux60-sha256:'
+  + RESOLVE_REMUX_SIXTY_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -127,7 +128,8 @@ function loadResolveEncodePolicies() {
       'resolve-q04-maintenance:sha256:' + RESOLVE_Q04_MAINTENANCE,
       'resolve-inspection-maintenance:sha256:' + RESOLVE_INSPECTION_MAINTENANCE,
       'resolve-q06-maintenance:sha256:' + RESOLVE_Q06_MAINTENANCE,
-      'resolve-q06-flac-maintenance:sha256:' + RESOLVE_Q06_FLAC_MAINTENANCE]),
+      'resolve-q06-flac-maintenance:sha256:' + RESOLVE_Q06_FLAC_MAINTENANCE,
+      'resolve-remux-sixty-maintenance:sha256:' + RESOLVE_REMUX_SIXTY_MAINTENANCE]),
   })]);
 }
 

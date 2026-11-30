@@ -60,7 +60,8 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v12:2026-11-30:resolve-linked-timecode';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v13:2026-11-30:resolve-linked-timecode-60fps';
+const RESOLVE_SIXTY_PROOF = 'resolve-sixty-remux-prospective:sha256:66ba0b7dfe87b8bd5c6c25903ed56c16b48d3bdce900b3c17fd12bcd94b06a16';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -136,10 +137,11 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
 }), Object.freeze({
   id: 'full-remux-isobmff-mp4-resolve-linked-timecode-windows-9.1-v1', inputFamily: 'isobmff', target: 'mp4',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
-  sourceEnvelope: RESOLVE_TIMECODE_ENVELOPE, verificationMethod: RESOLVE_TIMECODE_METHOD,
+  sourceEnvelope: RESOLVE_TIMECODE_ENVELOPE, verificationMethod: RESOLVE_TIMECODE_METHOD, resolve60EvidenceId: RESOLVE_SIXTY_PROOF,
   evidenceIds: Object.freeze(['2fa68e6b-17c2-4486-b0b8-050565dada7f:protected-full-resolve',
     '2fa68e6b-17c2-4486-b0b8-050565dada7f:current-choice-and-native-copy',
-    'cf2f1ede-e1a5-4a29-be27-36b4f22b4ebd:native-volume-refusal-only']),
+    'cf2f1ede-e1a5-4a29-be27-36b4f22b4ebd:native-volume-refusal-only',
+    RESOLVE_SIXTY_PROOF]),
 }), Object.freeze({
   id: 'full-remux-matroska-timed-windows-9.1-v1', inputFamily: 'matroska', target: 'matroska',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: true, allowRotation90: false,

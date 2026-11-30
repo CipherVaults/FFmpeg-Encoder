@@ -225,9 +225,9 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // Current per-file Remux journal settlement does not requalify the old source.
  // Windows integration changes current shared bytes without replacing the old Linux proof.
  const regularWindowsSourceDeltas={
-   'src/encode-preservation-catalog.cjs': ['1bce9f0b0c9a79a18e6d1c89fb181200ee366603dfe28097f1ace3d809bbf17f',11338,'bafcc4f36d00ae47ee3e5d6784615751485a87f8b6aa2065d19b3aaac030ce2c'],
+   'src/encode-preservation-catalog.cjs': ['1bce9f0b0c9a79a18e6d1c89fb181200ee366603dfe28097f1ace3d809bbf17f',11531,'09ed9935ad46d4dcab9de5d86176b3f02cdd35b7c51680e4e925fd6f84e036a7'],
    'src/encode-preservation-workspace.cjs': ['30031b818ca362ea71c79a4cab6b6038e3b29ecaa5bc8efef00ce5fa5017bda9',7556,'9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a'],
-   'src/encode-preservation.cjs': ['7de7fde7f20544f6b8480ca14b275865694163d3ed5608891c91c2be7aaabab4',17346,'4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc'],
+   'src/encode-preservation.cjs': ['7de7fde7f20544f6b8480ca14b275865694163d3ed5608891c91c2be7aaabab4',17816,'d084a290ce4e1605fa1628731d756599e3a8736ec6f776e99b0a1d7b7992324f'],
    'src/remux-native-reader.cjs': ['b9df0fcb3638d9ff251c70f57d94b040598d465d5b7731c28638b45a8fe436d1',9274,'cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767'],
    'src/operation-telemetry.cjs': ['ef1f30ac5d311224cb8b0e79f60f55f55c69c0610d920d17e5f9c7e191a55814',18261,'40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02'],
    'src/operation-storage.cjs': ['fb9bcf00b2bf1fac3fe70f5421355a1aea0a2ded5358a38f41f7fd28fe7b1226',29159,'559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511'],
@@ -245,7 +245,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/operation-controls.cjs': ['bd0977641d5fe62b182a70e58d9f89a69f4af4564daeea0c616dcb066238f59f',18317,'5ea6cf0706c415e4977878d5d6048fa062b07c851ab428081d77994f302bb19f'],
    'src/operation-runtime.cjs': ['95285842847006e2fbcad43d46bbca7bc3823c3378fdc33a755ee82398681b79',26818,'c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c'],
    'src/process-runner.cjs': ['257ae0ce717d086635a133535df9a73afd2609b83ad231ea8ed0798b3596395c',18389,'8c2395eb2e2d7d32d8c11e756e3762d3ce04c926185b4b66d6b89df2f587af1f'],
-   'src/remux-catalog.cjs': ['ba299093370dd87e7e154cbeba22cd9f9fe8bc5246eb64266dff193ad21093ec',12739,'1f3d87a7183f82042d03a4ada09ca48e40da2e31e2544e39774367f247415d5e'],
+   'src/remux-catalog.cjs': ['ba299093370dd87e7e154cbeba22cd9f9fe8bc5246eb64266dff193ad21093ec',12947,'ea13e23d5d180b928e516e6f8c602acad6e8aa22ea376d38da2219d49f02f0eb'],
    'src/remux-contract.cjs': ['f420e73a9a95b310459c4dd7adb5b4e5657ea819d1b6f61a405ef72531c284da',43703,'353e175dfee7c864b9bb131fb3186bed7a18d6ba2274a6acde95ae697e252581'],
    'src/remux-transport.cjs': ['cd99370b3971d80cc917fa63c374005b3a895d25775b5084a91f9c6740b27c5e',29746,'135e7fb9e46fa2825fa61105fa628c495545d374afd72f2b328167fc7bcf0c78'],
    'src/remux-edit-lists.cjs': ['2c43bcd88ee7772470abddc232d428751e37b95a072e4f989189a5a4178a99de',31574,'8c8026b9220ed11bf040d87ed2ef9f43d918b0b3ad3ae8e08540c1923907e19b'],
@@ -254,10 +254,10 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-native-checks.cjs': ['70764d731e52a6b648b902147cdd2492bc153b22d877d56510902120a97ff3c7',36888,'1ffea8e7fca0a2c697d26985f796afb458d8ec77f97e5b238c26f00c1fb8df3b'],
    // Before timed SubRip, the Windows Remux current cue reader was 6456 bytes, 93c30683ba9cb5efa6b1537f86b759ddaf84a9562d98d67a964ff5bb110a06cd.
    'src/remux-native-cues.cjs': ['fe894c5ab1f7f413dd62e824a89398fed5c6ff3d487c3c4590b736de4ef279dd',7045,'40082ac9bd3a1c5c2b3efadc2a3f6c8ea66795a128bb4132bc61eb397f175a31'],
-   'src/remux-operation.cjs': ['62715bdbb137e3f0938d26d7394172b6818e4f950f0bc5b7331f18769f51dcac',61185,'0b7912cc361d710230a91947d507d29747ff1ad5625481458ef122adf8653ea2'],
+   'src/remux-operation.cjs': ['62715bdbb137e3f0938d26d7394172b6818e4f950f0bc5b7331f18769f51dcac',61863,'e1952d0ecf980e8a5c29075eace13c422ae60108bd4ba241b6bc685f5909a56a'],
    'src/remux-transport-evidence.cjs': ['529e67c24200cc216c7f3578f9984d383714de6990c249bf6f3a8453a724b62a',31157,'8ac91db7dbaebe3a4d63eedfe4ffe51e2d298f76a9e771dc62247d69d7dbc1d3'],
    'src/remux-validation.cjs': ['6166b0e226b5755a0dfa1ca8b9333a1401c3186e21f6f31ad30cdf1266a6f810',45465,'23b6a1eb6c31b6f01e15e4df76a1622e496657b6b4cdb919fde3901be8399207'],
-   'src/remux-workspace.cjs': ['7430f312bfcbabce39ae942ceeac7c0231ebaf7c387d21b7bc8d64d9de7f5260',27855,'34eaa3363b8efdf6000527ee6c495f148b7536e3fe64060be9157f3395eb5e69'],
+   'src/remux-workspace.cjs': ['7430f312bfcbabce39ae942ceeac7c0231ebaf7c387d21b7bc8d64d9de7f5260',27890,'6b62acd5995f4729a4c57c7ef7407d041f0925105ab426b32fd85f38f05f1af2'],
    'src/vendor-encode.cjs': ['4ace2e31776981382f86fa742f5caca2a8874314c61bf9d6ea1cde069980dd74',11018,'71a10e6d08c293ed681bb5e1f7bbc176361204bd8d98cce14ddc18577827f71f'],
  };
  let changed=0, historicalOnly=0;

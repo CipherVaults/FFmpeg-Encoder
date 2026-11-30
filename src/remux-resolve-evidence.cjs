@@ -95,8 +95,8 @@ function seekTime(tick) {
   return String(micros / 1000000n) + '.' + String(micros % 1000000n).padStart(6, '0');
 }
 
-function seekTicks(track) {
-  const last = (track.rows.length - 1) * 512;
+function seekTicks(track, step) {
+  const last = (track.rows.length - 1) * step;
   const candidates = track.indexRows.map(ordinal => Number(track.rows[ordinal - 1].pts)).sort((a, b) => a - b);
   const chosen = [candidates[0], candidates[Math.floor(candidates.length / 2)], candidates.at(-1)];
   return [...new Set([0, ...chosen.flatMap(tick => [tick - 1, tick, tick + 1]), last])]
@@ -157,6 +157,8 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
     receipt.outputBefore = output.identity;
     const native = await observeResolveRemuxSamplePair({ source, output, sourceWitness: observed.witness, signal });
     receipt.movie = Object.fromEntries(Object.entries(native.durationSummary).map(([key, value]) => [key, String(value)]));
+    const { step } = native.videoClock;
+    receipt.videoClock = native.videoClock;
     need([sourceProbe, outputProbe].every(probe => probe.format.start_time === '0.000000'), 'Resolve accurate seeks need the measured zero container start.');
     receipt.nativePlayback = await comparePlayback(source, output, observed, assessment, budget, signal);
     onProgress?.({ stage: 'verification-content', completed: 1, total: 6 });
@@ -211,7 +213,7 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
         if (line.startsWith('#')) return;
         const [stream, dts, pts, duration, size, digest, ...rest] = line.split(',').map(value => value.trim());
         need(timeline && sha256 && stream === '0' && pts === dts && /^\d{1,12}$/.test(pts)
-          && duration === '512' && size === '3110400' && SHA.test(digest) && !rest.length
+          && duration === String(step) && size === '3110400' && SHA.test(digest) && !rest.length
           && result.length < (tick === undefined ? videoRows : 1), 'Decoded Resolve frame evidence is incomplete or changed.');
         result.push({ pts: Number(pts), sha256: digest });
       });
@@ -227,14 +229,14 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
       return result;
     }
     const linear = await video('source-linear', sourcePath);
-    need(linear.every((row, index) => row.pts === index * 512), 'The independent source frames do not cover the exact linear clock.');
+    need(linear.every((row, index) => row.pts === index * step), 'The independent source frames do not cover the exact linear clock.');
     need(isDeepStrictEqual(linear, await video('output-linear', outputPath)), 'Decoded Resolve content or presentation time changed.');
     receipt.linearSha256 = hash().update(JSON.stringify(linear)).digest('hex');
     onProgress?.({ stage: 'verification-content', completed: 3, total: 6 });
     receipt.seeks = [];
-    for (const tick of seekTicks(native.source[0])) {
+    for (const tick of seekTicks(native.source[0], step)) {
       const [frame] = await video('output-seek-' + tick, outputPath, tick);
-      need(isDeepStrictEqual(frame, linear[Math.ceil(tick / 512)]), 'Resolve seek presented the wrong frame or timestamp.');
+      need(isDeepStrictEqual(frame, linear[Math.ceil(tick / step)]), 'Resolve seek presented the wrong frame or timestamp.');
       receipt.seeks.push({ tick, ...frame });
     }
     onProgress?.({ stage: 'verification-content', completed: 4, total: 6 });

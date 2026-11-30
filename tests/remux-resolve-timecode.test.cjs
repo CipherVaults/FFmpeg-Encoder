@@ -15,18 +15,20 @@ const { observeResolveRemuxSamplePair } = require('../src/remux-resolve-samples.
 const videoConfig = Buffer.from([1, 2, 3]);
 const aacConfig = Buffer.from('1190', 'hex');
 const aacDescriptor = Buffer.from('000000000380808022000200048080801440150000000004e2000004e20005808080021190068080800102', 'hex');
-const timecodeConfig = Buffer.from('000000000000000000003c00000002001e000000', 'hex');
+const timecodeConfig = rate => Buffer.concat([Buffer.alloc(8), word(15360), word(15360 / rate), word(rate * 2 ** 24)]);
+const timecodeCount = rate => ((60 + 2) * 60 + 3) * rate + 4;
 const hash = value => 'SHA256:' + createHash('sha256').update(value).digest('hex');
 
-function probe() {
+function probe(rate = 30) {
   const value = source();
   const [video, audio, timed] = value.streams;
   value.format.tags = { major_brand: 'isom' };
-  Object.assign(video, { codec_name: 'hevc', codec_tag_string: 'hvc1', r_frame_rate: '30/1', avg_frame_rate: '30/1',
-    chroma_location: 'left', nb_frames: '180', extradata_size: videoConfig.length, extradata_hash: hash(videoConfig) });
+  Object.assign(video, { codec_name: 'hevc', codec_tag_string: 'hvc1', r_frame_rate: rate + '/1', avg_frame_rate: rate + '/1',
+    chroma_location: 'left', nb_frames: String(6 * rate), extradata_size: videoConfig.length, extradata_hash: hash(videoConfig) });
   Object.assign(audio, { codec_tag_string: 'mp4a', time_base: '1/48000', start_pts: 0,
     extradata_size: aacConfig.length, extradata_hash: hash(aacConfig) });
-  Object.assign(timed, { nb_frames: '1', extradata_size: timecodeConfig.length, extradata_hash: hash(timecodeConfig) });
+  const timedConfig = timecodeConfig(rate);
+  Object.assign(timed, { nb_frames: '1', extradata_size: timedConfig.length, extradata_hash: hash(timedConfig) });
   return value;
 }
 
@@ -36,7 +38,7 @@ const box = (name, ...parts) => atom(name, Buffer.concat(parts));
 function nativeFile({ output = false, target = 3, relationOwner = 1, extraRelation = false, relationExtent = 4,
   timedId = 3, handler = 'tmcd', sampleCount = 1, referenceIndex = 1, config = videoConfig,
   descriptor = aacDescriptor, matrix = 1, movieHeads = [], trackHeads = [[], [], []], sampleTables = [[], [], []],
-  media = Buffer.alloc(4), mediaHeadSuffix = Buffer.alloc(4) } = {}) {
+  rate = 30, media = word(timecodeCount(rate)), mediaHeadSuffix = Buffer.alloc(4) } = {}) {
   const relation = box('tref', atom('tmcd', word(target).subarray(0, relationExtent)),
     ...(extraRelation ? [box('tmcd', word(target))] : []));
   const track = (id, kind, entry, ...tables) => box('trak',
@@ -61,8 +63,9 @@ function nativeFile({ output = false, target = 3, relationOwner = 1, extraRelati
     box('moov', ...movieHeads, track(1, 'vide', box('hvc1', video, atom('hvcC', config),
       atom('colr', Buffer.from([110, 99, 108, 120, 0, 1, 0, 1, 0, matrix, 0])))),
     track(2, 'soun', box('mp4a', audio, atom('esds', descriptor))),
-    ...(output ? [] : [track(timedId, handler, box('tmcd', word(0), word(1), timecodeConfig),
-      box('stsz', word(0), word(4), word(sampleCount)))]))]);
+    ...(output ? [] : [track(timedId, handler, box('tmcd', word(0), word(1), timecodeConfig(rate)),
+      box('stsz', word(0), word(4), word(sampleCount)),
+      ...(sampleTables[timedId - 1].length ? [] : [table('stco', 0, 1, 24), table('stsc', 0, 1, 1, 1, 1)]))]))]);
 }
 
 async function fixture(t) {
@@ -102,6 +105,7 @@ test('foreign, duplicate, misplaced and malformed timecode links and tracks refu
     [{ relationExtent: 3 }, /link once/], [{ timedId: 2 }, /track IDs and order/],
     [{ handler: 'meta' }, /native handler/], [{ sampleCount: 2 }, /four-byte sample/],
     [{ referenceIndex: 2 }, /single self-contained reference/],
+    [{ media: word(0) }, /sample does not match the inspected starting label/],
   ];
   for (const [index, [changes, message]] of cases.entries()) {
     const input = await create('bad-source-' + index + '.mp4', nativeFile(changes));
@@ -114,6 +118,21 @@ test('foreign, duplicate, misplaced and malformed timecode links and tracks refu
   const observed = probe();
   observed.stream_groups[0].id = '0x2';
   await assert.rejects(observeResolveRemuxSource({ ...input, probe: observed }), /single linked Resolve timecode track/);
+});
+
+test('exact 60 fps Resolve clocks are Remux-only and must match the held starting timecode', async t => {
+  const { describeEncodePreservationSource } = require('../src/encode-preservation.cjs');
+  const create = await fixture(t);
+  const input = await create('resolve-sixty.mp4', nativeFile({ rate: 60 })), observed = probe(60);
+  const binding = { ...input, probe: observed };
+  const witness = await observeResolveRemuxSource(binding);
+  assert.deepEqual(requireResolveRemuxSource(witness, binding).videoClock, { rate: 60, scale: 15360, step: 256 });
+  assert.equal(describeEncodePreservationSource(observed), null);
+  await assert.rejects(observeResolveRemuxSource({ ...input, probe: probe() }), /declaration must agree/);
+  const invalidLabel = probe(60);
+  invalidLabel.streams[0].tags.timecode = '01:02:03:60';
+  invalidLabel.streams[2].tags.timecode = '01:02:03:60';
+  await assert.rejects(observeResolveRemuxSource({ ...input, probe: invalidLabel }), /matching starting label/);
 });
 
 test('output removes timecode and keeps source-bound native color and decoder configurations', async t => {
@@ -181,7 +200,7 @@ function sampleMovie({ output = false, offset = 0, overlap = false, wrongEdit = 
   const edit = (duration, mediaStart) => [box('edts', table('elst', 0, 1, duration, mediaStart, 65536))];
   const offsets = (start, samples) => [table('stco', 0, 1, start), table('stsc', 0, 1, 1, samples, 1)];
   const bytes = nativeFile({ output, relationOwner: output ? 0 : 1, config,
-    media: Buffer.concat([Buffer.alloc(offset), first, second, Buffer.alloc(output ? 4 : 8)]),
+    media: Buffer.concat([Buffer.alloc(offset), first, second, Buffer.alloc(4), ...(output ? [] : [word(timecodeCount(30))])]),
     movieHeads: [box('mvhd', ...[0, 0, 0, 15360, shortSummary ? 328 : 1024].map(word), Buffer.alloc(shortMovie ? 0 : 80)),
       ...(misplacedTable ? [box('udta', table('stco', 0, 0))] : []),
       ...(alternateIndex ? [table('sidx', 0)] : [])],
@@ -299,7 +318,11 @@ test('the named Resolve choice is bound to exact runtime, file, track, link and 
   assert.equal(plan.verificationMethod, RESOLVE_TIMECODE_METHOD);
   const { REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
   const stock = new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'current-stock', policies: REGULAR_WINDOWS_REMUX_POLICIES });
+  assert.equal(operations.allowsResolveTimecode('mp4', '60/1'), false);
   assert.equal(stock.allowsResolveTimecode('mp4'), true);
+  assert.equal(stock.allowsResolveTimecode('mp4', '60/1'), true);
+  assert.equal(stock.allowsResolveTimecode('mp4', '60000/1001'), false);
+  assert.equal(stock.allowsResolveTimecode('mov', '60/1'), false);
   const stockPlan = stock.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity });
   assert.equal(stockPlan.sourceEnvelope, RESOLVE_TIMECODE_ENVELOPE);
   assert.deepEqual(stockPlan.args, plan.args);

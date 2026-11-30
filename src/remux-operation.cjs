@@ -117,7 +117,7 @@ function deriveRemuxAssessmentBudget(assessment, sourceBytes, verificationMethod
     verificationMethod === 'packet-identity-v1' ? null : retained, retained);
 }
 function policy(value) {
-  const fields = ['id', 'inputFamily', 'target', 'evidenceIds', 'allowAncillary', 'runtimeIdentity', 'allowRotation90', 'audio', 'sourceEnvelope', 'verificationMethod'];
+  const fields = ['id', 'inputFamily', 'target', 'evidenceIds', 'allowAncillary', 'runtimeIdentity', 'allowRotation90', 'audio', 'sourceEnvelope', 'verificationMethod', 'resolve60EvidenceId'];
   record(value, fields, fields.slice(0, 6), 'Main-reviewed Remux route policy');
   need(['isobmff', 'matroska', 'mpegts', 'mp3'].includes(value.inputFamily) && ['matroska', 'mp4', 'mov'].includes(value.target), 'Only the finite reviewed local Remux families are available.');
   need(!own(value, 'verificationMethod') || ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(value.verificationMethod),
@@ -163,10 +163,13 @@ function policy(value) {
   'The source envelope requires its exact measured container, target, runtime and stream policy.');
   const evidenceIds = list(value.evidenceIds, 32, 'Retained route evidence').map(item => id(item, 'Retained route evidence'));
   need((evidenceIds.length > 0 || transport) && new Set(evidenceIds).size === evidenceIds.length, 'A reviewed route needs unique retained evidence IDs.');
+  need(!own(value, 'resolve60EvidenceId') || linkedResolve && evidenceIds.indexOf(value.resolve60EvidenceId) > 0,
+    'The measured 60 fps Windows Resolve copy requires a distinct retained evidence ID.');
   return freeze({ id: id(value.id, 'Route policy'), inputFamily: value.inputFamily, target: value.target, evidenceIds,
     allowAncillary: value.allowAncillary, runtimeIdentity: digest(value.runtimeIdentity, 'Qualified paired runtime'),
     allowRotation90: value.allowRotation90 === true, ...(own(value, 'audio') ? { audio: value.audio } : {}),
     ...(own(value, 'sourceEnvelope') ? { sourceEnvelope: value.sourceEnvelope } : {}),
+    ...(own(value, 'resolve60EvidenceId') ? { resolve60EvidenceId: value.resolve60EvidenceId } : {}),
     verificationMethod: value.verificationMethod || (PACKET_ROUTES[value.id] === value.inputFamily + ':' + value.target
       ? 'packet-identity-v1' : 'complete-native-v1') });
 }
@@ -294,11 +297,13 @@ function sourcePolicy(assessment, source, identity, route) {
     const observation = getRemuxResolveTimecode(assessment);
     const timecode = requireResolveRemuxConsent(observation, source, route.target);
     need(fingerprintRemuxSourceIdentity(observation.identity) === fingerprintRemuxSourceIdentity(identity)
+      && (timecode.videoClock.rate === 30 || timecode.videoClock.rate === 60 && route.resolve60EvidenceId)
       && mapped.length === 2 && mapped.every((stream, index) => stream.index === index)
       && assessment.expectedOutput.omittedStreams.length === 1
       && assessment.expectedOutput.omittedStreams[0].inputIndex === timecode.streamIndex,
     'Resolve copy must retain the two approved streams and omit only its named timed track.', REQUIRED);
-    return freeze({ id: route.id, inputFamily: 'isobmff', target: 'mp4', videoInputIndex: 0, audioInputIndexes: [1], ancillary: false });
+    return freeze({ id: route.id, inputFamily: 'isobmff', target: 'mp4', videoInputIndex: 0, audioInputIndexes: [1],
+      ancillary: false, resolveFrameRate: timecode.videoClock.rate });
   }
   if (route.sourceEnvelope === WINDOWS_TWO_AAC) {
     assertTwoAacProbe(source);
@@ -468,8 +473,9 @@ class RemuxOperations {
     'Reviewed Remux policies must have unique identities and routes. Only the disjoint Windows ISO and Matroska pairs can share a target.');
     freeze(this.#policies);
   }
-  allowsResolveTimecode(target) {
-    return target === 'mp4' && this.#policies.some(row => row.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE && row.runtimeIdentity === this.#runtime);
+  allowsResolveTimecode(target, cadence = '30/1') {
+    return target === 'mp4' && this.#policies.some(row => row.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE
+      && row.runtimeIdentity === this.#runtime && (cadence === '30/1' || cadence === '60/1' && Boolean(row.resolve60EvidenceId)));
   }
   allowsStandaloneMp3(target) {
     return target === 'mp4' && this.#policies.some(row => row.inputFamily === 'mp3' && row.runtimeIdentity === this.#runtime);
@@ -516,6 +522,7 @@ class RemuxOperations {
       'No reviewed main-private route applies to this Remux source, target and exact paired runtime.', REQUIRED);
     const facts = sourcePolicy(options.assessment, source, identity, route), epoch = this.#epoch;
     need(route.evidenceIds.length > 0, 'MPEG-TS to MP4 awaits measured route evidence; Start is disabled.', REQUIRED);
+    const evidenceId = facts.resolveFrameRate === 60 ? route.resolve60EvidenceId : route.evidenceIds[0];
     const costs = deriveRemuxAssessmentBudget(options.assessment, identity.size, route.verificationMethod);
     const twoAac = route.sourceEnvelope === WINDOWS_TWO_AAC;
     const linkedResolve = route.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE;
@@ -536,7 +543,7 @@ class RemuxOperations {
         || ['media-content-and-timeline', 'chapters-and-container-tags', `provenance:${route.target}`,
           'publication-and-lifecycle', 'mov-family-metadata-mode', ...(linkedResolve ? [RESOLVE_TIMECODE_ENVELOPE] : []), ...(route.inputFamily === 'mpegts' ? ['transport-timestamps-and-framing'] : [])].includes(requirement)), 'This route contains an unreviewed qualification requirement.', REQUIRED);
       return { status: 'verified', runtimeIdentity: this.#runtime, operation: 'remux', inputFamily: route.inputFamily, target: route.target,
-        cellId: route.id, evidenceId: route.evidenceIds[0], requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich ? EXACT_TIMING : TIMING,
+        cellId: route.id, evidenceId, requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich ? EXACT_TIMING : TIMING,
         maxChapterError: windowsTimed ? EXACT_TIMING : TIMING };
     } });
     const innerPlan = validator.prepare({ assessment: options.assessment, runtimeIdentity: this.#runtime, cellId: route.id, outputId: options.outputId });
@@ -549,7 +556,7 @@ class RemuxOperations {
       policyIdentity: this.#policyIdentity, route, epoch,
       ...(route.inputFamily === 'mp3' ? { sourceSha256: getRemuxMp3Source(options.assessment).sha256 } : {}),
       ...(route.verificationMethod === AAC_CLOCK_METHOD ? { mkvAacClock: getRemuxMkvAacClock(options.assessment) } : {}) }) });
-    this.#plans.set(plan, { epoch, request, identity: freeze(identity), sourceProbeFingerprint, route, facts, costs, validator, innerPlan,
+    this.#plans.set(plan, { epoch, request, identity: freeze(identity), sourceProbeFingerprint, route, facts, costs, evidenceId, validator, innerPlan,
       assessment: options.assessment, input: options.input, outputId: options.outputId.toLowerCase(), invocationOutput: null, selected: false });
     this.#outputIds.add(outputId); this.#latest.set(request.fileId, plan); return plan;
   }
@@ -569,7 +576,7 @@ class RemuxOperations {
         verificationClaim: remuxVerificationDescription(state.route.verificationMethod, state.route.inputFamily),
         evidenceIds: state.route.evidenceIds, policyIdentity: this.#policyIdentity,
         qualification: { status: 'verified', operation: 'remux', runtimeIdentity: this.#runtime, inputFamily: state.route.inputFamily,
-          target: state.route.target, cellId: state.route.id, evidenceId: state.route.evidenceIds[0],
+          target: state.route.target, cellId: state.route.id, evidenceId: state.evidenceId,
           maxTimestampError: state.route.inputFamily === 'mpegts' || [WINDOWS_TWO_AAC, WINDOWS_ISO_MP4_AAC, WINDOWS_RICH_MATROSKA, RESOLVE_TIMECODE_ENVELOPE].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING,
           maxChapterError: [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING }, sourcePolicy: state.facts });
       state.selected = true; this.#selections.set(token, { epoch: this.#epoch, plan: options.plan, result }); return token;

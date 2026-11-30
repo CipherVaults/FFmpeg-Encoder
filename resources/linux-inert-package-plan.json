@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 45045,
-      "sha256": "fb7e571e10832a6f62f05d6f4995ecdb98536b7d2937080f0e510183f779e718"
+      "sha256": "eabfdb51255646f04e905077a9098edd5dedb7d33e1cfb21272f58efe56cfbf7"
     },
     {
       "root": "source",
@@ -1052,8 +1052,8 @@
       "source": "src/encode-preservation-catalog.cjs",
       "target": "electron/resources/app/src/encode-preservation-catalog.cjs",
       "group": "application",
-      "bytes": 11338,
-      "sha256": "bafcc4f36d00ae47ee3e5d6784615751485a87f8b6aa2065d19b3aaac030ce2c"
+      "bytes": 11531,
+      "sha256": "09ed9935ad46d4dcab9de5d86176b3f02cdd35b7c51680e4e925fd6f84e036a7"
     },
     {
       "root": "source",
@@ -1076,8 +1076,8 @@
       "source": "src/encode-preservation.cjs",
       "target": "electron/resources/app/src/encode-preservation.cjs",
       "group": "application",
-      "bytes": 17346,
-      "sha256": "4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc"
+      "bytes": 17816,
+      "sha256": "d084a290ce4e1605fa1628731d756599e3a8736ec6f776e99b0a1d7b7992324f"
     },
     {
       "root": "source",
@@ -1564,8 +1564,8 @@
       "source": "src/remux-catalog.cjs",
       "target": "electron/resources/app/src/remux-catalog.cjs",
       "group": "application",
-      "bytes": 12739,
-      "sha256": "1f3d87a7183f82042d03a4ada09ca48e40da2e31e2544e39774367f247415d5e"
+      "bytes": 12947,
+      "sha256": "ea13e23d5d180b928e516e6f8c602acad6e8aa22ea376d38da2219d49f02f0eb"
     },
     {
       "root": "source",
@@ -1740,40 +1740,40 @@
       "source": "src/remux-operation.cjs",
       "target": "electron/resources/app/src/remux-operation.cjs",
       "group": "application",
-      "bytes": 61185,
-      "sha256": "0b7912cc361d710230a91947d507d29747ff1ad5625481458ef122adf8653ea2"
+      "bytes": 61863,
+      "sha256": "e1952d0ecf980e8a5c29075eace13c422ae60108bd4ba241b6bc685f5909a56a"
     },
     {
       "root": "source",
       "source": "src/remux-resolve-consent.cjs",
       "target": "electron/resources/app/src/remux-resolve-consent.cjs",
       "group": "application",
-      "bytes": 1833,
-      "sha256": "dd7ec1bf20b398c946959f36885654f8748bb0fda92adf6ce07fef29fb9d3f7c"
+      "bytes": 1736,
+      "sha256": "64ce2a1af3e8fa6111902556a43b57de3e99de12ed6519312e25c66d8db171ab"
     },
     {
       "root": "source",
       "source": "src/remux-resolve-evidence.cjs",
       "target": "electron/resources/app/src/remux-resolve-evidence.cjs",
       "group": "application",
-      "bytes": 18846,
-      "sha256": "76fd9093fa6abe4ab386c08f8efbc2502a75cd604425fffc98babbb2b49a4d70"
+      "bytes": 18952,
+      "sha256": "c4d01cfa9ad308e619032f202ded998dd80b83f8379bc98a8d8e98bfae98c3cf"
     },
     {
       "root": "source",
       "source": "src/remux-resolve-samples.cjs",
       "target": "electron/resources/app/src/remux-resolve-samples.cjs",
       "group": "application",
-      "bytes": 11409,
-      "sha256": "037c7353df1e51b44812270cc67c54e5882dd60294b0aa68b615af1b5b351691"
+      "bytes": 11615,
+      "sha256": "be75116c95b7487a825f04d66bd43ed959d3ad7f82b5dbd4a05d0f82135d6879"
     },
     {
       "root": "source",
       "source": "src/remux-resolve-timecode.cjs",
       "target": "electron/resources/app/src/remux-resolve-timecode.cjs",
       "group": "application",
-      "bytes": 10824,
-      "sha256": "a9f32add7823a1fc36f8c7756c67c4476a1a1bde2f83a3a34074d5c052e60643"
+      "bytes": 12605,
+      "sha256": "baef3c1c565215b51ac13dd627f9bce24c6c14e1a58a6f9e651837d7a74032e6"
     },
     {
       "root": "source",
@@ -1836,8 +1836,8 @@
       "source": "src/remux-workspace.cjs",
       "target": "electron/resources/app/src/remux-workspace.cjs",
       "group": "application",
-      "bytes": 27855,
-      "sha256": "34eaa3363b8efdf6000527ee6c495f148b7536e3fe64060be9157f3395eb5e69"
+      "bytes": 27890,
+      "sha256": "6b62acd5995f4729a4c57c7ef7407d041f0925105ab426b32fd85f38f05f1af2"
     },
     {
       "root": "source",

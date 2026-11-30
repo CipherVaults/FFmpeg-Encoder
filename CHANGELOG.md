@@ -1,5 +1,8 @@
 ## Regular v0.7 integration candidate — November 30, 2026
 
+- Windows Remux accepts the verified 60 fps Resolve HEVC/AAC MP4 after an explicit choice to omit linked timecode. It verifies every retained packet, playback edit, decoded frame and audio sample, plus nine first-frame seeks on the held file. [Windows qualification](0-%20Documentation/Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#qualify-the-held-60-fps-resolve-export-for-windows-remux)
+- Eligible Windows H.264 and HEVC inputs inspect faster using four decoder threads. A longer single-file batch can borrow the second worker. The same inspection evidence is required. [Inspection measurements](0-%20Documentation/Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#enable-faster-first-inspection-on-windows)
+
 - Windows Time Range can clip flat chapters while preserving all selected stereo FLAC samples on the qualified H.264 Matroska layout. The service checks the video and audio endpoints independently. [Windows qualification](0-%20Documentation/Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)
 
 ## Claude continuation — October 29–30, 2026 (unaccepted alpha)

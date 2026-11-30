@@ -1845,7 +1845,9 @@ class EncoderService extends EventEmitter {
       }
       if (entry?.vendor) requireVendorArgs(entry);
       this.requirePreparedEncodeControls(entry);
-      if (entry?.mkvAacClock) requireRemuxGrants.call(this, entry);
+      if (entry?.mkvAacClock || entry?.remuxAssessment?.expectedOutput?.relationships?.removedTimecode) {
+        requireRemuxGrants.call(this, entry);
+      }
       requireEncodePreservation.call(this, this.plan.entries.get(fileId));
       const key = item.outputName.toLowerCase();
       if (names.has(key)) throw fail('OUTPUT_CONFLICT', 'Select only one input for each output name.');

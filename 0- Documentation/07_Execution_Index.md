@@ -1,3 +1,5 @@
+- **November 30, 2026 — Regular Windows Resolve Remux.** The stock factory verified the full linked-timecode A/V copy and refused bad consent before queueing. A fresh stock Encode retest also passed on the new service pin. [Resolve factory evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#qualify-resolve-remux-in-the-regular-windows-factory)
+
 - **November 30, 2026 — Hardened prospective Resolve Remux service.** Saved the full original-copy export through the regular Windows service with the named consent, exact A/V checks, and native volume refusal retained. [Resolve Remux service evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-the-resolve-choice-through-the-regular-windows-service)
 
 - **November 30, 2026 — Resolve native samples and saved-copy seek readback.** Verified edited native sample clocks, linear frames, fixed first-frame seeks and complete decoded audio on the held pair. [Resolve Remux seek evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-all-native-samples-linear-frames-and-seeks)

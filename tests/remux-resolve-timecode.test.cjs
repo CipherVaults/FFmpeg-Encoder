@@ -244,7 +244,7 @@ test('the named Resolve choice is bound to exact runtime, file, track, link and 
   assert.equal(await observeResolveRemuxConsent({ ...input, probe, target: 'mp4', runtimeIdentity: '1'.repeat(64) }), null);
   assert.equal(await observeResolveRemuxConsent({ ...input, probe, target: 'mov', runtimeIdentity: REGULAR_WINDOWS_PAIR }), null);
   const description = requireResolveRemuxSource(observation.witness, { ...input, probe });
-  const request = { fileId: 'resolve-test', identityRevision: 0, draftRevision: 1, operation: 'remux', target: 'mp4', range: null,
+  const request = { fileId: 'da1a0822-e5a3-449d-b687-97d0ac4b4915', identityRevision: 0, draftRevision: 1, operation: 'remux', target: 'mp4', range: null,
     omissionRequestIds: [] };
   const sourceFingerprint = fingerprintRemuxSourceIdentity(input.identity);
   const before = { probe, request, sourceFingerprint, resolveTimecodeObservation: observation };
@@ -284,12 +284,25 @@ test('the named Resolve choice is bound to exact runtime, file, track, link and 
       verificationMethod: RESOLVE_TIMECODE_METHOD, sourceEnvelope: RESOLVE_TIMECODE_ENVELOPE, evidenceIds: ['resolve-test'] }] });
   const plan = operations.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity });
   assert.equal(plan.sourceEnvelope, RESOLVE_TIMECODE_ENVELOPE);
+  const { EncoderService } = require('../src/encoder-service.cjs');
+  const fileId = selected.fileId;
+  const ready = { id: fileId, status: 'ready', outputName: 'prospective.mp4' };
+  const entry = { remux: true, remuxRequest: selected, remuxAssessment: assessment, operationPlan: plan, preparedPlanId: 'a4661281-35b9-42b4-8ea5-9c77bb29d023' };
+  const owner = { id: entry.preparedPlanId, operation: 'remux', entries: new Map([[fileId, entry]]), remuxGrants: new Map(),
+    draft: { snapshot: () => ({ revision: selected.draftRevision }) } };
+  entry.remuxOwner = owner;
+  const start = { plan: owner, state: { phase: 'ready', items: [ready] }, requireIdle() {}, requirePreparedEncodeControls() {},
+    requireNativeStart() { assert.fail('A missing Resolve grant must stop before queueing'); } };
+  assert.throws(() => EncoderService.prototype.startBatch.call(start, { planId: owner.id, fileIds: [fileId] }),
+    { code: 'REMUX_OMISSION_STALE' });
+  assert.equal(ready.status, 'ready');
   assert.equal(plan.verificationMethod, RESOLVE_TIMECODE_METHOD);
   const { REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
   const stock = new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'current-stock', policies: REGULAR_WINDOWS_REMUX_POLICIES });
-  assert.equal(stock.allowsResolveTimecode('mp4'), false);
-  assert.throws(() => stock.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity }),
-    { code: 'REMUX_QUALIFICATION_REQUIRED' });
+  assert.equal(stock.allowsResolveTimecode('mp4'), true);
+  const stockPlan = stock.prepare({ assessment, request: selected, input: input.file, output, outputId, sourceIdentity: input.identity });
+  assert.equal(stockPlan.sourceEnvelope, RESOLVE_TIMECODE_ENVELOPE);
+  assert.deepEqual(stockPlan.args, plan.args);
   assert.deepEqual(plan.args.flatMap((value, index) => value === '-map' ? [plan.args[index + 1]] : []), ['0:0', '0:1']);
   for (const [option, expected] of [['-movie_timescale', '15360'], ['-video_track_timescale', '15360'],
     ['-metadata:s:0', 'timecode='], ['-metadata', 'TIMECODE='], ['-write_tmcd', '0'], ['-use_editlist', '1']]) {

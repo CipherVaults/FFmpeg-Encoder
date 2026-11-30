@@ -26,6 +26,7 @@
 // Other MOV/TS shapes and HDR remain unqualified.
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { WINDOWS_TWO_AAC } = require('./remux-windows-two-aac.cjs');
+const { RESOLVE_TIMECODE_ENVELOPE, RESOLVE_TIMECODE_METHOD } = require('./remux-resolve-consent.cjs');
 const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA } = require('./remux-windows-chapters.cjs');
 const { WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MATROSKA_VIDEO, WINDOWS_ISO_MP4_AAC, WINDOWS_MKV_MP4_VIDEO } = require('./remux-operation.cjs');
 const runtimeIdentity = '56006c748ed2ee641597cd57e0874c11a86e52e6f634879afc503adb943f99d6';
@@ -59,7 +60,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v11:2026-11-29:matroska-combined-tracks';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v12:2026-11-30:resolve-linked-timecode';
 const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   ...REMUX_POLICIES[0], id: 'full-remux-mpegts-mp4-windows-9.1-v1', runtimeIdentity: REGULAR_WINDOWS_PAIR,
   evidenceIds: Object.freeze(['6fe624a3-bb17-4e18-94b4-97ad2017515a:moving-h264-aac-ts-seek',
@@ -132,6 +133,13 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   sourceEnvelope: WINDOWS_ISO_MP4_AAC, verificationMethod: 'packet-identity-v1',
   evidenceIds: Object.freeze(['454b7a9c-9348-4249-a2bb-a5c586b68179:short-tail',
     '4de1bdb5-b811-4007-b342-2ea1a24493a8:full-tail', '4049e815-43ec-4fc2-83ff-10491f1b3738:cancel-during-copy']),
+}), Object.freeze({
+  id: 'full-remux-isobmff-mp4-resolve-linked-timecode-windows-9.1-v1', inputFamily: 'isobmff', target: 'mp4',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  sourceEnvelope: RESOLVE_TIMECODE_ENVELOPE, verificationMethod: RESOLVE_TIMECODE_METHOD,
+  evidenceIds: Object.freeze(['2fa68e6b-17c2-4486-b0b8-050565dada7f:protected-full-resolve',
+    '2fa68e6b-17c2-4486-b0b8-050565dada7f:current-choice-and-native-copy',
+    'cf2f1ede-e1a5-4a29-be27-36b4f22b4ebd:native-volume-refusal-only']),
 }), Object.freeze({
   id: 'full-remux-matroska-timed-windows-9.1-v1', inputFamily: 'matroska', target: 'matroska',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: true, allowRotation90: false,

@@ -79,8 +79,12 @@ const PRE_MOV_POLICIES = REMUX_POLICIES.filter(route => PRE_MOV_POLICY_IDS.inclu
 test('regular Windows disjoint MP4 routes select once from the complete original stream map', () => {
   const routes = REGULAR_WINDOWS_REMUX_POLICIES.filter(route => route.inputFamily === 'isobmff' && route.target === 'mp4');
   const single = routes.find(route => route.sourceEnvelope === WINDOWS_ISO_MP4_AAC);
-  const double = routes.find(route => route !== single);
-  assert.equal(routes.length, 2);
+  const { WINDOWS_TWO_AAC } = require('../src/remux-windows-two-aac.cjs');
+  const { RESOLVE_TIMECODE_ENVELOPE } = require('../src/remux-resolve-consent.cjs');
+  const double = routes.find(route => route.sourceEnvelope === WINDOWS_TWO_AAC);
+  const resolve = routes.find(route => route.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE);
+  assert.equal(routes.length, 3);
+  assert.ok(single && double && resolve);
   const makeOwner = policies => new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'test-disjoint', policies });
   const oneAac = source();
   oneAac.format.tags.major_brand = 'isom';
@@ -91,7 +95,10 @@ test('regular Windows disjoint MP4 routes select once from the complete original
   twoAac.streams.push({ ...twoAac.streams[1], index: 2, id: '0x3', sample_rate: '44100', time_base: '1/44100', channels: 1,
     channel_layout: 'mono', duration_ts: 88064, disposition: { default: 0 }, tags: { language: 'ara' } });
   twoAac.format.nb_streams = 3;
-  for (const policies of [[single, double], [double, single]]) {
+  const orders = [[single, double], [double, single],
+    [single, double, resolve], [single, resolve, double], [double, single, resolve],
+    [double, resolve, single], [resolve, single, double], [resolve, double, single]];
+  for (const policies of orders) {
     const one = fixture({ owner: makeOwner(policies), probe: oneAac, target: 'mp4' });
     assert.equal(one.plan.aacTailRestoration, true);
     const two = fixture({ owner: makeOwner(policies), probe: twoAac, target: 'mp4' });

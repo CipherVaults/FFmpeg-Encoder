@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Regular Windows Resolve Remux
+
+The stock Windows 9.1 factory qualified the measured Resolve export for exact A/V Remux after a current choice to omit its linked timecode. Missing and mismatched grants left the Ready plan unchanged before queueing. The service edit invalidated the active Encode producer seal. A new prospective proof preceded the single-pin refresh, followed by a stock Encode retest. The first retest stopped before Start on a stale local harness variable, and its receipt is retained. [Resolve factory evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#qualify-resolve-remux-in-the-regular-windows-factory)
+
 # 📘 Session checkpoint — November 30, 2026 — Resolve Remux service prospectus
 
 The full Windows service save used a current per-file decision for the one named timecode track and link. The first save proved the route composition. Independent review found native playback and packet-side-data gaps, which the hardened verifier closed on a second exact-source save. The zero-volume test refused before Ready. The harness stopped on a stale folder registration after that refusal. A fresh run reused the refusal receipt and finished consent clearing, native, packet, frame, seek and PCM checks. The default factory remains a separate qualification step. [Resolve Remux service evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-the-resolve-choice-through-the-regular-windows-service)

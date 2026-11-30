@@ -16,6 +16,10 @@ const { assertIdentityMatches, readFileStamp, sameStamp } = require('./source-id
 const { describeFreshServiceStage, readSealedStageContent } = require('./outputs.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 
+const WINDOWS_AAC_PACKET_RANGE = 'windows-sdr-aac-packet-range-v1';
+const AAC_PACKET_RANGE_CLOCK = 'matroska-aac-packet-range';
+const AAC_PACKET_RANGE_SOURCE_LIMIT = Object.freeze({ maxSourceBytes: 128 * 1024 * 1024,
+  maxRecords: 20000, maxCarrierBytes: 8 * 1024 * 1024, timeoutMs: 120000 });
 const SOURCE_CODE = 'PACKET_RANGE_AAC_SOURCE';
 const STALE_CODE = 'PACKET_RANGE_AAC_STALE';
 const CARRIER_CODE = 'PACKET_RANGE_AAC_CARRIER';
@@ -29,6 +33,7 @@ const FLAT_ATOMS = new Set(['ftyp', 'moov', 'mvhd', 'trak', 'tkhd', 'edts', 'els
 const SAMPLE_TABLES = new Set(['stsd', 'stts', 'ctts', 'stss', 'stsc', 'stsz', 'stco', 'co64', 'sgpd', 'sbgp']);
 const sourcePlans = new WeakMap();
 const carriers = new WeakMap();
+const stageProofs = new WeakMap();
 const digest = value => createHash('sha256').update(value).digest('hex');
 const probeHash = probe => digest(JSON.stringify(probe));
 
@@ -234,12 +239,18 @@ async function prepareAacPacketRangeSource({ file, identity, probe, requestRange
     });
     need(selected.reduce((total, row) => total + row.size + 64, 512) <= state.budget.maxCarrierBytes,
       'The native AAC carrier would exceed its owned byte budget.');
-    return { packetPlan, selected, sourceSha256: meta.contentSha256 };
+    return { packetPlan, selected, sourceSha256: meta.contentSha256, sourceVideoFrames: video.length,
+      sourceAudioSampleFrames: Number(audioTrack.liveDuration) };
   } });
   const plan = Object.freeze({ sourceSha256: observed.sourceSha256, probeFingerprint: state.probeFingerprint, range,
-    audio: observed.packetPlan, runtimeIdentity });
+    audio: observed.packetPlan, sourceVideoFrames: observed.sourceVideoFrames, sourceAudioSampleFrames: observed.sourceAudioSampleFrames, runtimeIdentity });
   sourcePlans.set(plan, { ...state, selected: observed.selected });
   return plan;
+}
+
+function requireAacPacketRangeIdentity(plan, identity) {
+  const original = sourcePlans.get(plan);
+  need(original && sameStamp(original.identity, identity), 'The audio range must observe the exact prepared source.', STALE_CODE);
 }
 
 function requireAacPacketRangeBinding(plan, { file, requestRange, probeFingerprint, runtimeIdentity }) {
@@ -333,7 +344,7 @@ async function consumeAacPacketRangeCarrier(plan, token, { stage, outputFolder, 
   return carrier.file;
 }
 
-async function verifyAacPacketRangeStage(plan, token, { stage, maxBytes, signal }) {
+async function verifyAacPacketRangeStage(plan, token, { stage, maxBytes, signal, verifyVideo = false }) {
   const carrier = carriers.get(token);
   need(carrier?.plan === plan && carrier.used && carrier.stage === stage
     && Number.isSafeInteger(maxBytes) && maxBytes > 0,
@@ -343,9 +354,21 @@ async function verifyAacPacketRangeStage(plan, token, { stage, maxBytes, signal 
   const seal = await readSealedStageContent(stage, { signal });
   assertIdentityMatches(current, seal.identity, { stage: 'aac-range-stage', message: 'The AAC output changed before native proof.' });
   const { budget } = sourcePlans.get(plan);
-  return verifyAacPacketRangeFile({ file: stage.file, identity: seal.identity, stageSha256: seal.sha256,
-    maxBytes, evidence: carrier.evidence, audioTrackNumber: '2', timeoutMs: budget.timeoutMs, maxRecords: budget.maxRecords, signal });
+  const native = await verifyAacPacketRangeFile({ file: stage.file, identity: seal.identity, stageSha256: seal.sha256,
+    maxBytes, evidence: carrier.evidence, audioTrackNumber: '2', timeoutMs: budget.timeoutMs, maxRecords: budget.maxRecords, signal,
+    ...(verifyVideo ? { videoRange: plan.range } : {}) });
+  const proof = Object.freeze({ ...native, identity: Object.freeze({ ...seal.identity }) });
+  stageProofs.set(proof, { plan, file: stage.file });
+  return proof;
 }
 
-module.exports = { prepareAacPacketRangeSource, requireAacPacketRangeBinding, requireCurrentAacPacketRangeSource,
-  createOwnedAacPacketRangeCarrier, consumeAacPacketRangeCarrier, requireCurrentAacPacketRangeCarrier, verifyAacPacketRangeStage };
+function requireAacPacketRangeStageProof(plan, proof, file) {
+  const binding = stageProofs.get(proof);
+  need(binding?.plan === plan && sourcePlans.has(plan) && proof.video
+    && (file === undefined || file === binding.file), 'Use the complete proof from the exact sealed packet-range stage.', CARRIER_CODE);
+  return proof;
+}
+
+module.exports = { prepareAacPacketRangeSource, requireAacPacketRangeBinding, requireAacPacketRangeIdentity, requireCurrentAacPacketRangeSource,
+  createOwnedAacPacketRangeCarrier, consumeAacPacketRangeCarrier, requireCurrentAacPacketRangeCarrier, verifyAacPacketRangeStage, requireAacPacketRangeStageProof,
+  WINDOWS_AAC_PACKET_RANGE, AAC_PACKET_RANGE_CLOCK, AAC_PACKET_RANGE_SOURCE_LIMIT };

@@ -15,6 +15,7 @@ const { isWindowsNvencAacClock, WINDOWS_NVENC_AAC_SETTINGS,
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { requireSubRipFileRangeBinding, requireCurrentSubRipFileRange, buildSubRipFileRangeCarrier, observeSubRipFile } = require('./operation-subrip.cjs');
 const { readFileStamp } = require('./source-identity.cjs');
+const { requireAacPacketRangeBinding, consumeAacPacketRangeCarrier, requireAacPacketRangeStageProof, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
 const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
 const PACKET_CLOCK = 'matroska-packet-end-plus-codec-delay';
 const usesPacketClock = value => value === PACKET_CLOCK || isExplicitAacDiscardClock(value);
@@ -29,6 +30,7 @@ const ENCODE_OPERATION_VERSION = 1;
 const plans = new WeakMap();
 const subRipCarriers = new WeakMap();
 const SUBRIP_INPUT = '<main-owned subtitle input assigned at start>';
+const AAC_RANGE_INPUT = '<main-owned AAC packet range input assigned at start>';
 const own = (value, key) => Object.hasOwn(value, key);
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -185,19 +187,19 @@ function buildCompatibility(options) {
 }
 
 function buildEncodeOperation(options) {
-  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection', 'subRipRange'];
+  const allowed = ['input', 'output', 'settings', 'inspection', 'request', 'outputId', 'generationDescription', 'runtimeIdentity', 'identityOrientationQualification', 'preservationSelection', 'subRipRange', 'aacPacketRange'];
   record(options, allowed, ['input', 'output', 'settings', 'inspection', 'request'], 'Encode operation');
-  const { input, output, outputId, generationDescription, runtimeIdentity = null, subRipRange } = options;
+  const { input, output, outputId, generationDescription, runtimeIdentity = null, subRipRange, aacPacketRange } = options;
   record(options.inspection, ['probe', 'color', 'duration', 'evidence', 'summary', 'warnings', 'sampling', 'cache'], ['probe', 'color'], 'Inspection');
   if (own(options, 'preservationSelection')) {
-    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined || subRipRange !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
+    if (!ordinaryRequest(options.request) || options.identityOrientationQualification !== undefined || subRipRange !== undefined || aacPacketRange !== undefined) fail('ENCODE_PRESERVATION_SETTINGS', 'An acknowledged timed-track loss applies only to the unchanged Full/Keep Source media operation.');
     require('./encode-preservation.cjs').assertEncodePreservationBuilder(options.preservationSelection,
       { probe: options.inspection.probe, input: options.input, settings: options.settings, request: options.request, runtimeIdentity: options.runtimeIdentity });
     return buildCompatibility(options);
   }
   if (ordinaryRequest(options.request)) {
     if (options.identityOrientationQualification !== undefined) fail('INVALID_ENCODE_OPERATION', 'Keep Source does not consume an orientation override.');
-    if (subRipRange !== undefined) fail('INVALID_ENCODE_OPERATION', 'Full Keep Source does not consume a subtitle range.');
+    if (subRipRange !== undefined || aacPacketRange !== undefined) fail('INVALID_ENCODE_OPERATION', 'Full Keep Source does not consume a range carrier.');
     return buildCompatibility(options);
   }
   const probe = normalizeProbe(options.inspection.probe), color = structuredClone(options.inspection.color);
@@ -267,6 +269,7 @@ function buildEncodeOperation(options) {
   const args = buildEncodeArgs({ input, output, settings, probe, colorEvidence: color, runtimeIdentity,
     ...(outputId === undefined ? {} : { outputId }), ...(generationDescription === undefined ? {} : { generationDescription }) });
   const isRange = contract.range.kind === 'range';
+  if (!isRange && aacPacketRange !== undefined) fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'Packet-aligned AAC requires an explicit Time Range.');
   const resize = contract.geometry.filterRequired;
   const precisionAudio = contract.audio.policy !== 'copy' && contract.audio.streams.length > 0;
   const compatibilityPath = !isRange && !resize && !precisionAudio;
@@ -290,7 +293,22 @@ function buildEncodeOperation(options) {
       requirements.push('complete-held-subrip-range-transcript-and-clipped-cue-disclosure');
     }
     if (isRange && probe.chapters.length) fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'Chapter intersection/rebasing must be qualified before this range can be prepared.');
-    if (isRange && contract.audio.streams.some(stream => stream.mode === 'copy')) fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'Packet-copy audio is an explicit alternative whose range/container boundaries are not yet qualified.');
+    if (aacPacketRange !== undefined) {
+      requireAacPacketRangeBinding(aacPacketRange, { file: input, requestRange: contract.request.range, probeFingerprint: hash(probe), runtimeIdentity });
+      const [audio] = contract.audio.streams;
+      if (!isRange || resize || contract.request.resolution !== 'source' || contract.request.hdrPolicy !== 'preserve'
+          || subRipRange !== undefined || mapped.length !== 2 || audio?.mode !== 'copy' || audio.codec !== 'aac'
+          || settings.profileId !== 'h265-cpu' || settings.preset !== 'slow' || settings.quality !== 25 || settings.recipeId != null) {
+        fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'Packet-aligned AAC copy needs the qualified Windows CPU Keep Source operation.');
+      }
+      const map = args.findIndex((value, index) => value === '-map' && args[index + 1] === `0:${audio.index}`);
+      if (map < 0) fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'The AAC stream has no canonical output mapping.');
+      args[map + 1] = '1:0';
+      args.splice(args.indexOf('-map'), 0, '-protocol_whitelist', 'file', '-format_whitelist', 'matroska', '-i', AAC_RANGE_INPUT);
+      requirements.push('held-aac-packet-range-and-exact-decoded-pcm');
+    } else if (isRange && contract.audio.streams.some(stream => stream.mode === 'copy')) {
+      fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'Packet-copy audio is an explicit alternative whose range/container boundaries are not yet qualified.');
+    }
     for (const audio of contract.audio.streams) if (audio.mode === 'precision-flac') audioPrecision.push(flacPrecision(audio, audioEvidence.find(stream => stream.index === audio.index)));
     insertBeforeInput(args, ['-noautorotate', '-copyts']);
     if (resize) {
@@ -382,9 +400,10 @@ function buildEncodeOperation(options) {
   };
   const result = freeze({ version: ENCODE_OPERATION_VERSION, args, contract, expectedOutput: expected, compatibilityPath,
     runtimeIdentity, planFingerprint: hash({ settings, probe, color, request: contract.request, runtimeIdentity, outputId: outputId ?? null,
-      ...(isRange ? { timestampOrigins } : {}), ...(subRipRange ? { subtitleInputIndex, source:subRipRange.sourceSha256, carrier:subRipRange.carrierSha256 } : {}) }),
+      ...(isRange ? { timestampOrigins } : {}), ...(subRipRange ? { subtitleInputIndex, source:subRipRange.sourceSha256, carrier:subRipRange.carrierSha256 } : {}),
+      ...(aacPacketRange ? { aacSource: aacPacketRange.sourceSha256, aacRange: aacPacketRange.audio } : {}) }),
     qualificationRequirements: requirements, executionAuthority: 'main-owned-prepared-plan-required' });
-  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration, ...(subRipRange ? { subRipRange } : {}) });
+  plans.set(result, { input, probe, color, settings, duration: options.inspection.duration, ...(subRipRange ? { subRipRange } : {}), ...(aacPacketRange ? { aacPacketRange } : {}) });
   return result;
 }
 
@@ -395,14 +414,15 @@ function finite(value, label, { integer = false, minimum = -Number.MAX_SAFE_INTE
 function qualifier(value, plan) {
   record(value, ['evidenceId', 'runtimeIdentity', 'containerDuration', 'tolerances'], ['evidenceId', 'runtimeIdentity', 'containerDuration', 'tolerances'], 'Measured qualification');
   if (typeof value.evidenceId !== 'string' || !/^[A-Za-z0-9._:+-]{1,256}$/.test(value.evidenceId)
-      || value.runtimeIdentity !== plan.runtimeIdentity || !(['span', 'end-timestamp', COPY_CLOCK].includes(value.containerDuration) || usesPacketClock(value.containerDuration))) fail('INVALID_OPERATION_VALIDATION', 'Measured qualification must identify matching runtime evidence and duration representation.');
+      || value.runtimeIdentity !== plan.runtimeIdentity || !(['span', 'end-timestamp', COPY_CLOCK, AAC_PACKET_RANGE_CLOCK].includes(value.containerDuration) || usesPacketClock(value.containerDuration))) fail('INVALID_OPERATION_VALIDATION', 'Measured qualification must identify matching runtime evidence and duration representation.');
   const keys = ['videoTimestampUs', 'audioTimestampUs', 'avSyncUs', 'durationUs', 'sampleCount'];
   record(value.tolerances, keys, keys, 'Measured tolerances');
   for (const key of keys) finite(value.tolerances[key], key, { minimum: 0, maximum: key === 'sampleCount' ? 1048576 : 1000000, integer: true });
   return value;
 }
 
-function decodedEvidence(value, plan, qualification, errors, warnings) {
+function decodedEvidence(value, plan, qualification, errors, warnings, aacProof) {
+  const aacRange = aacProof ? plans.get(plan).aacPacketRange : null;
   const packetClock = usesPacketClock(qualification.containerDuration);
   const nativeCopy = qualification.containerDuration === COPY_CLOCK && plan.runtimeIdentity === REGULAR_WINDOWS_PAIR;
   const fields = ['video', 'audio', ...(packetClock ? ['containerClock'] : []), ...(nativeCopy ? ['copyClock'] : [])];
@@ -430,24 +450,34 @@ function decodedEvidence(value, plan, qualification, errors, warnings) {
     const source = expectedAudio.find(stream => stream.index === item.inputIndex);
     if (!source || seen.has(item.inputIndex)) fail('INVALID_OPERATION_VALIDATION', 'Decoded audio evidence is duplicated or unrelated.');
     seen.add(item.inputIndex);
-    if (source.mode === 'precision-flac') {
+    if (source.mode === 'precision-flac' || aacRange) {
       const precision = plan.expectedOutput.audioPrecision.find(stream => stream.inputIndex === item.inputIndex);
       const identity = item.pcmIdentity;
       const identityKeys = ['algorithm', 'format', 'sourceHash', 'outputHash', 'sourceBytes', 'outputBytes'];
-      record(identity, identityKeys, identityKeys, 'Decoded FLAC PCM identity');
-      if (identity.algorithm !== 'sha256' || identity.format !== precision.pcmFormat
+      record(identity, identityKeys, identityKeys, 'Decoded PCM identity');
+      if (identity.algorithm !== 'sha256' || identity.format !== (aacRange ? 'f32le-interleaved' : precision.pcmFormat)
           || typeof identity.sourceHash !== 'string' || typeof identity.outputHash !== 'string'
-          || !/^[a-f0-9]{64}$/.test(identity.sourceHash) || !/^[a-f0-9]{64}$/.test(identity.outputHash)) fail('INVALID_OPERATION_VALIDATION', 'FLAC requires hashes of the complete selected PCM in its canonical packed representation.');
+          || !/^[a-f0-9]{64}$/.test(identity.sourceHash) || !/^[a-f0-9]{64}$/.test(identity.outputHash)) fail('INVALID_OPERATION_VALIDATION', 'The qualified audio route requires hashes of the complete selected PCM in its canonical packed representation.');
       for (const key of ['sourceBytes', 'outputBytes']) finite(identity[key], key, { integer: true, minimum: 1 });
-      const bytesPerSample = BigInt(source.channels * (precision.storageBits / 8));
+      const bytesPerSample = aacRange ? 8n : BigInt(source.channels * (precision.storageBits / 8));
       if (BigInt(identity.sourceBytes) !== BigInt(item.sourceSampleCount) * bytesPerSample
           || BigInt(identity.outputBytes) !== BigInt(item.outputSampleCount) * bytesPerSample
           || identity.sourceBytes !== identity.outputBytes || identity.sourceHash !== identity.outputHash
-          || item.sourceSampleCount !== item.outputSampleCount || item.encoderDelaySamples !== 0 || item.discardPaddingSamples !== 0) {
-        errors.push(`Audio ${item.inputIndex}: FLAC must preserve every selected decoded PCM sample exactly, without a padding or precision-loss allowance.`);
+          || item.sourceSampleCount !== item.outputSampleCount || item.encoderDelaySamples !== (aacRange ? 1024 : 0) || item.discardPaddingSamples !== 0) {
+        errors.push(aacRange
+          ? `Audio ${item.inputIndex}: AAC must preserve every selected decoded PCM sample exactly with the checked decoder context.`
+          : `Audio ${item.inputIndex}: FLAC must preserve every selected decoded PCM sample exactly, without a padding or precision-loss allowance.`);
       }
-    } else if (own(item, 'pcmIdentity')) fail('INVALID_OPERATION_VALIDATION', 'PCM identity belongs only to the qualified lossless FLAC path.');
-    if (source.mode === 'copy') {
+      if (aacRange && (item.sourceSampleCount !== aacRange.audio.presentationSampleFrames
+          || item.firstSourcePtsUs !== roundedMicros({ numerator: aacRange.audio.kept.startTicks, denominator: '48000' })
+          || item.lastSourceEndUs !== roundedMicros({ numerator: aacRange.audio.kept.endTicks, denominator: '48000' })
+          || item.firstOutputPtsUs !== roundedMicros({ numerator: aacProof.firstPresentationNs, denominator: '1000000000' })
+          || item.lastOutputEndUs !== roundedMicros({ numerator: aacProof.lastPresentationEndNs, denominator: '1000000000' })
+          || video.outputFrameCount !== aacProof.video.count)) {
+        errors.push('Decoded packet-range boundaries or membership differ from the held native tracks.');
+      }
+    } else if (own(item, 'pcmIdentity')) fail('INVALID_OPERATION_VALIDATION', 'PCM identity belongs only to its qualified exact audio route.');
+    if (source.mode === 'copy' && !aacRange) {
       // Record 47 Q2b: a copy keeps the source's own packets, so its decoded
       // samples must match exactly; the shared padding tolerance never applies.
       const identity = item.packetIdentity, identityKeys = ['algorithm', 'packets', 'sourceSeal', 'outputSeal'];
@@ -528,7 +558,7 @@ function operationTiming(plan, video, audio) {
 function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
   const errors = [], warnings = [];
   try {
-    record(options, ['qualification', 'decodedEvidence', 'resolveEvidence'], [], 'Output-validation options');
+    record(options, ['qualification', 'decodedEvidence', 'resolveEvidence', 'aacRangeProof'], [], 'Output-validation options');
     const state = plans.get(plan);
     if (!state) fail('INVALID_OPERATION_VALIDATION', 'Output validation requires the genuine immutable main-built plan.');
     const output = normalizeProbe(rawOutputProbe);
@@ -586,7 +616,17 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
           || output.streams.some(stream => stream.time_base !== '1/1000'))) {
         fail('INVALID_OPERATION_VALIDATION', 'The copy clock applies only to whole-file copied audio in 1/1000 Matroska output.');
       }
-      decoded = decodedEvidence(options.decodedEvidence, plan, qualified, errors, warnings);
+      let aacProof;
+      if (state.aacPacketRange || qualified.containerDuration === AAC_PACKET_RANGE_CLOCK || own(options, 'aacRangeProof')) {
+        if (!state.aacPacketRange || qualified.containerDuration !== AAC_PACKET_RANGE_CLOCK || qualified.tolerances.sampleCount !== 0
+            || qualified.tolerances.audioTimestampUs > 500 || qualified.tolerances.durationUs !== 0
+            || output.format.format_name !== 'matroska,webm' || output.streams.length !== 2
+            || output.streams.some(stream => stream.time_base !== '1/1000')) {
+          fail('INVALID_OPERATION_VALIDATION', 'The packet-aligned range requires its exact expected clock and mapped Matroska tracks.');
+        }
+        aacProof = requireAacPacketRangeStageProof(state.aacPacketRange, options.aacRangeProof);
+      }
+      decoded = decodedEvidence(options.decodedEvidence, plan, qualified, errors, warnings, aacProof);
       // Reuse the established metadata/stream/color validator against the
       // explicitly transformed expectation. Its old blanket duration/FPS check
       // is replaced by complete decoded timing evidence and measured tolerances.
@@ -605,13 +645,13 @@ function validateEncodeOperationOutput(plan, rawOutputProbe, options = {}) {
         const storedTail = decoded.copyClock?.codedDefaultDuration ? item.discardPaddingSamples : 0;
         return Math.round(item.lastOutputEndUs + (item.encoderDelaySamples + storedTail) * 1000000 / rate);
       }));
-      const expectedDurationUs = usesPacketClock(qualified.containerDuration) ? decoded.containerEndUs : qualified.containerDuration === COPY_CLOCK ? copyEnd()
+      const expectedDurationUs = aacProof ? aacProof.video.durationTicks * 1000 : usesPacketClock(qualified.containerDuration) ? decoded.containerEndUs : qualified.containerDuration === COPY_CLOCK ? copyEnd()
         : qualified.containerDuration === 'span' ? decoded.maximumEndUs - decoded.minimumStartUs : decoded.maximumEndUs;
       const containerDuration = Number(output.format.duration);
       if (decoded.copyClock && Math.round(containerDuration * 1000000) !== decoded.copyClock.durationTicks * 1000) {
         errors.push('Reported container duration differs from its native stored AAC clock.');
       }
-      if (!Number.isFinite(containerDuration) || containerDuration <= 0 || Math.abs(containerDuration * 1000000 - expectedDurationUs) > qualified.tolerances.durationUs) errors.push('Container duration differs from decoded full output extent beyond the measured tolerance.');
+      if (!Number.isFinite(containerDuration) || containerDuration <= 0 || Math.abs((aacProof ? Math.round(containerDuration * 1000000) : containerDuration * 1000000) - expectedDurationUs) > qualified.tolerances.durationUs) errors.push('Container duration differs from decoded full output extent beyond the measured tolerance.');
       const expectedSar = plan.contract.geometry.output.sampleAspectRatio;
       if (expectedSar) {
         const sar = rationalNumber(actualVideo.sample_aspect_ratio), expected = rat(expectedSar);
@@ -684,6 +724,11 @@ function assertEncodeOperationPlan(plan, bindings) {
 function describeEncodeOperationSource(plan) {
   assertEncodeOperationPlan(plan);
   return freeze(structuredClone(plans.get(plan).probe));
+}
+
+function describeEncodeAacPacketRange(plan) {
+  assertEncodeOperationPlan(plan);
+  return plans.get(plan).aacPacketRange ?? null;
 }
 
 function describeEncodeSubRipRange(plan) {
@@ -761,7 +806,14 @@ async function resolveEncodeSubRipInvocation(plan, { output, telemetry, subRipCa
   return resolveBoundEncodeInvocation(plan, { output, telemetry }, subRipCarriers.get(subRipCarrier));
 }
 
-function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier) {
+async function resolveEncodeAacRangeInvocation(plan, { stage, outputFolder, telemetry, aacCarrier, signal }) {
+  const range = describeEncodeAacPacketRange(plan);
+  if (!range) fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'The original AAC range plan is required.');
+  const file = await consumeAacPacketRangeCarrier(range, aacCarrier, { stage, outputFolder, signal });
+  return resolveBoundEncodeInvocation(plan, { output: stage.file, telemetry }, null, file);
+}
+
+function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier, aacCarrierFile = null) {
   assertEncodeOperationPlan(plan);
   const state = plans.get(plan);
   if (!state.instrumentation || typeof output !== 'string' || !path.isAbsolute(output) || /[\0\r\n]/.test(output)) {
@@ -769,12 +821,16 @@ function resolveBoundEncodeInvocation(plan, { output, telemetry }, carrier) {
   }
   if (state.subRipRange ? carrier?.plan !== plan || carrier.used : carrier !== null)
     fail('ENCODE_SUBTITLE_CARRIER_UNBOUND', 'Only this prepared Encode job’s original unused subtitle carrier can resolve its input.');
+  if (Boolean(state.aacPacketRange) !== Boolean(aacCarrierFile))
+    fail('ENCODE_PACKET_RANGE_UNQUALIFIED', 'The original AAC carrier must bind this range invocation.');
+  const stageDirectory = carrier ? carrier.reservation.directory : aacCarrierFile ? path.dirname(aacCarrierFile) : null;
   const actual = assertTelemetryBinding(telemetry, { runtimeIdentity: plan.runtimeIdentity,
-    planFingerprint: plan.planFingerprint, streams: state.instrumentation.streams, ...(carrier ? { stageDirectory:carrier.reservation.directory } : {}) });
+    planFingerprint: plan.planFingerprint, streams: state.instrumentation.streams, ...(stageDirectory ? { stageDirectory } : {}) });
   const paths = state.instrumentation.streams.map((_, index) => actual[index * 4 + 1]);
   if (carrier) carrier.used = true;
   const args = plan.args.map(value => {
     if (value === SUBRIP_INPUT) return carrier.file;
+    if (value === AAC_RANGE_INPUT) return aacCarrierFile;
     const index = state.instrumentation.placeholders.indexOf(value); return index < 0 ? value : paths[index];
   });
   args[args.length - 1] = output; return freeze(args);
@@ -818,6 +874,6 @@ function validateEncodeOperationTelemetry(plan, telemetry, evidence) {
     doesNotEstablish: ['video-pixel-identity', 'lossless-audio-identity', 'last-video-frame-duration', 'output-or-publication-validity'] });
 }
 
-module.exports = { ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
+module.exports = { describeEncodeAacPacketRange, resolveEncodeAacRangeInvocation, ENCODE_OPERATION_VERSION, fingerprintEncodeSource, buildEncodeOperation, validateEncodeOperationOutput, assertEncodeOperationPlan,
   withEncodeOperationTelemetry, createEncodeSubRipCarrier, requireCurrentEncodeSubRipCarrier, resolveEncodeOperationInvocation,
   resolveEncodeSubRipInvocation, validateEncodeOperationTelemetry, describeEncodeOperationSource, describeEncodeSubRipRange };

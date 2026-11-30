@@ -140,3 +140,14 @@ Both fresh Resolve runs saved 240 video frames and all 376 AAC packets with the 
 | Verified corrected stock factory `9c10b97d-ad23-4eed-b456-b338ba74e5e8`, 310,653 bytes | `786a70ce918b6efca714b1006ea83e2b52fd43509387b84fe4e18627a4eac7b5` |
 
 The prospective runner SHA-256 is `7963c6e5b09d8819626241a59a5209563354aeae44c516e59291034a6f3df400`. The stock runner SHA-256 is `9af5356c1d3a63471b477e36bac8b8cb207b9bc7c13dcda7494650c3c5e22da3`. The source comparison leaves the Resolve Remux route's ISO metadata calls in their original non-complete mode. The current Remux contract and native boundary tests passed. The earlier full-length media receipt retains its original exact scope.
+
+## Verify Resolve Encode after packet-aligned AAC integration
+
+November 30, 2026 Cairo. Reviewed the new Windows packet-range capability against the separate Full Resolve path. The current pinned Windows 9.1 runtime retained its complete audio, current linked-timecode decision, and exact color and native playback checks. Ran a fresh prospective proof before refreshing active producer pins and adding the newly used family, packet and range source modules to the seal. Then ran the unoverridden Windows factory. Each run accepted one Start, closed 68 owned media/helpers and one separate version child, and released the lease. Both kept all 240 video frames, 376 AAC packets and 384,000 stereo sample frames. The complete decoded audio hashes matched. Observed video and packet clock differences stayed within 333.334 µs.
+
+| Receipt | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Prospective `aa8c3f38-4545-4d37-a36a-80ab0aeeb2ec` | 310,875 | `cf29497f2f469dd9e97945fb80456cb2c574106b2903367cc6dcc8830c308511` |
+| Stock `62dff4b1-d33a-4b89-a886-61b0ef2f687c` | 310,750 | `408dc85fbff683ba5823a36899219579b1c8676a7ff490ab0c497dd142682b6a` |
+
+The prior proof IDs remain in the stock catalog. The current Linux source gate covers 177 files, and the inert manifest still has 193 application rows. The portable source/plan and relocation checks passed. Clean native Linux, package production and the earlier full-length Resolve receipt keep their independent scope.

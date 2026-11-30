@@ -309,3 +309,25 @@ All leases were released. Peak concurrency stayed at two with zero Starts. The f
 With the lab process tree limited to four logical CPUs on the same twelve-logical-CPU PC, one fresh pair per case kept the observed evidence and result. The H.264 file reached Ready in 3.783 s stock and 2.860 s with four decoder threads. The HEVC file reached its same preservation-settings verdict in 2.946 s and 2.841 s. The two-file folder resolved in 4.260 s and 3.757 s. This measures restricted CPU affinity on the same hardware. Representative lower-core hardware, native user-interface timing and truly cold disk pages remain separate checks.
 
 The CPU-limited receipt `1c0c7c45-e5b3-4dbd-9e0a-1d1206b9b9d0` recorded 38 closed children, peak two, zero Starts, a released lease and an empty final media census. Its 182,896 bytes have SHA-256 `e87c4b871e77cd9fc7e904cd05d6de14d9db1ef814dade1cea9c20c19e3f3fe0`.
+
+## Verify packet-aligned AAC Copy in the regular Windows service
+
+November 30, 2026 Cairo. The regular Windows FFmpeg 9.1 factory v12 offers explicitly selected AAC Copy for Matroska Time Range on the measured H.264 1080p30 BT.709 MP4 source shape with one 48 kHz stereo AAC-LC track, CPU HEVC slow CRF 25, and Keep Source. Precision remains the default. The initial source bound is 150 seconds and 128 MiB, with a 0.5–30 second request. Full input bytes, native track/edit/sample tables and complete decoded input bind the plan. The main-owned carrier includes one hidden predecessor. Start rechecks the original media and carrier. The sealed output must preserve every native mapped AAC payload and clock, all exact selected decoded float32 PCM, the planned video cadence and the existing metadata and provenance checks. The duration must equal the longer stored A/V endpoint. Protected publication rechecks the source, carrier and exact stage. Planned and saved edge differences derive from the same signed source-content fractions.
+
+| Source and request | Video frames | Raw AAC blocks | Presented stereo sample frames | Stored A/V ends and duration | Audio edges |
+| --- | ---: | ---: | ---: | --- | --- |
+| 150 s, 120.013–123.019 s | 90 | 141 | 143,360 | 3020 / 3016 / 3020 ms | Start about 8.333 ms later, end 11 ms earlier |
+| 32 s, 12.011731–13.099 s | 32 | 51 | 51,200 | 1088 / 1108 / 1108 ms | Start 20.269 ms later, end about 0.333 ms earlier |
+
+The stock factory refused an exact aligned-edge case when this Matroska phase could not present its first packet within the frozen bound. Prepared Cancel removed the edge preview and refused the old Start. The running test cancelled the same encoder after frame 1 at 0.086 s, retained its zero-byte incomplete stage and published nothing. The service accepted three Starts, saved two outputs, closed 33 children, persisted diagnostic close sequence 53 and released the shared media lease. Independent readback checked all 128 exact producer pins, the Windows pair, both full output hashes and evidence, every native AAC packet and video tick, original PCM slices, stage identities, and cancelled provenance and storage closure.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Stock service receipt `8363dbfc-51d3-4a40-9fd0-2c402e11cea3`, 257,055 bytes | `ffb4030a6945326d6c8a1e0e4620ffd23120713ba9d7e010e60777a375a7eb9f` |
+| Stock runner | `1e74d5e3482e99c33062ec468f04b2bab055d364c56c76c7f23a02ef83d95d3d` |
+| Long saved file, 2,404,923 bytes | `ccfc66dc1dab25d376153acb79a04bfca198f110cb16f2077fb4fb6c55cd2918` |
+| Short saved file, 906,572 bytes | `2377118c5c3be0ea19262646bdbf7a68ea2657f121f198698c876f2cfc3a08a9` |
+
+The original two-output prospectus `f7d7e53e-b56f-499a-95e4-50bc1a749e27` remains on its observed intermediate bytes, receipt SHA-256 `d4d4e1856b0e07988724ff140ad0f64c6ae4b20d4aeaa7d35946864cfdbe4fe2`. The later `56858313-bf93-4e6f-a5ac-c5cfd8799d18` stayed failed after a successful long save because the runner reused a retired folder ID (SHA-256 `f03fdd9afa261b2e0ac355327ec59b7d2012253cd4f2a3797245087483a2764b`). The separate `97a392a1-8e40-4a17-9093-5a5cfb5bc949` stayed failed after a successful audio-dominant save and a closed live cancellation because the runner assumed that a job stopped before sealing would expose an output disposition (SHA-256 `c5a83cb65123e03091b56cac997310506310f3d08f9d2bd985a8ba2670f9c5f1`). The corrected stock run checked the cancellation and the actual absence of a final file. A transient FLAC diagnostic wording change was corrected before the final 409 focused tests, all passing. Eight selected Linux source, exact-plan and relocation tests also passed.
+
+This verifies the named Windows service route and renderer disclosure behavior under direct tests. Native desktop acceptance for that display, other audio codecs and sample rates, alternate source layouts, and Linux-native behavior retain their own gates. [Fresh Resolve regression](2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#verify-resolve-encode-after-packet-aligned-aac-integration)

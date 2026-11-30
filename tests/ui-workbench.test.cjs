@@ -2058,6 +2058,27 @@ test('Q06 subtitle cue disclosure follows the prepared range and the published r
   assert.equal(disclosure.hidden,true);
 });
 
+test('packet-aligned audio discloses signed edges only for the current plan or published result', async () => {
+  const range = { startUs: 1013000, endUs: 5546667 };
+  const h = await processingHarness({ durationSeconds: 8, rangeLimitUs: 8000000, fileOverrides: [{ range }] });
+  const edges = { start: { numerator: '1', denominator: '125' }, end: { numerator: '-1', denominator: '3000000' },
+    startDifferenceUs: 8000, endDifferenceUs: 0 };
+  const ready = h.snapshot(); ready.items[0].aacRangeEdges = edges; h.update(ready);
+  const disclosure = h.row(0).querySelector('[data-testid="aac-range-edges"]');
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.textContent, 'Planned AAC packet boundaries. Start about 8.000 ms later than requested. End less than 0.001 ms earlier than requested.');
+  h.control(0, 'start').value = '1.2'; await h.control(0, 'start').emit('input');
+  assert.equal(disclosure.hidden, true);
+  const completed = h.snapshot('completed');
+  Object.assign(completed.items[0], { status: 'success', aacRangeEdges: edges, outputDisposition: { published: false } });
+  h.update(completed);
+  assert.equal(disclosure.hidden, true);
+  completed.items[0].outputDisposition.published = true;
+  h.update({ ...completed, revision: completed.revision + 1 });
+  assert.equal(disclosure.hidden, false);
+  assert.match(disclosure.textContent, /^Copied AAC packet boundaries/);
+});
+
 test('a finished changed-path row shows asked versus kept timing and the AAC delay as plain read-only text', async () => {
   const h = await processingHarness({ durationSeconds: 4, rangeLimitUs: 4000000 });
   const timing = { timeline: 'request-relative', requested: { startUs: 3000000, endUs: null }, resolved: { startUs: 3000000, endUs: 4000000 },

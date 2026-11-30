@@ -63,12 +63,12 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/candidate-runtime.cjs": "92b8b5169302bfe0225ea5d5ca4802cec62c239b367605ce6f400f19eb0b50a9",
   "src/container-clock.cjs": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7",
   "src/diagnostics.cjs": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901",
-  "src/encode-operation.cjs": "f1ec8006c749402b6c92b4330bd0fc6bccc7c32eaec09f2225efdc21704dd66f",
+  "src/encode-operation.cjs": "54ca9536192c3a2c6d9fa937a4816a9865fbb9c487ad862141d6e8412867ab7a",
   "src/encode-preservation-producers.cjs": "0fd773d1bb0c0fab1af9d28861d80107e5e34809d7f3057467882d83f6f0de76",
   "src/encode-preservation-workspace.cjs": "9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a",
   "src/encode-preservation.cjs": "4d897acd5e4b4739aa7b2a96da20ad87b3b46f5a916841f1201819da9d0e7cbc",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
-  "src/encoder-service.cjs": "c4e3349fa6f79e81154b5c74f12ed6090616d7719086ac4f34bd1dd4b4a00c30",
+  "src/encoder-service.cjs": "75cd865be0ba07794566bc10b731786afc17aef2a2889d1512faf77235b52eb3",
   "src/inspection-cache.cjs": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f",
   "src/inspection.cjs": "441551923f7b6dde45e08e57ae53e52876ddd1f712d6662dd967ec0a1389e089",
   "src/ipc.cjs": "4342a871911f5d345d61d4764e7eb4e6c4554102226ea805f8e1c03c6aa564de",
@@ -76,9 +76,12 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/media-evidence.cjs": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502",
   "src/media.cjs": "302f405f817109afb1865925767564ab363d10fd4de701764b57cb0a5499bb07",
   "src/operation-contract.cjs": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d",
-  "src/operation-controls.cjs": "8991ec158de195e8e1aaea5263f9da5da0c78ba68625fa825aa1eee0b91dea4e",
+  "src/operation-aac-range-source.cjs": "02b035bfe047ec99026b8658582d8700ab346e04706f1e6cecb7c6ef05f45f26",
+  "src/operation-packet-range.cjs": "4c32b522832308c35a58ecbe9ae5b888544f28795a8ec9b20d6efde02ba53763",
+  "src/operation-family.cjs": "41be00b29f259aea55c5a3fde5341d048df94828a36032bc3ab773017ee10ca3",
+  "src/operation-controls.cjs": "0df4e89f956539438a391ee6c4a833f0452c5ccd52e3104db6596dcad1060489",
   "src/operation-draft.cjs": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a",
-  "src/operation-evidence.cjs": "2cf4738d82699d6ebf1664a57987485621bfee8445fdb99d252da5d70928c65c",
+  "src/operation-evidence.cjs": "16b2ed16619c0ff079b60d69a383e8d2cfd1041edad2b7c906db803e2ed9c644",
   "src/operation-names.cjs": "185a019d034db77c0e6c4f06ffc7a4d32817296cf394f1fe6b8ede383977e56c",
   "src/operation-runtime.cjs": "c36afde86f4a1ff4c685d2e951e1498e783081a547c41b019d49b4af1333008c",
   "src/output-access.cjs": "52e5ab6793ce5ea493fcc922d49dad3d25202cff50aaaca953a919bb5b1d8d0c",
@@ -93,7 +96,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/source-identity.cjs": "fe6f73342936aa70ed6bbda98348da6fb892d05ddb566ee6d1664ba3f38e42bd",
   "src/storage-eligibility.cjs": "a03a88ed0820beb807719d0e92ddbd761932efa8a11e9891cc6893902f930196",
   "ui/index.html": "8b729c5091932e7adceb57b1efe86b0d94ff45add1c8d6968b61216644b2a432",
-  "ui/renderer.js": "03f111ba8314fff9b29d677d5d96990dfcaa56a639d2bdd35d387179eb5903d0",
+  "ui/renderer.js": "dedb17df3d56539ba5d60849b8b4584438425ec7c88dd95adfda32a41903f2ed",
   "ui/styles.css": "87113f5ac8725663cca0847941c35ce1d6b5c66f099ed436e7026acdb2e2b146"
 });
 const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab220ea90f';
@@ -101,8 +104,9 @@ const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab2
 // the short Resolve Encode was requalified on the exact new service bytes.
 const RESOLVE_ENCODE_MAINTENANCE = '310ed43e931e463686b440433725091701279df295e894b865e3b3b4105cff87';
 const RESOLVE_ISO_READER_MAINTENANCE = 'd8db8b4b222ac855503eebcfaa11fcea72ab4df9c6a6c2fa90ff7e0a4a3dcf5e';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:iso-reader-sha256:'
-  + RESOLVE_ISO_READER_MAINTENANCE;
+const RESOLVE_Q04_MAINTENANCE = 'cf29497f2f469dd9e97945fb80456cb2c574106b2903367cc6dcc8830c308511';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:q04-sha256:'
+  + RESOLVE_Q04_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -113,7 +117,8 @@ function loadResolveEncodePolicies() {
     sourceClass: RESOLVE_SOURCE_CLASS,
     runtimeIdentity: REGULAR_WINDOWS_PAIR,
     evidenceIds: Object.freeze(['resolve-owned-full:sha256:' + RESOLVE_PROOF, 'resolve-encode-maintenance:sha256:' + RESOLVE_ENCODE_MAINTENANCE,
-      'resolve-iso-reader-maintenance:sha256:' + RESOLVE_ISO_READER_MAINTENANCE]),
+      'resolve-iso-reader-maintenance:sha256:' + RESOLVE_ISO_READER_MAINTENANCE,
+      'resolve-q04-maintenance:sha256:' + RESOLVE_Q04_MAINTENANCE]),
   })]);
 }
 

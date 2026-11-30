@@ -943,7 +943,10 @@
       checkbox.disabled = !canSelect || !eligibleIds.has(checkbox.dataset.fileId);
     }
     const showPlannedSubtitles = canSelect && !hasOperationEdits();
-    for (const entry of itemRows.values()) renderSubtitleChanges(entry, showPlannedSubtitles);
+    for (const entry of itemRows.values()) {
+      renderSubtitleChanges(entry, showPlannedSubtitles);
+      renderAacRangeEdges(entry, showPlannedSubtitles);
+    }
     putStatusChange('selected-count', `${selectedIds.size} selected · ${(snapshot.items || []).length} found`);
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', `${hiddenSelected} selected hidden`);
@@ -1177,6 +1180,19 @@
     if (!Number.isSafeInteger(value) || value < 0) return '';
     const us = BigInt(value), fraction = String(us % 1000000n).padStart(6, '0').replace(/0+$/, '');
     return `${us / 1000000n}${fraction ? `.${fraction}` : ''}`;
+  }
+
+  function renderAacRangeEdges({ item, aacRangeDetail }, showPlanned) {
+    const saved = item.status === 'success' && item.outputDisposition?.published === true;
+    const edges = saved || showPlanned && selectableStatuses.has(item.status) ? item.aacRangeEdges : null;
+    aacRangeDetail.hidden = !Number.isSafeInteger(edges?.startDifferenceUs) || !Number.isSafeInteger(edges?.endDifferenceUs);
+    if (aacRangeDetail.hidden) { aacRangeDetail.textContent = ''; return; }
+    const edge = (value, exact, name) => exact === '0' ? `${name} at the requested time`
+      : `${name} ${value === 0 ? 'less than 0.001' : 'about ' + (Math.abs(value) / 1000).toFixed(3)} ms ${exact.startsWith('-') ? 'earlier' : 'later'} than requested`;
+    const prefix = saved ? 'Copied AAC packet boundaries' : 'Planned AAC packet boundaries';
+    const start = edges.start?.numerator, end = edges.end?.numerator;
+    if (typeof start !== 'string' || typeof end !== 'string') { aacRangeDetail.hidden = true; aacRangeDetail.textContent = ''; return; }
+    aacRangeDetail.textContent = `${prefix}. ${edge(edges.startDifferenceUs, start, 'Start')}. ${edge(edges.endDifferenceUs, end, 'End')}.`;
   }
 
   function renderSubtitleChanges(entry, showPlanned) {
@@ -1787,6 +1803,10 @@
     timing.className = 'file-detail';
     timing.dataset.testid = 'operation-timing';
     timing.hidden = true;
+    const aacRangeDetail = document.createElement('div');
+    aacRangeDetail.className = 'file-detail';
+    aacRangeDetail.dataset.testid = 'aac-range-edges';
+    aacRangeDetail.hidden = true;
     const subtitleDetails = document.createElement('div');
     const subtitleLabel = document.createElement('p'), subtitleList = document.createElement('ul');
     subtitleDetails.className = 'file-detail';
@@ -1878,7 +1898,7 @@
       const entry = itemRows.get(item.id);
       if (entry) loadEncodingDetails(entry);
     });
-    body.append(output, outputControls, outputNotice, summary, reason, timing, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
+    body.append(output, outputControls, outputNotice, summary, reason, timing, aacRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
     details.append(name, body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
@@ -1900,7 +1920,7 @@
     untested.setAttribute('role', 'img');
     statusCell.append(status, untested);
     row.append(useCell, fileCell, statusCell);
-    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, subtitleDetails, subtitleLabel, subtitleList,
+    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, aacRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],

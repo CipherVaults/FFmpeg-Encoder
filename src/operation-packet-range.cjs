@@ -1,13 +1,13 @@
 'use strict';
 
-// Main-only, pure and not yet wired (record 47, slice Q1d). Selects whole
+// Main-only range planning and native evidence (record 47, Q04). Selects whole
 // copied packets of one stream for a start-inclusive/end-exclusive interval
 // and reports, exactly, how far the kept packets start and end from the asked
 // edges. A copied packet cannot be cut, so the edge rule is explicit:
 //   'inside' keeps only packets wholly inside the interval (may start late / end early);
 //   'cover'  keeps every packet that overlaps it (may start early / end late).
-// Which rule the product offers is owner decision QD1; this module grants no
-// range-copy support. Inputs are inert plain data; refusals carry codes.
+// QD1 keeps complete packets inside the requested range. Only a current service
+// family grants range-copy support. Inputs are inert plain data; refusals carry codes.
 //
 // Scope: copied audio-style streams only, where every packet is a key packet.
 // Presentation order alone cannot show which reference frames a video B-frame
@@ -244,7 +244,7 @@ function buildAacPacketRangeCarrier(plan, accessUnits, maximumBytes) {
 }
 
 // Match a separate sealed destination, which may include the encoded video.
-async function verifyAacPacketRangeFile({ evidence, file, identity, audioTrackNumber, stageSha256, maxRecords, maxBytes, timeoutMs, signal }) {
+async function verifyAacPacketRangeFile({ evidence, file, identity, audioTrackNumber, stageSha256, maxRecords, maxBytes, timeoutMs, signal, videoRange }) {
   const expected = aacCarriers.get(evidence);
   if (!expected || !/^[1-9]\d{0,7}$/.test(audioTrackNumber || '') || !/^[a-f0-9]{64}$/.test(stageSha256 || '')
       || !Number.isSafeInteger(maxRecords) || maxRecords < expected.ticks.length || maxRecords > LIMIT) {
@@ -297,9 +297,58 @@ async function verifyAacPacketRangeFile({ evidence, file, identity, audioTrackNu
           && BigInt(packet.pts) === expected.ticks[index], 'The AAC physical block clock or framing changed.');
         need(sha256(await meta.read(packet.body, size)) === expected.packetHashes[index], 'A selected native AAC payload changed.');
       }
+      let video;
+      if (videoRange) {
+        const entries = meta.nodes.filter(entry => entry.name === 'TrackEntry');
+        const track = entries.find(entry => entry !== tracks[0]);
+        const allowedVideoTrack = new Set(['TrackNumber', 'TrackUID', 'FlagLacing', 'Language', 'LanguageBCP47', 'Name', 'FlagDefault',
+          'FlagForced', 'FlagEnabled', 'CodecID', 'TrackType', 'DefaultDuration', 'Video', 'MaxBlockAdditionID', 'CodecPrivate', 'CRC-32', 'Void']);
+        need(entries.length === 2 && track && audioTrackNumber === '2' && track.children.every(node => allowedVideoTrack.has(node.name))
+          && await uint(track.children, 'TrackNumber') === 1n
+          && await uint(track.children, 'TrackType') === 1n
+          && (await field(track.children, 'CodecID', 32)).toString('ascii') === 'V_MPEGH/ISO/HEVC'
+          && await uint(track.children, 'DefaultDuration') === 33333333n
+          && await uint(track.children, 'FlagLacing') === 0n
+          && (!track.children.some(node => node.name === 'MaxBlockAdditionID') || await uint(track.children, 'MaxBlockAdditionID') === 0n)
+          && (!track.children.some(node => node.name === 'FlagEnabled') || await uint(track.children, 'FlagEnabled') === 1n),
+        'The packet-aligned output requires its exact native 30 fps HEVC video track.');
+        const settings = track.children.filter(node => node.name === 'Video');
+        need(settings.length === 1 && settings[0].children.every(node => ['PixelWidth', 'PixelHeight', 'FlagInterlaced', 'Colour'].includes(node.name))
+          && await uint(settings[0].children, 'PixelWidth') === 1920n && await uint(settings[0].children, 'PixelHeight') === 1080n
+          && await uint(settings[0].children, 'FlagInterlaced') === 2n, 'Unexpected native Matroska video display controls.');
+        const colour = settings[0].children.filter(node => node.name === 'Colour');
+        const measuredColour = { TransferCharacteristics: 1n, MatrixCoefficients: 1n, Primaries: 1n, Range: 1n,
+          ChromaSitingHorz: 1n, ChromaSitingVert: 2n };
+        need(colour.length === 1 && colour[0].children.length === Object.keys(measuredColour).length,
+          'The native BT.709 limited-range colour controls must be complete.');
+        for (const [name, value] of Object.entries(measuredColour)) {
+          need(await uint(colour[0].children, name) === value, 'The native Matroska video colour or chroma siting changed.');
+        }
+        const { absoluteStart, absoluteEnd } = videoRange;
+        const nearest = (n, d) => n < 0n ? -((-2n * n + d) / (2n * d)) : (2n * n + d) / (2n * d);
+        const frame = time => (BigInt(time.numerator) * 30n + BigInt(time.denominator) - 1n) / BigInt(time.denominator);
+        const origin = nearest(BigInt(absoluteStart.numerator) * 15360n, BigInt(absoluteStart.denominator));
+        const first = frame(absoluteStart), end = frame(absoluteEnd);
+        const entriesByPresentation = meta.ebmlWalk.packets.filter(packet => packet.trackId === '1')
+          .map(packet => {
+            need(!packet.lacing && packet.duration === null, 'Unexpected stored video framing or block duration.');
+            return BigInt(packet.pts);
+          }).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+        need(meta.ebmlWalk.packets.length === packets.length + entriesByPresentation.length
+          && entriesByPresentation.length > 0 && BigInt(entriesByPresentation.length) === end - first
+          && entriesByPresentation.every((pts, index) => pts === nearest(((first + BigInt(index)) * 512n - origin) * 1000n, 15360n)),
+        'The stored video frame membership or exact Matroska timestamp changed.');
+        const videoEnd = entriesByPresentation.at(-1) + 33n, audioEnd = expected.ticks.at(-1) + 21n;
+        const duration = await field(meta.nodes, 'Duration', 8);
+        const durationTicks = Number(videoEnd > audioEnd ? videoEnd : audioEnd);
+        need(duration.length === 8 && duration.readDoubleBE() === durationTicks,
+          'The Matroska duration must match the maximum stored video or audio end.');
+        video = { count: entriesByPresentation.length, durationTicks };
+      }
       return freeze({ complete: true, audioTrackNumber, sha256: meta.contentSha256,
         codedPackets: packets.length, firstContextNs: String(expected.ticks[0] * MATROSKA_TICK_NS - AAC_DELAY_NS),
-        firstPresentationNs: String(expected.ticks[1] * MATROSKA_TICK_NS - AAC_DELAY_NS) });
+        firstPresentationNs: String(expected.ticks[1] * MATROSKA_TICK_NS - AAC_DELAY_NS),
+        ...(video ? { video, lastPresentationEndNs: String(expected.ticks.at(-1) * MATROSKA_TICK_NS) } : {}) });
     } });
 }
 

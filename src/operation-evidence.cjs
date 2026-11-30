@@ -6,8 +6,10 @@ const { createHash } = require('node:crypto');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { requireAacPacketRangeStageProof, requireAacPacketRangeIdentity, WINDOWS_AAC_PACKET_RANGE } = require('./operation-aac-range-source.cjs');
+const { sameStamp } = require('./source-identity.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
-const { assertEncodeOperationPlan, describeEncodeSubRipRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
+const { assertEncodeOperationPlan, describeEncodeSubRipRange, describeEncodeAacPacketRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
 const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
@@ -227,9 +229,14 @@ async function compareAudioTimelines({ sourceRows, outputRows, sampleRate, sourc
 
 async function collectOperationEvidence(options) {
   exact(options, ['plan', 'sourceProbe', 'outputProbe', 'sourcePath', 'outputPath', 'stageDirectory', 'ffmpeg', 'ffprobe', 'run', 'signal', 'budget', 'timingQualification', ...(own(options, 'sourcePolicy') ? ['sourcePolicy'] : []),
-    ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : [])], 'Main collector request');
+    ...(own(options, 'containerClockPolicy') ? ['containerClockPolicy'] : []), ...(own(options, 'familySelection') ? ['familySelection'] : []), ...(own(options, 'aacRangeProof') ? ['aacRangeProof'] : [])], 'Main collector request');
   const { plan, sourcePath, outputPath, stageDirectory, ffmpeg, ffprobe, run, signal, budget, timingQualification, familySelection, sourcePolicy, sourceProbe } = options;
   const sourceProperties = own(options, 'sourcePolicy');
+  const aacRange = sourcePolicy?.id === WINDOWS_AAC_PACKET_RANGE ? describeEncodeAacPacketRange(plan) : null;
+  const aacProof = aacRange ? requireAacPacketRangeStageProof(aacRange, options.aacRangeProof, outputPath) : null;
+  need(Boolean(aacProof) === own(options, 'aacRangeProof'), 'An AAC range stage proof belongs only to its own source policy.');
+  const aacStart = aacRange ? BigInt(aacRange.audio.kept.startTicks) : null;
+  const aacEnd = aacRange ? BigInt(aacRange.audio.kept.endTicks) : null;
   const { containerClockPolicy } = options;
   const explicitDiscard = isExplicitAacDiscardClock(containerClockPolicy);
   const windowsNvencAac = isWindowsNvencAacClock(containerClockPolicy);
@@ -252,7 +259,7 @@ async function collectOperationEvidence(options) {
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
     const windowsLongFlac = approvedSource && sourcePolicy.id === WINDOWS_LONG_FLAC
       && sourcePolicy.rate === 60 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-    need(measuredNvenc || windowsLongFlac || windowsLongFullCopy
+    need(aacProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 150000000 || measuredNvenc || windowsLongFlac || windowsLongFullCopy
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
       || sourcePolicy.id === 'full-sdr-resize-copy-v1' && sourcePolicy.rate === 30
@@ -331,16 +338,21 @@ async function collectOperationEvidence(options) {
     need(['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].every(key => String(sourceBefore[key]) === approvedSource[key]),
       'Source identity changed since proportional selection.', 'OPERATION_EVIDENCE_CHANGED');
   }
+  if (aacProof) {
+    requireAacPacketRangeIdentity(aacRange, { ...stamps(sourceBefore), canonicalPath: sourcePath });
+    need(outputBefore.nlink === 1n && sameStamp(aacProof.identity, { ...stamps(outputBefore), canonicalPath: outputPath }),
+      'The output changed after its native packet-range proof.', 'OPERATION_EVIDENCE_CHANGED');
+  }
   need(!sameObject(sourceBefore, outputBefore), 'Source and encoded output must be distinct files.', 'OPERATION_EVIDENCE_PATH');
   const directory = await fs.mkdtemp(path.join(stageDirectory, 'operation-evidence-')), directoryBefore = await binding(directory, true);
   const handles = [], spools = [], invocations = [];
   let spoolBytes = 0, completed = false;
   const receipt = { schema: VERSION, runtimeIdentity: plan.runtimeIdentity, planFingerprint: plan.planFingerprint, directory,
-    scope: explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
+    scope: aacProof ? 'complete-decoded-timing-and-native-aac-packet-range' : explicitDiscard ? 'complete-decoded-timing-and-native-aac-discard'
       : plan.contract.audio.streams.some(stream => stream.mode === 'copy') ? 'complete-decoded-timing-and-copied-packet-identity'
         : 'complete-decoded-timing-and-selected-flac-pcm',
     publicationAuthorized: false, qualificationGranted: false,
-    cost: explicitDiscard
+    cost: aacProof ? 'Sequential complete source/output timing and exact selected float32 AAC PCM. Main binds the independent native stage proof.' : explicitDiscard
       ? 'Sequential complete source and output timing, native Matroska clock inspection and complete output AAC decode to PCM. Main owns the total operation deadline.'
       : 'Sequential complete source/output timing decode; extra complete audio PCM decoding for FLAC. No original video prehash. timeoutMs and stream byte/row budgets apply per child; main owns the total operation deadline.',
     budget: { ...budget }, timingQualification: { ...timingQualification }, timelineComparisons: { video: null, audio: [] },
@@ -470,16 +482,23 @@ async function collectOperationEvidence(options) {
       const ranges = await spool(`selected-audio-${mapping.inputIndex}.jsonl`); let totalSamples = 0n, selectedSamples = 0n, selectedFirst, selectedEnd, priorEnd, selectedGaps = 0;
       let completeAudioFirst, completeAudioGaps = 0;
       const mode = plan.contract.audio.streams.find(s => s.index === mapping.inputIndex).mode;
+      const audioRange = aacRange ? { start: { n: aacStart, d: 48000n }, end: { n: aacEnd, d: 48000n } } : range;
+      if (aacRange) need(mode === 'copy' && mapping.inputIndex === 1 && mapping.outputIndex === 1
+        && sa.sample_rate === '48000' && sa.channels === 2 && sa.channel_layout === 'stereo'
+        && oa.time_base === '1/1000' && oa.extradata_hash === sa.extradata_hash,
+      'Packet-aligned AAC verification requires the exact 48 kHz stereo decoder header and mapped tracks.');
       await invoke(`source-audio-${mapping.inputIndex}-frames`, ffprobe, frameArgs(sourcePath, sa.index), lineSink(async line => {
         const frame = checkFrame(line, sa), end = add(frame.time, { n: frame.samples, d: frame.rate });
+        if (aacRange) need(cmp(frame.time, { n: totalSamples, d: 48000n }) === 0n,
+          'The complete original AAC decode is not contiguous from its held native origin.');
         need(!priorEnd || cmp(sub(frame.time, priorEnd), mul(base(sa.time_base), -1n)) >= 0n, 'Source audio decoded frames overlap beyond their observed timestamp tick.');
         if (windowsNvencAac && priorEnd) need(cmp(frame.time, priorEnd) === 0n,
           'The complete NVIDIA AAC input must be sample-contiguous.', 'OPERATION_EVIDENCE_AAC_GAPS_UNQUALIFIED');
         if (priorEnd && cmp(sub(frame.time, priorEnd), base(sa.time_base)) > 0n) completeAudioGaps++;
         completeAudioFirst ||= frame.time; priorEnd = end;
         const clamp = n => n < 0n ? 0n : n > frame.samples ? frame.samples : n;
-        const begin = range ? clamp(ceil(sub(range.start, frame.time).n * frame.rate, sub(range.start, frame.time).d)) : 0n;
-        const finish = range ? clamp(ceil(sub(range.end, frame.time).n * frame.rate, sub(range.end, frame.time).d)) : frame.samples;
+        const begin = audioRange ? clamp(ceil(sub(audioRange.start, frame.time).n * frame.rate, sub(audioRange.start, frame.time).d)) : 0n;
+        const finish = audioRange ? clamp(ceil(sub(audioRange.end, frame.time).n * frame.rate, sub(audioRange.end, frame.time).d)) : frame.samples;
         if (finish > begin) {
           const first = add(frame.time, { n: begin, d: frame.rate });
           if (selectedEnd && cmp(sub(first, selectedEnd), base(sa.time_base)) > 0n) selectedGaps++;
@@ -491,9 +510,11 @@ async function collectOperationEvidence(options) {
         totalSamples += frame.samples;
       }, sinkOptions), budget.maxFrameBytes);
       need(selectedSamples > 0n, 'No selected source audio samples.'); await ranges.seal();
+      if (aacRange) need(totalSamples === BigInt(aacRange.sourceAudioSampleFrames)
+        && selectedSamples === aacEnd - aacStart, 'The source decode does not cover the exact held AAC selection.');
       receipt.completeSource.audio.push({ inputIndex: mapping.inputIndex, sampleCount: String(totalSamples), firstTime: pack(completeAudioFirst), endTime: pack(priorEnd), gaps: completeAudioGaps });
       const audioOrigin = plan.expectedOutput.timestampOrigins?.audio?.find(item => item.inputIndex === mapping.inputIndex)?.effectiveOrigin;
-      const effectiveAudioOrigin = audioOrigin ? rational(audioOrigin) : { n: 0n, d: 1n };
+      const effectiveAudioOrigin = aacRange ? origin : audioOrigin ? rational(audioOrigin) : { n: 0n, d: 1n };
       receipt.encoderInputs.audio.push({ inputIndex: mapping.inputIndex, outputIndex: mapping.outputIndex, sampleCount: String(selectedSamples),
         firstTime: pack(sub(selectedFirst, effectiveAudioOrigin)), endTime: pack(sub(selectedEnd, effectiveAudioOrigin)), selectedGaps });
       // Lossy codec delay can move a discontinuity's sample-ordinal location.
@@ -508,12 +529,19 @@ async function collectOperationEvidence(options) {
       await invoke(`output-audio-${mapping.outputIndex}-frames`, ffprobe, frameArgs(outputPath, oa.index), lineSink(async line => {
         const frame = checkFrame(line, oa); need(!decodedEnd || cmp(sub(frame.time, decodedEnd), mul(base(oa.time_base), -1n)) >= 0n,
           'Output audio frames overlap beyond timestamp quantization.');
+        if (aacRange) {
+          const tick = aacRange.audio.expectedNativeTicks[1 + Number(decodedSamples / 1024n)];
+          need(tick !== undefined && frame.samples === 1024n && cmp(frame.time, { n: BigInt(tick) - 21n, d: 1000n }) === 0n,
+            'The decoder did not present the exact AAC unit from the checked Matroska clock.');
+        }
         decodedFirst ||= frame.time; decodedEnd = add(frame.time, { n: frame.samples, d: frame.rate });
         if (decodedFrames) decodedFrames.push({ pts: frame.time.n, samples: frame.samples });
         await outputTimeline.append({ offset: String(decodedSamples), samples: String(frame.samples), time: pack(frame.time) }); decodedSamples += frame.samples;
       }, sinkOptions), budget.maxFrameBytes);
       await outputTimeline.seal();
-      const timelineCheck = await compareAudioTimelines({ sourceRows: ranges.rows(), outputRows: outputTimeline.rows(), sampleRate: Number(sa.sample_rate),
+      if (aacRange) need(decodedSamples === selectedSamples, 'A selected AAC unit is missing or the decoder context became audible.');
+      const timelineCheck = aacRange ? { comparedSamples: numeric(decodedSamples), clock: 'verified-native-aac-blocks' }
+        : await compareAudioTimelines({ sourceRows: ranges.rows(), outputRows: outputTimeline.rows(), sampleRate: Number(sa.sample_rate),
         sourceOrigin: origin, toleranceUs: timingQualification.audioTimelineUs, signal });
       need(timelineCheck.comparedSamples === numeric(selectedSamples < decodedSamples ? selectedSamples : decodedSamples), 'Audio sample-clock coverage is incomplete.');
       receipt.timelineComparisons.audio.push({ inputIndex: mapping.inputIndex, mode, selectedSourceGaps: selectedGaps,
@@ -545,8 +573,15 @@ async function collectOperationEvidence(options) {
         need(!packets || !stream || packets === stream, 'Stream and packet padding disagree; no value is guessed.'); return packets || stream;
       };
       const evidence = { inputIndex: mapping.inputIndex, sourceSampleCount: numeric(selectedSamples), outputSampleCount: numeric(decodedSamples),
-        firstSourcePtsUs: us(selectedFirst), lastSourceEndUs: us(selectedEnd), firstOutputPtsUs: us(decodedFirst), lastOutputEndUs: us(decodedEnd),
+        firstSourcePtsUs: us(selectedFirst), lastSourceEndUs: us(selectedEnd),
+        firstOutputPtsUs: aacRange ? us({ n: BigInt(aacProof.firstPresentationNs), d: 1000000000n }) : us(decodedFirst),
+        lastOutputEndUs: aacRange ? us({ n: BigInt(aacProof.lastPresentationEndNs), d: 1000000000n }) : us(decodedEnd),
         encoderDelaySamples: numeric(reconcilePadding(skip, 'initial_padding')), discardPaddingSamples: numeric(reconcilePadding(discard, 'trailing_padding')) };
+      if (aacRange) {
+        need([0, 1024].includes(evidence.encoderDelaySamples) && evidence.discardPaddingSamples === 0,
+          'Unexpected AAC skip or discard conflicts with the checked carrier and decoded presentation.');
+        evidence.encoderDelaySamples = 1024;
+      }
       if (mode === 'precision-aac') {
         // FFprobe frames are already decoded after signalled skip handling.
         // The calibration establishes ordinal correspondence for this exact
@@ -596,10 +631,11 @@ async function collectOperationEvidence(options) {
           && evidence.discardPaddingSamples === 0 && sa.sample_rate === '48000', 'The packet clock requires the explicitly observed AAC48k codec delay.');
         clockStreams.push({ outputIndex: oa.index, packetCount: packets, packetEnd: pack(packetEnd), codecDelaySamples: 1024, sampleRate: 48000 });
       }
-      if (mode === 'precision-flac') {
+      if (mode === 'precision-flac' || aacRange) {
         const precision = plan.expectedOutput.audioPrecision.find(s => s.inputIndex === mapping.inputIndex);
-        need(precision && [16, 32].includes(precision.storageBits) && precision.pcmFormat === `s${precision.storageBits}le-interleaved`, 'Qualified packed PCM representation required.');
-        const width = BigInt(sa.channels * precision.storageBits / 8), format = `s${precision.storageBits}le`;
+        need(aacRange || precision && [16, 32].includes(precision.storageBits) && precision.pcmFormat === `s${precision.storageBits}le-interleaved`, 'Qualified packed PCM representation required.');
+        const width = BigInt(sa.channels * (aacRange ? 4 : precision.storageBits / 8));
+        const format = aacRange ? 'f32le' : `s${precision.storageBits}le`;
         async function pcm(file, stream, selected) {
           const hash = createHash('sha256'); let bytes = 0, hashed = 0n, current, reader = selected ? ranges.rows() : null;
           if (reader) current = await reader.next();
@@ -628,10 +664,10 @@ async function collectOperationEvidence(options) {
               '-c:a', `pcm_${format}`, '-f', format, 'pipe:1'], sink, budget.maxPcmBytes);
         }
         const original = await pcm(sourcePath, sa, true), result = await pcm(outputPath, oa, false);
-        evidence.pcmIdentity = { algorithm: 'sha256', format: precision.pcmFormat, sourceHash: original.sha256, outputHash: result.sha256,
+        evidence.pcmIdentity = { algorithm: 'sha256', format: aacRange ? 'f32le-interleaved' : precision.pcmFormat, sourceHash: original.sha256, outputHash: result.sha256,
           sourceBytes: original.selectedBytes, outputBytes: result.selectedBytes };
       }
-      if (mode === 'copy') {
+      if (mode === 'copy' && !aacRange) {
         // Record 47 Q2b: copied audio must be the source's own coded packets in
         // order, with the same decoder header and the same priming/padding side
         // data. Timestamps are checked separately (the container may round them).
@@ -667,12 +703,14 @@ async function collectOperationEvidence(options) {
       }
       decodedEvidence.audio.push(evidence);
     }
+    if (aacRange) receipt.aacRangeProof = aacProof;
     if (packetClock) decodedEvidence.containerClock = { representation: options.containerClockPolicy, streams: clockStreams,
       ...(explicitDiscard ? { nativeDurationTicks: receipt.explicitAacClock.durationTicks, discardPaddingNs: receipt.explicitAacClock.discardPaddingNs } : {}) };
     if (windowsFullCopy) decodedEvidence.copyClock = await observeFullCopyAacClock({
       file: outputPath, identity: stamps(outputBefore), audio: decodedEvidence.audio[0], budget, signal,
     });
     const sourceAfter = await binding(sourcePath), sourceDisposition = sourceChange(sourceBefore, sourceAfter);
+    if (aacProof) requireAacPacketRangeIdentity(aacRange, { ...stamps(sourceAfter), canonicalPath: sourcePath });
     need(sourceDisposition !== 'changed', 'Source content-related identity changed during evidence collection.', 'OPERATION_EVIDENCE_CHANGED');
     receipt.sourceAfter = stamps(sourceAfter); receipt.sourceIdentityDisposition = sourceDisposition;
     if (sourceDisposition === 'ctime-only') receipt.sourceIdentityWarning = 'Only ctime changed in the observed filesystem stamp. This is not proof of unchanged bytes; main must apply completed-source bounded-identity/warning policy. No cache, source or publication authority is granted.';

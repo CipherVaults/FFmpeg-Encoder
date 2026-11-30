@@ -568,6 +568,12 @@ The successful offline receiver holds five exact FFmpeg component notice bodies 
 
 The observed Noble pair links dav1d and SVT-AV1 statically. Its host loader, libc, libm and libmvec identify `libc6` version `2.39-0ubuntu8.12`. The other two observed loader dependencies map to staged `libgcc-s1` and `libstdc++6` version `14.2.0-4ubuntu2~24.04.1`. Keep these Noble observations distinct from the Debian 002 dynamic-library inventory. The 20,487-byte private receipt SHA-256 is `ea4bd6f292bc8de063458518a0d86ee389863225fbda06bd364acf6fb7a0a664`. The named private builder, fresh loader and system notice checks on the clean target, and representative package readback remain open.
 
+### Recheck the Noble intake boundary
+
+November 30, 2026 Cairo. An independent readback re-enumerated and rehashed all 163 receiver payload paths, totaling 222,537,205 bytes. Both payload manifests matched SHA-256 `53bbd3f2c0e3ce6da7d4b1561c77f68bac78684655e5ec42caab0f10df9f76dc`. The receiver receipt matched `813603c82608334f3b83717e3cc0efea3436cee1e97c0308d62a9696d395e012`. Native package and engine processes were outside this readback.
+
+The public repository reports zero downloadable artifacts for the matched engine run and zero repository self-hosted runners. This Windows host has no installed WSL. The smallest next handoff is the private `ffmpeg`, `ffprobe`, `config.h`, `config_components.h` and `ffbuild/config.mak` set from the exact build, with its source, notices and build records. The independently admitted Ubuntu 24.04 x86-64 target must still capture the loader and application results. [Hosted digests](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46229704979)
+
 ### Verify the five upstream FFmpeg notices from the signed source archive
 
 November 30, 2026 Cairo. The held Noble source archive rehashed to 12,040,788 bytes, SHA-256 `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`, and matched its retained successful signature receipt. The five expected FFmpeg 9.0.2 notice members match all independent size and digest pins. The loose bodies total 91,753 bytes. `LICENSE.md` is 4,346 bytes and its SHA-256 is `2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af`. The sealed five-member map has SHA-256 `98241bd12413091a156be23358ab7548b325478a474bed24aef6420faaa962fe`.

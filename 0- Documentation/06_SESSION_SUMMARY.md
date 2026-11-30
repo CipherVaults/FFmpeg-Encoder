@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — November 30, 2026 — Late packet-aligned audio feasibility
+
+Direct packet copy identified the exact 140 coded units and lost one decoded group at the start. The preceding coded unit restored exact samples. The first Matroska clock passed the rounded demux report and failed at physical block precision. Corrected carrier phase preserved every coded packet and met the 500 µs native clock bound. The test did not activate a stock route. The independent mixed-file and cancellation checks closed all active inspector children. [Packet-aligned audio proof](Execution%20Summaries/2026-11-29_Regular_Windows_Q_Route_Evidence.md#measure-a-late-packet-aligned-aac-range)
+
 # 📘 Session checkpoint — November 30, 2026 — Regular Windows Resolve Remux
 
 The stock Windows 9.1 factory qualified the measured Resolve export for exact A/V Remux after a current choice to omit its linked timecode. Missing and mismatched grants left the Ready plan unchanged before queueing. The service edit invalidated the active Encode producer seal. A new prospective proof preceded the single-pin refresh, followed by a stock Encode retest. The first retest stopped before Start on a stale local harness variable, and its receipt is retained. [Resolve factory evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#qualify-resolve-remux-in-the-regular-windows-factory)

@@ -1,3 +1,5 @@
+> **December 1, 2026 Cairo · File-first workbench in integration.** Ahmed approved the design. Application code is in development. Two independent OBS recordings passed protected MKV saves in the scoped Windows service candidate. MP4 still changes video timing. Ubuntu and Windows source checks passed at `ff7c977`. The public roadmap and version board document the current release gates.
+
 > **December 1, 2026 Cairo · Ahmed approved the file-first walkthrough.** Implement the selected Windows workbench in the regular app. Qualification remains open for the real parallel jobs, eight languages, Windows media cases and both packages.
 
 > **December 1, 2026 Cairo · Regular v0.7 Windows design review.** Two editable ArtCraft layouts show the same six files. The recommended file-first layout covers advanced Encode settings and a separate Remux in English and Arabic, including Classic at 640 × 480. Q and R remain open. Ahmed chooses the design before integration. [Windows workbench design review](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)

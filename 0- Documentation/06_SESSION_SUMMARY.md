@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — December 1, 2026 — Windows integration and roadmap
+
+Ahmed’s approved design is in application integration. Named Encode and Remux operation state, batch measurements, classic appearance, native file selection and eight-language wiring are present in the local work. Native concurrent jobs, accessibility and the packaged app still need qualification. The dated update history and the version board reflect the Windows-first direction. The roadmap retains the accepted releases and all earlier milestones. [Design decision](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md) · [OBS evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)
+
 # 📘 Session checkpoint — December 1, 2026 — Workbench approved for integration
 
 Ahmed reviewed the walkthrough and selected file-first for the regular Windows application. Real jobs, all eight languages and stability testing are the next delivery. [Design decision](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)

@@ -1,3 +1,5 @@
+- **December 1, 2026 · OBS recording compatibility.** Two recordings passed protected MKV saves on a scoped service candidate. Exact MP4 video timing remains open. The misleading subtitle explanation was corrected on the integration branch. [Evidence and support limits](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)
+
 - **December 1, 2026 · Ahmed approved the workbench design.** Regular app integration and qualification are under way. [Decision and engineering scope](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)
 
 - **December 1, 2026 · Windows workbench design review.** Editable FigCraft layouts and VectorCraft icons, matched theme and language previews, and the Windows presenter walkthrough. [Windows workbench design review](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)

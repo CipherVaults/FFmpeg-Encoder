@@ -501,8 +501,8 @@ const SOURCE_PINS = {
     "sha256": "8d3214b3f8439e4a4cb1f3e8e79eac68e3455b0e0216a71054dbb2dff0166489"
   },
   "src/remux-windows-chapters.cjs": {
-    "bytes": 5782,
-    "sha256": "8c78a31c1038778a8b0ae29aad5864a4f96f694f2f4144bd06a097f9f5dd94e5"
+    "bytes": 6195,
+    "sha256": "3ce2084e4a3c070076510af36854153595f05b2c9a9aaffb609d86e76e480197"
   },
   "src/remux-windows-subrip.cjs": {
     "bytes": 7431,

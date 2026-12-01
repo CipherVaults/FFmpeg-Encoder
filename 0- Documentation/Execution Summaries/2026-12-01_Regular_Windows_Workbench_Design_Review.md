@@ -2,6 +2,14 @@
 
 ## Compact Windows workbench and shutdown follow-up
 
+### Localized workbench, restored results and mixed file selection
+
+The Windows source tests exercised eight languages across Graphite, Light and Classic at a simulated 640 × 480. The cases cover live Encode and Remux readings, Advanced range controls, History and the explicit suggestion to try Matroska when an MP4 copy is unavailable. The five-file localization update passed 197 selected integrated checks. Static layout coverage complements the actual Arabic Classic window check below.
+
+An accepted recording's original size appeared in the live result but was missing when its saved Activity record was reopened. The terminal service now attaches the same prepared file fingerprint size to the corresponding persisted result. Changing the source later leaves the recorded measurement intact. Older records without a measurement continue to display it as unavailable.
+
+Explicitly choosing a video and an unsupported file used to display only the video. The workbench now shows both. The unsupported item is counted and explains its status. It receives no output filename or permission to start. The same refusal survives a settings change and a new Prepare. Five focused service regressions passed together in the reviewed candidate. The regular Windows service subsequently saved a Resolve Full Encode after a fresh linked-timecode choice. Activity showed 9,103,982 source bytes and 5,002,516 verified output bytes after reopening, a saving of 4,101,466 bytes (45.05%). All 82 tool calls closed. Stock receipt SHA-256 is `3fc8c41e0568d381b07e960284535302dbafa805a17bf7e05c7d8e234e8aead8`. This proves the result for the measured source checkout. The packaged application still needs its own run.
+
 At the 640 × 480 minimum, the Arabic Classic workbench prepared a 32-second file and displayed its name, selection, and matching 1280 × 720 source and output dimensions. Navigation stayed at the top and the status bar stayed at the bottom while the file workspace scrolled. The Arabic Select all ready action and file guidance were visible. The prepared-window screenshot has SHA-256 `0d29f22437fec03a9bcc5a8c22e58829cafb9b59e007a317c4da8001cf97fc67`. The application closed with an empty error list and released the media lease. Narrator and the complete two-operation desktop journey still need their own checks.
 
 A fifth service case closed the application with both FFmpeg writers active. Both jobs cancelled and all 75 children closed. The application published zero outputs and retained one private incomplete file. On restart, neither job replayed and neither recovered permission to publish. Receipt SHA-256 is `69a569c61aba695a345dba1f7733d1a5c64a07f9f66566aa9acc237b9d84b401`. The four completed overlap and independent-cancellation cases below retain their original counts.

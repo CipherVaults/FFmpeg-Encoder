@@ -2,6 +2,12 @@
 
 The receipt binds application source `3fcf436db8676f82ce30681f312769ce4f49dae0` and the rebuilt Windows FFmpeg/FFprobe 9.1 pair `faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590`. Owner-original identities were read before and after testing. Direct controls used fresh project-owned scratch. The originals and private capture logs remain outside Git.
 
+## December 1 · Encode with unspecified color and nonsquare pixels
+
+A 4.08-second derivative from one supplied MP4 retained its unspecified color, 852 × 480 geometry, 640:639 pixel aspect ratio, all 100 frame timestamps, 188 AAC packets and 191,488 decoded stereo sample frames in a Windows H.264 CPU encode at CRF 24. The control copied the original physical container brands. It first verified that the input had no user metadata under the three structural brand names, then omitted those synthetic keys from the metadata copy. A previous run duplicated the brand tags and remains failed.
+
+The independent component receipt is `f36eeee561c9c4bbd9eae7963e2ac7faa1f60b7de2a3549c5197012f4d4a9001`. Nine tool invocations closed. This run made zero application Starts. Normal application selection, protected saving and the full-length inputs remain to be qualified.
+
 ## Reproduce the normal Prepare refusals
 
 Three owner-supplied MP4 files carried 8-bit H.264 at 25 fps with one AAC-LC 48 kHz stereo track. The stream headers and all 803 decoded frames from successful inspection windows lacked transfer, matrix, primaries and range labels. Both CPU Encode profiles refused at color admission. MP4 Remux lacked a single-AAC route on the current pair, and the MKV and MOV targets lacked applicable current policies. The 852×480 sample has an exact 640:639 sample aspect ratio and 16:9 display aspect ratio.

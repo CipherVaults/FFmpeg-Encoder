@@ -2,6 +2,14 @@
 
 ## December 1 stock Windows check for the 24 fps export
 
+### Combined Windows service and OBS Matroska
+
+The regular Windows workspace coordinator and stock v15 catalog saved two owned recordings on December 1. For the 24 fps Resolve MOV, the app required a fresh per-file choice to omit linked timecode. It rejected the stale choice after Cancel and revoked the accepted choice after completion. The MP4 preserved 33,122 decoded video frames, 64,692 AAC packets and 66,244,608 stereo sample frames. All nine first-frame seeks and 1,381 indexed access points passed.
+
+The OBS MKV-to-MKV copy preserved 11,421 video packets, 8,924 AAC packets, both packet timelines, and 9,136,064 stereo PCM frames. The earlier independent second recording remains evidence for the scoped OBS route. Ordinary OBS MKV-to-MP4 still changes reported packet durations.
+
+The test admitted two Starts, saved two outputs, closed all 29 children and released the media lease after 613.243 seconds. Report SHA-256 `f095efcf14eaf677110579ed4e8d48c39299e70da6f979f80e77f3e8773fb185`. The 133-file source inventory has SHA-256 `24e1bf08e3b4e2c376be518bb87fac917a20b1898380f094cd26c4db3819e147`. These results cover the regular service before the subsequent Activity-size and mixed-picker corrections. Final packaged behavior has its own acceptance check.
+
 The Windows 9.1 service copied the held 24 fps QuickTime export to MP4 after explicit per-file consent to omit its linked timecode track. Independent verification matched 33,122 decoded video frames, 64,692 ordered AAC packets, 66,244,608 stereo sample frames, 1,381 coded access points and the first presented frame and timestamp at all nine seek targets. The service saved the output, closed all 23 child invocations and released its media lease. The complete run took 653.036 seconds, including full decodes of both files.
 
 The stock receipt is `7ea18114f40996feb7e946f4df45604d4d2d074547f7fd88aa8c8f7433cb36c5`. Independent saved-output verification is `c54123fb9f8fe4c49c8eb22da2d3705e10ed6fe73081d36a08c9716fad52df60`. The first stock attempt exhausted Windows commit capacity during linear decoding and remains failed. Earlier 30 and 60 fps receipts retain their own scope.

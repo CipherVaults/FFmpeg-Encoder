@@ -1,3 +1,7 @@
+# Windows session checkpoint · December 1, 2026
+
+ The combined Windows service saved the 24 fps Resolve export after its timecode choice and an OBS MKV with its original timing. A separate stock Full Encode retained measured savings after reopening Activity. A short unspecified-color MP4 passed a component test. The full-length inputs, complete Arabic Classic desktop journey and exact Windows packages still need qualification. [Resolve and OBS](Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#combined-windows-service-and-obs-matroska) · [Activity](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md#localized-workbench-restored-results-and-mixed-file-selection) · [Unspecified-color input](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md#december-1--encode-with-unspecified-color-and-nonsquare-pixels)
+
 # 📘 Session checkpoint — December 1, 2026 — Windows TS verification
 
 The current Windows workbench matched every decoded picture and timestamp across three 1,800-frame TS recordings and all 24 independent first-frame seeks. Visible Cancel worked during the final source check. The largest tested source took 8.052 seconds outside copy against its 4.725-second target. Both speed criteria remain open. The approved two-job desktop and Windows package checks continue. [Timing, seek and Cancel evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#december-1-windows-workbench-timing-and-first-frame-seeking)

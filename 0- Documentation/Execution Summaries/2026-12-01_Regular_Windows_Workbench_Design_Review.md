@@ -1,5 +1,15 @@
 # Windows workbench design review · December 1, 2026
 
+## Compact Windows workbench and shutdown follow-up
+
+At the 640 × 480 minimum, the Arabic Classic workbench prepared a 32-second file and displayed its name, selection, and matching 1280 × 720 source and output dimensions. Navigation stayed at the top and the status bar stayed at the bottom while the file workspace scrolled. The Arabic Select all ready action and file guidance were visible. The prepared-window screenshot has SHA-256 `0d29f22437fec03a9bcc5a8c22e58829cafb9b59e007a317c4da8001cf97fc67`. The application closed with an empty error list and released the media lease. Narrator and the complete two-operation desktop journey still need their own checks.
+
+A fifth service case closed the application with both FFmpeg writers active. Both jobs cancelled and all 75 children closed. The application published zero outputs and retained one private incomplete file. On restart, neither job replayed and neither recovered permission to publish. Receipt SHA-256 is `69a569c61aba695a345dba1f7733d1a5c64a07f9f66566aa9acc237b9d84b401`. The four completed overlap and independent-cancellation cases below retain their original counts.
+
+The integrated Windows Archive capability and packaging checks passed 82/82, including the Linux proposal and the historical argument fixture. Two earlier attempts exposed differences in the Windows capability test setup. Their original reports are retained. This run covered package construction rules. The exact installer, portable ZIP and installed media operations still need qualification.
+
+The [Version Features board](https://app.notion.com/p/60570a27dd79480f9e567e0dd8db6d8e?v=3f2bd7ade63b81fa9cbf000cdc3ec91d) and [public roadmap](https://ffmpeg-encoder-roadmap-blue.ahmedessam5500.chatgpt.site/) now describe the same 37 features. Public roadmap version 12 records the measured overlapping service jobs, the 24 fps Resolve result, and the remaining desktop, media and packaging checks. The Human Roadmap retains earlier milestones. Dated previous updates are in [Update History](https://app.notion.com/p/427bd7ade63b81bfbe2dda3ca2146c2c).
+
 ## Independent Encode and Remux on Windows
 
 Four mixed-operation cases ran through the regular Windows main process, preload and media services. All eight Starts were accepted, six outputs were saved and verified, and the two requested cancellations stopped their own jobs. In the Encode-first case, a 32-second Remux reached its saved result in 6.607 seconds while the 224.660-second Encode continued. Both start orders produced overlapping FFmpeg writers.

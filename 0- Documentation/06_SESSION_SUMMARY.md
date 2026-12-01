@@ -1,3 +1,7 @@
+# 📘 Session checkpoint — December 1, 2026 — Windows TS verification
+
+The current Windows workbench matched every decoded picture and timestamp across three 1,800-frame TS recordings and all 24 independent first-frame seeks. Visible Cancel worked during the final source check. The largest tested source took 8.052 seconds outside copy against its 4.725-second target. Both speed criteria remain open. The approved two-job desktop and Windows package checks continue. [Timing, seek and Cancel evidence](Execution%20Summaries/2026-11-27_Regular_Windows_Remux_Performance.md#december-1-windows-workbench-timing-and-first-frame-seeking)
+
 # 📘 Session checkpoint — December 1, 2026 — Windows integration and roadmap
 
 Ahmed’s approved design is in application integration. Named Encode and Remux operation state, batch measurements, classic appearance, native file selection and eight-language wiring are present in the local work. Native concurrent jobs, accessibility and the packaged app still need qualification. The dated update history and the version board reflect the Windows-first direction. The roadmap retains the accepted releases and all earlier milestones. [Design decision](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md) · [OBS evidence](Execution%20Summaries/2026-11-29_Regular_Windows_Additional_Input_Compatibility.md)

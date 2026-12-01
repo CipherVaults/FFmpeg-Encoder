@@ -1,5 +1,23 @@
 # Regular Windows 9.1 Remux timing
 
+## December 1 Windows workbench timing and first-frame seeking
+
+The Windows desktop also completed the visible source-check cancellation. It showed **Checking source · ts-av.ts** and an enabled **Cancel Remux** button. The test clicked that button after the application read 262,144 bytes from the source of the active job. Its own abort signal closed the held read. The verified 13,561,426-byte private stage was retained and no final output was published. The app exited with code 0 and released the media lease. The test temporarily held one successful source read to make the action reproducible. It gives no measurement of unassisted click latency. Receipt `249f29b0-a2b1-4685-ab78-07b48f5d24c2`, SHA-256 `d4e595f7024a8ff9ec237e3ad45c3b1a1c2c110c4e1a636db8efe53fe1cc42a5`.
+
+Three earlier desktop attempts stopped before Start. The test harness first assumed the Electron entry module would be exposed by the bootstrap, then assumed the Windows shell launcher and Electron had the same process ID, then captured the service while it was still preparing. Each original failure was retained. The successful run verified the loaded product entry and launcher relationship and awaited the actual ready, running and cancelled service states.
+
+The regular Windows 9.1 service completed nine TS-to-MP4 jobs in three balanced rounds on the integrated v15 Remux catalog. Each source was about one minute long. The timed interval starts at Prepare, ends when the service reports the saved file, and excludes time spent in the stream-copy process. The targets are 3 seconds fixed plus 6 seconds per decimal GB.
+
+| Source size | Median measured interval | Target | Time over target |
+| --- | ---: | ---: | ---: |
+| 14,331,992 bytes | 3.964 s | 3.086 s | 0.878 s |
+| 106,187,288 bytes | 4.641 s | 3.637 s | 1.004 s |
+| 287,544,872 bytes | 8.052 s | 4.725 s | 3.327 s |
+
+The fit between the smallest and largest medians was **3.750 seconds fixed plus 14.964 seconds/GB**. The previous matched fit was 4.381 seconds plus 14.964 seconds/GB. Fixed time improved in this run. Throughput still misses the target. The measured miss remains open for Ahmed's release decision. Prior tests of a read window and packet queue did not produce a dependable improvement.
+
+Eight fixed seek targets per source returned the same first presented picture and timestamp as independent linear decoding. A separate readback found zero mismatches across all 24 expected/observed frame hashes and timestamps and all three 1,800-frame linear source/output sequences. All nine jobs saved. The run closed 132 media children, released the lease, and recorded zero live children and zero closure errors. Its overall status is `measured-target-miss`. Receipt `6c9b59cd-b84e-4158-b2f3-634a516be3f0` has SHA-256 `a249f1b3ec8b653a6d70496ff0095a9bfcfd13669cbb4f60793170d06aa93028`. The 1,340 historical comparison rows retain their original scope.
+
 The default service completed two MPEG-TS → MP4 copies on the rebuilt
 Windows 9.1 pair. The two generated sources have the same 60.032 s
 duration, 1080p30 video, 1,800 H.264 pictures and 2,814 stereo AAC

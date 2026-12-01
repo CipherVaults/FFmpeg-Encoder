@@ -264,3 +264,16 @@ On the same two recordings, an isolated AAC clock correction recovered all 16 mi
 The diagnostic correction reached the integration branch at `9a91ee5`. Ubuntu rejected the outdated hash for its Windows-only source dependency. The narrow manifest correction at `ff7c977` passed both hosted source jobs. [Hosted Windows and Ubuntu checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46549208467)
 
 A clean application of the OBS patch to the integration checkpoint changes exact source bytes shared with the existing Windows Resolve Full Encode route. Its active policy count falls from one to zero. Hold this port until the affected route has reviewed qualification on the assembled source. The separate Resolve Remux evidence keeps its recorded scope.
+
+## Two OBS recordings retained their presentation timing when copied to MP4
+
+On December 1, the isolated Windows FFmpeg 9.1 test copied two different HEVC/AAC recordings from Matroska to MP4. The earlier copy could change the reported duration of individual video frames. The revised MP4 clock keeps the original presentation time of every frame and reproduces the source frame duration while representing decode order in the destination container. An explicit end edit preserves the original endpoint. The test compared the coded packets, decoded video presentation times, all decoded audio samples and the terminal seek results.
+
+| Recording | Video packets | Audio packets | Decoded PCM sample frames | Result |
+| --- | ---: | ---: | ---: | --- |
+| First recording | 11,421 | 8,924 | 9,136,064 | Passed the isolated stream copy and independent checks |
+| Second recording | 36,468 | 28,492 | 29,173,696 | Passed the isolated stream copy and independent checks |
+
+Each run closed its six tool processes and released its lease. Neither used an application Start. These two cases can now go through the regular application's preparation, stream-copy, verification and protected save with their measured source shapes. Broader MKV to MP4 support and a user-facing Ready state still require separate evidence. The earlier failed direct-copy results remain in the record.
+
+The two report digests are `c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3` and `8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082`.

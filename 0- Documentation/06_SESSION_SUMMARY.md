@@ -1,3 +1,11 @@
+# 📘 Session checkpoint — December 1, 2026 — Workbench approved for integration
+
+Ahmed reviewed the walkthrough and selected file-first for the regular Windows application. Real jobs, all eight languages and stability testing are the next delivery. [Design decision](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)
+
+# 📘 Session checkpoint — December 1, 2026 — Windows workbench design review
+
+Ahmed requested a review before workbench integration. Two designs use the same six example files. File-first demonstrates the 1440p Encode, a separate Remux with an explicit audio choice, access to its saved output, and advanced encoder settings. The next step is Ahmed’s decision. [Windows workbench design review](Execution%20Summaries/2026-12-01_Regular_Windows_Workbench_Design_Review.md)
+
 # 📘 Session checkpoint — November 30, 2026 — Fresh hosted Linux runtime and Ahmed's pause
 
 Ahmed clarified that the Windows and Ubuntu source checks already run in parallel. This checkpoint extends the separate Linux engine build so the same executable pair also runs outside its compiler environment. The first three hosted attempts stopped at external input acquisition. All 104 exact package bodies matched through Canonical's live archive with metadata still bound to the signed snapshot. The final hosted run passed both native builds, five-file equality and the second runtime root. The regular v0.7 app and packages remain open. Ahmed asked to pause here before starting new work. [Hosted test and pause record](Execution%20Summaries/2026-11-29_Regular_Hosted_Windows_and_Linux_CI.md#test-the-matched-linux-engine-in-a-fresh-hosted-runtime)

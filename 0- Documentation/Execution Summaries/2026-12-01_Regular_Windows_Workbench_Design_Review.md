@@ -1,0 +1,43 @@
+# Windows workbench design review · December 1, 2026
+
+## Ahmed’s decision
+
+After trying the walkthrough on December 1, Ahmed approved the file-first design for the regular Windows application. Carry the advanced controls, full live monitor, measured batch results, separate Encode and Remux, app-wide Settings and About into the product. Verify all eight shipping languages, including Arabic right-to-left, and exercise cancellation, simultaneous operations and recovery in the actual app. The review establishes design approval. Product qualification, owner acceptance and publication are later decisions.
+
+### Earlier review invitation
+
+Ahmed confirmed the direction of the completed-batch design after reviewing the compact Arabic Classic example with the two-file size comparison. The overall workbench selection is the next decision.
+
+Compare the same six synthetic recordings in two layouts. File-first gives filenames, selection and output settings the most space. Queue-first keeps both operations in view and gives each filename less room. File-first is the recommended direction. Ahmed can select it, choose queue-first for a further prototype, or request amendments. Application integration follows explicit design approval.
+
+## Open the local review
+
+Open the Windows Desktop shortcut **FFmpeg Encoder Workbench Review**. The integration checkout holds the review under `artifacts/v0.7/workbench-design-review-20261201-final/`. Its single entry is `Review.html`. Open `Workbench.figcraft` in FigCraft to edit the workbench. Original vector icons and SVG exports are in `Workflow icons/`. Matched PNGs are in `previews/`.
+
+- Choose **Try walkthrough**, then **Advanced encoding…**. Apply Archive Quality, try p6 / CQ 27, remove the Archive options and restore the tested default. The ordinary HEVC p5 / CQ 25 and Archive p7 / CQ 29 are separate choices. The panel illustrates the exact HEVC NVIDIA video options at each step.
+- Select 1440p for the 3840 × 2160 example recording. Start Encode, switch to Remux and explicitly review the 64 ms audio shift for another file. Start Remux, check the result, open its saved output, then return to Encode. The cancellation branch shows what happened to each operation independently.
+- Compare English and Arabic, Graphite, Light and Classic, and 1120 × 760 and 640 × 480. Inspect empty folders, collisions, filtered selections, floating help, and completed or cancelled Activity records.
+- Open the earlier two-file result in Activity. The synthetic example took 27:36. Its two verified outputs total 4.63 GB from 10.2 GB of comparable originals, saving 5.57 GB (54.6%). A skipped recording is shown separately. The Remux example grew by 1 MB, from 112 MB to 113 MB. Choose files for another batch, then reopen the previous result in Activity.
+- Open **App menu** from an idle workbench or while a job is active. In **App Settings**, try changing the language or theme and saving a resolution setting for future batches. In **About**, open the build details and the project and third-party credits. Help contains workflow and keyboard guidance.
+
+## Materials and scope
+
+### Activity, Settings and About
+
+Ahmed requires live job telemetry throughout the redesign. The accepted v0.6 application at `7b41c0f` and its acceptance record at `be92b122` distinguish media time processed, FFmpeg speed, FPS, output bytes written, ETA and wall-clock batch elapsed. The relevant files are `src/process-runner.cjs`, `src/encoder-service.cjs` and `ui/renderer.js`. In the regular Windows app today, the progress producer and renderer still distinguish encoding or copying from verification, saving and cancellation.
+
+Give each live operation its own filename, stage, speed, elapsed time and clearly labeled estimated final size. Keep bytes written visible as a separate measurement. Identify an unavailable estimate explicitly. Show ETA when the available progress supports it. A completed entry uses confirmed output size, actual duration and measured size change. A cancelled job without a confirmed output contributes zero saved files. An engineering disk-space reserve cannot stand in for a user's expected output size.
+
+Ahmed’s v0.6 reference shows the active file, file position in the batch, the actual selected codec and encoder, recipe, preset and quality, progress, and six readings together when Encode starts. Keep Encoded, Speed, FPS, Output size, Time remaining and Batch elapsed legible in the active Encode workspace. Show the estimated final size separately and distinguish bytes written during a job from its confirmed output.
+
+At settlement, show wall-clock batch duration, original size → verified output size, the amount saved and the percentage, with the file names and individual results below. Use human-readable GB, MB or KB as appropriate. Calculate the percent from the original bytes of confirmed comparable files before display rounding. Label growth or unchanged size plainly, identify trims separately, and show skipped or unsuccessful outcomes separately. Keep a direct route to choose files for the next batch and retain the completed result in Activity.
+
+Put file intake and selection beside the file list, batch settings beside the output they describe, and a named Cancel beside its own job. Keep advanced encoder values readily accessible. Ahmed clarified that Settings and About are application-wide destinations, available even with an empty library. Settings covers language, theme and saved defaults for future batches. About covers FFmpeg Encoder itself, its build, media engines, credits and third-party notices. Put keyboard and control guidance under Help. Returning from any of these screens should preserve the original workspace and job state.
+
+ArtCraft FigCraft owns the editable layers, type, theme swatches and native interactions. Its design-system page includes three component sets, nine masters and nine linked examples. ArtCraft VectorCraft owns the Encode, Remux and Activity icons. The Classic theme uses raised gray controls, inset white lists, navy selection and the encoder’s amber Gauge. [PCT Retro theme source](https://github.com/CipherVaults/Portable-Calculator-Tool-AGY/blob/5c857324b691bb21f169432141cf32b27278bcee/web/styles/tokens.css)
+
+The design uses representative settings transitions and simulated jobs. Queue-first is the alternative layout for comparison. The full clickable task is in file-first. Actual simultaneous processes, media preservation, app accessibility, the six other shipping languages and installer or portable behavior require product qualification.
+
+## Resume after review
+
+The integration source at design time was `e1455fcbac565af2fd5820fa491d1b8f8d4cfde8` on `codex/v0.7-windows-integration`. Preserve existing application changes. After approval, implement the selected workbench and prove independent Encode and Remux through the regular service. Complete the bounded OBS and Resolve 24 fps cases, the supplied media cases, visible Cancel during source checking, and the measured TS speed and first-frame seek checks. Carry matching prior evidence. Windows portable and installer qualification come first. Linux retains its separate custody and clean-target gates. Ahmed decides on candidate acceptance and public publication separately.

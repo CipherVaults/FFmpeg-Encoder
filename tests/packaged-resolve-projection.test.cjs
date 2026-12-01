@@ -133,7 +133,7 @@ test('catalog changes preserve raw producer lists and leave the actual packaged 
   assert(!candidate.includes('process.env'));
   assert.match(candidate, /else if \(!verifySourceCatalogSeals\(RESOLVE_PRODUCERS\)\)/);
   assert.equal(loader.loadResolveEncodePolicies().length,1);
-  assert.equal(loader.loadResolveEncodePolicies()[0].evidenceIds.length,9);
+  assert.equal(loader.loadResolveEncodePolicies()[0].evidenceIds.length,10);
   assert.equal(loader.loadEncodePreservationPolicies().length,0);
 });
 test('read-only inspector independently checks the portable report and every real ASAR member', async t => {
@@ -232,7 +232,7 @@ test('current packaged stock loader binds 54 loose pins and requires independent
   const approved = { ...f, approval:f.args.approval };
   const rows = catalogInPackagedMain(approved);
   assert.equal(rows.length,1);
-  assert.equal(rows[0].evidenceIds.length,10);
+  assert.equal(rows[0].evidenceIds.length,11);
   assert.deepEqual(rows[0].evidenceIds.slice(0,-1),loader.loadResolveEncodePolicies()[0].evidenceIds);
   assert.equal(rows[0].evidenceIds.at(-1),'resolve-packaged:sha256:' + f.args.approval.packagedEvidenceSha256);
   for (const host of [{platform:'linux'},{arch:'arm64'},{versions:{electron:'44.7.1'}},{resourcesPath:'.'}])

@@ -137,8 +137,8 @@ const SOURCE_PINS = {
     "sha256": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 13891,
-    "sha256": "324cd7c49c89449e641a52b70156ed6b3a82833b92826477800130ee7567cb6f"
+    "bytes": 14194,
+    "sha256": "fa3d76cab9b2c3d51c16743cb70e7220e2c9ae3ea1013432302f57ee9a3d44b0"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -565,8 +565,8 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 53112,
-    "sha256": "83fa82be247743d1c08ae9eed1def4ad194c6375dc55cc1855c18abd44d41550"
+    "bytes": 53140,
+    "sha256": "62cbd8c1a1eb7f98114d0c42ec402e584d513070c4dfc30da729d78eca2b59a1"
   },
   "ui/locale-catalog.js": {
     "bytes": 499127,

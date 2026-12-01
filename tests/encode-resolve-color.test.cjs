@@ -24,7 +24,8 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   const policies = loadResolveEncodePolicies();
   assert.equal(policies.length, 1);
   assert.equal(policies[0].runtimeIdentity, REGULAR_WINDOWS_PAIR);
-  assert.equal(policies[0].evidenceIds.length, 9);
+  assert.equal(policies[0].evidenceIds.length, 10);
+  assert.equal(policies[0].evidenceIds.at(-1), 'resolve-accessible-panel-source-review:sha256:2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25');
   assert.doesNotThrow(() => new EncodePreservationOperations({
     runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID, policies,
   }));
@@ -36,6 +37,7 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   const pins = JSON.parse(entries);
   assert.equal(Object.keys(pins).length, 54);
   assert.equal(verifySourceCatalogSeals(pins), true);
+  assert.equal(verifySourceCatalogSeals({ ...pins, 'ui/index.html': '83fa82be247743d1c08ae9eed1def4ad194c6375dc55cc1855c18abd44d41550' }), false);
   assert.equal(verifySourceCatalogSeals({ ...pins, 'src/encoder-service.cjs': '0'.repeat(64) }), false);
 });
 

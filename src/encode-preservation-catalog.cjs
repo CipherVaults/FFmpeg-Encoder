@@ -98,7 +98,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/source-catalog-seals.cjs": "aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda",
   "src/source-identity.cjs": "fe6f73342936aa70ed6bbda98348da6fb892d05ddb566ee6d1664ba3f38e42bd",
   "src/storage-eligibility.cjs": "a03a88ed0820beb807719d0e92ddbd761932efa8a11e9891cc6893902f930196",
-  "ui/index.html": "83fa82be247743d1c08ae9eed1def4ad194c6375dc55cc1855c18abd44d41550",
+  "ui/index.html": "62cbd8c1a1eb7f98114d0c42ec402e584d513070c4dfc30da729d78eca2b59a1",
   "ui/renderer.js": "bc9bcfa8306b0e4876d62b8fa5eed0de0fc305c34d8ce7136919bbd3ff6ffaed",
   "ui/styles.css": "28f3bee9d75772035c06ad0b717174b7ed38ff31318a57993ed03f4745302f5a",
   "src/batch-result-history.cjs": "b4ad8a9f5393b985ccd6bb9048ab576e7de1d5a63abc8eafaf685a9c29e2f944",
@@ -123,6 +123,8 @@ const RESOLVE_Q06_MAINTENANCE = '8d3a550d37c20f63ab74cfda87e97f25c1c09caff9b8424
 const RESOLVE_Q06_FLAC_MAINTENANCE = '980d90e903a6172815a1e6595f2d538c3b8c8ab4179b2b4400ea5186b4a24bab';
 const RESOLVE_REMUX_SIXTY_MAINTENANCE = '88b975ef6ae8a59bfb5ad6ff74a58eb9764f498f2fcd3ff95959d5da3e2c2c6d';
 const RESOLVE_ASSEMBLED_MAINTENANCE = 'd2c7449e97b0810c88e0b2d414053a85b74df278715dc456fe27f5341371f687';
+// Source-only review of the ARIA panel roles and labels. Earlier media evidence is unchanged.
+const RESOLVE_ACCESSIBLE_PANEL_MAINTENANCE = '2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25';
 const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:workbench-sha256:'
   + RESOLVE_ASSEMBLED_MAINTENANCE;
 
@@ -162,6 +164,7 @@ function loadResolveEncodePolicies() {
       'resolve-q06-flac-maintenance:sha256:' + RESOLVE_Q06_FLAC_MAINTENANCE,
       'resolve-remux-sixty-maintenance:sha256:' + RESOLVE_REMUX_SIXTY_MAINTENANCE,
       'resolve-assembled-workbench:sha256:' + RESOLVE_ASSEMBLED_MAINTENANCE,
+      'resolve-accessible-panel-source-review:sha256:' + RESOLVE_ACCESSIBLE_PANEL_MAINTENANCE,
       ...(packaged ? ['resolve-packaged:sha256:' + RESOLVE_PACKAGED_APPROVAL.packagedEvidenceSha256] : [])]),
   })]);
 }

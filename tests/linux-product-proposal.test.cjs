@@ -291,6 +291,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/operation-controls.cjs': [18579,'a549ebd4d48b4cbc4621bd640858df2a3de3ae7de6b19e0645e9cfa0bf2f6208'],
    'src/diagnostics.cjs': [49443,'614c6554b038384d83f82953ec86a2d789f56c6d313b5c1fab05c2d14c37bc6e'],
  };
+ // The ARIA-only source review changes the shared Windows catalog identity.
+ // Preserve the exact earlier Workbench pin and the historical producer map.
+ const currentAccessiblePanelSourceDeltas={
+   'src/encode-preservation-catalog.cjs': [14194,'fa3d76cab9b2c3d51c16743cb70e7220e2c9ae3ea1013432302f57ee9a3d44b0'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -337,7 +342,8 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentWorkbenchSourceDeltas[name] || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
+   const [currentBytes,currentHash]=currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+      || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});
    changed++;

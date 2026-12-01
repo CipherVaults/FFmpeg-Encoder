@@ -263,10 +263,71 @@ test('workbench has unique IDs, matched tab/panel semantics, and no executable r
   for (const name of ['encode', 'remux', 'jobs', 'history', 'settings', 'help']) {
     assert.equal(view.byId(`tab-${name}`).getAttribute('role'), ['encode', 'remux', 'jobs'].includes(name) ? 'tab' : null);
     assert.equal(view.byId(`tab-${name}`).getAttribute('aria-controls'), `workspace-${name}`);
-    assert.equal(view.byId(`workspace-${name}`).getAttribute('aria-labelledby'), `tab-${name}`);
-    assert.equal(view.byId(`workspace-${name}`).hidden, name !== 'encode');
+    const panel = view.byId(`workspace-${name}`);
+    assert.equal(panel.getAttribute('role'), ['settings', 'help'].includes(name) ? 'region' : 'tabpanel');
+    assert.equal(panel.getAttribute('aria-labelledby'), name === 'history' ? 'tab-jobs' : `tab-${name}`);
+    assert.equal(panel.hidden, name !== 'encode');
   }
   assert.doesNotMatch(renderer, /innerHTML|insertAdjacentHTML|eval\(/);
+});
+
+test('Activity panel and app-menu regions expose current roles, labels and keyboard focus', async () => {
+  const catalog = require('../ui/locale-catalog.js').messages;
+  for (const language of ['en', 'ar']) {
+    const preference = { schema: 1, language, persistence: { state: 'saved', persisted: true }, notices: [] };
+    const h = await harness({ getLanguage: async () => preference, saveLanguage: async () => preference }, { localizing: true });
+    const label = (node, attribute = 'aria-labelledby') => node.getAttribute(attribute).split(' ')
+      .map(id => h.byId(id).textContent.trim()).join(' ');
+    const text = catalog[language];
+    const tab = h.byId('tab-jobs');
+    const subview = h.byId('tab-history');
+    const history = h.byId('workspace-history');
+    const current = h.byId('workspace-jobs');
+    const currentButton = h.byId('activity-current');
+    const unchangedCalls = new Set(['prepareBatch', 'prepareRemuxBatch', 'startBatch', 'cancelBatch', 'saveSettings']);
+    assert.equal(h.document.documentElement.lang, language);
+    await tab.emit('keydown', { key: 'Enter' });
+    assert.equal(tab.getAttribute('aria-selected'), 'true');
+    assert.equal(tab.getAttribute('aria-controls'), current.id);
+    assert.equal(label(current), text.Activity);
+    assert.equal(history.hidden, true);
+    await subview.click();
+    assert.equal(subview.getAttribute('aria-pressed'), 'true');
+    assert.equal(currentButton.getAttribute('aria-pressed'), 'false');
+    assert.equal(tab.getAttribute('aria-selected'), 'true');
+    assert.equal(tab.getAttribute('aria-controls'), history.id);
+    assert.equal(history.getAttribute('role'), 'tabpanel');
+    assert.equal(label(history), text.Activity);
+    assert.equal(label(history, 'aria-describedby'), text['Saved activity']);
+    assert.equal(h.document.activeElement, history);
+    assert.equal(current.hidden, true);
+    await currentButton.click();
+    assert.equal(tab.getAttribute('aria-controls'), current.id);
+    assert.equal(subview.getAttribute('aria-pressed'), 'false');
+    assert.equal(currentButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(h.document.activeElement, current);
+    for (const [name, title] of [['settings', 'App Settings'], ['help', 'Help']]) {
+      h.byId('app-menu').open = true;
+      await h.byId('tab-' + name).click();
+      const panel = h.byId('workspace-' + name);
+      assert.equal(h.byId('app-menu').open, false);
+      assert.equal(panel.hidden, false);
+      assert.equal(panel.getAttribute('role'), 'region');
+      assert.equal(label(panel), text[title]);
+      assert.equal(h.document.activeElement, panel);
+      assert.equal(tab.getAttribute('aria-selected'), 'false');
+      assert.deepEqual(workspaceTabStops(h), ['tab-jobs']);
+    }
+    await h.byId('help-open-about').click();
+    const about = h.byId('about-panel');
+    assert.equal(about.hidden, false);
+    assert.equal(label(about), text['About FFmpeg Encoder']);
+    assert.equal(h.document.activeElement, h.byId('help-heading'));
+    await h.byId('about-back').click();
+    assert.equal(about.hidden, true);
+    assert.equal(h.document.activeElement, h.byId('help-open-about'));
+    assert.equal(h.calls.some(call => unchangedCalls.has(call.name)), false);
+  }
 });
 
 test('keyboard tab navigation is manual, preserves controls, and never submits a queue action', async () => {

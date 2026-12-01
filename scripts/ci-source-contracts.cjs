@@ -13,6 +13,9 @@ const shared = [
   'tests/remux-contract.test.cjs',
   'tests/remux-validation.test.cjs',
   'tests/operation-resource-budget.test.cjs',
+  'tests/workspace-capacity.test.cjs',
+  'tests/workspace-storage-monitor.test.cjs',
+  'tests/workspace-tool-pool.test.cjs',
   // Portable checks of recorded evidence; these tests never invoke their native labs.
   'tests/q2f-precision-aac-clock.test.cjs',
   'tests/q2l-multiaudio-copy.test.cjs',

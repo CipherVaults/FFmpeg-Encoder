@@ -131,6 +131,12 @@ test('regular Windows selects the combined Matroska route only for the complete 
     runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'test-combined-matroska', policies,
   });
   assert.equal(routes.length, 2);
+  const av = source({ family: 'matroska' });
+  av.streams[0].codec_name = 'hevc';
+  const ordinary = fixture({ owner: makeOwner(routes), probe: av, noPrepare: true });
+  assert.throws(() => ordinary.owner.prepare(ordinary.prepare), {
+    code: 'REMUX_MATROSKA_AV_UNQUALIFIED', message: /contains video and audio/,
+  });
   for (const policies of [routes, [...routes].reverse()]) {
     assert.equal(fixture({ owner: makeOwner(policies), probe: combined }).plan.sourceEnvelope, WINDOWS_RICH_MATROSKA);
     assert.equal(fixture({ owner: makeOwner(policies), probe: video }).plan.sourceEnvelope, WINDOWS_TIMED_MATROSKA);

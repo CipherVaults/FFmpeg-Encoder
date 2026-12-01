@@ -93,6 +93,11 @@ async function readWindowsChapterDisplays({ meta, probe, integer, text, rich = f
 }
 
 function assertWindowsTimedMatroskaProbe(probe) {
+  const trackTypes = new Set(probe.streams.map(track => track.codec_type));
+  const audioVideoOnly = trackTypes.size === 2 && trackTypes.has('video') && trackTypes.has('audio');
+  if (!probe.chapters.length && audioVideoOnly) {
+    throw new ToolError('REMUX_MATROSKA_AV_UNQUALIFIED', 'This recording contains video and audio. The current Windows Matroska copy has no verified route for this track layout.');
+  }
   if (probe.chapters.length || probe.streams.length === 1) {
     assertWindowsChapterProbe(probe);
     return 'chapters';

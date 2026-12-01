@@ -234,3 +234,11 @@ The maximum presentation clock difference was exactly 1/3,000 second for every f
 All three media leases released. The two successful receipts bind proof harness SHA-256 `dffa5a4febc4ff0f6bf7b31470bb52ec5d37fe0697e24eb20718955bb1085146`. Existing Windows routes and the older Remux catalog match their earlier exported policy records.
 
 The final focused Remux run passed 181 checks. Five separate catalogue, Linux source closure, relocation and inert package-plan checks passed.
+
+## December 1 · Ordinary OBS Matroska recordings
+
+Folder discovery and media eligibility produced different counts. The selected Windows folder held 93 top-level MKV files and additional subfolders. The earlier Needs attention filter displayed one row out of 91 discovered at that time. A Matroska-to-Matroska route selector sent video-plus-audio layouts without chapters to its subtitle checker, which incorrectly implied that the user needed an Arabic subtitle. The new refusal identifies the actual video-and-audio layout. Existing subtitle and chapter checks retain their criteria.
+
+Two distinct project-owned copies, 190.378 and 607.834 seconds long, contained 1080p HEVC Main video with BT.709 and 48 kHz AAC-LC audio. Source sizes, SHA-256 and file stamps were checked when copying. The pinned Windows 9.1 engine wrote and probed one all-stream MKV and one MP4 for each recording. These four isolated copies establish muxer feasibility. Full packet/content, audio placement and normal-service qualification are still required for product support.
+
+A subsequent complete component comparison on both recordings found that MKV retained the ordered packets, their clocks and the decoded audio. The direct MP4 copies kept every packet payload, but each presented 16 fewer audio samples. Their final video packet durations also differed. Keep ordinary OBS MP4 outside qualified support while checking exact end handling.

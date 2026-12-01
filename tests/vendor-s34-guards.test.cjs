@@ -152,7 +152,7 @@ const seams = [
   ['twin verifier', source => source.replace('entry.vendor ? entry.vendor.twinSettings : this.plan.settings', 'this.plan.settings'), async (t, Service) => {
     const h = await harness(t, { Service }), result = await h.finish(await h.prepare()); assert.equal(result.items[0].status, 'success');
   }],
-  ['private state projection', source => source.replace('this.state.items.map(vendorPublicItem)', 'this.state.items'), async (t, Service) => {
+  ['private state projection', source => source.replace('const snapshotItem = vendor ? vendorPublicItem(item) : item;', 'const snapshotItem = item;'), async (t, Service) => {
     const h = await harness(t, { Service }); await h.finish(await h.prepare()); noPrivate(h.states);
   }],
   ['fixed failure text', source => source.replace('const vendorFailure = entry.vendor ? vendorRefusal(error) : null;', 'const vendorFailure = null;'), async (t, Service) => {

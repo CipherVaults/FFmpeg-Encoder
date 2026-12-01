@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), Module = require('node:module');
 const api = require('../src/remux-evidence.cjs'), f = require('./helpers/remux-admission-fixture.cjs');
+const { setup } = require('./helpers/remux-packet-fixture.cjs');
 const video = { codec_type: 'video', profile: 'High', level: 40, width: 2, height: 2, pix_fmt: 'yuv420p',
   sample_aspect_ratio: '1:1', color_primaries: 'bt709', color_transfer: 'bt709', color_space: 'bt709', color_range: 'tv' };
 // Copied from the independent reproductions, never read from TEMP/artifacts.
@@ -51,13 +52,8 @@ test('original slice-header escape 00000304 and incomplete escapes refuse before
   await assert.rejects(scan(api, config, edge.subarray(0,64)), { code: 'REMUX_H264_SLICE_ESCAPE' });
   await assert.rejects(scan(variant('prefix = Buffer.alloc(65)', 'prefix = Buffer.alloc(64)'), config, edge), { code: 'REMUX_H264_SLICE_ESCAPE' });
 });
-// Reuse the injected collector fixture, not its registered tests or any media.
-function packetFixture() {
-  const file = require.resolve('./remux-packet.test.cjs'), m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
-  m._compile(fs.readFileSync(file, 'utf8').split('\ntest(')[0] + '\nmodule.exports={setup};', file); return m.exports.setup;
-}
 test('clean-CBS injected real collector still refuses both review headers on source/output/both with no validation authority', async t => {
-  const setup = packetFixture(), originalExtra = f.extra, originalPacket = f.packet;
+  const originalExtra = f.extra, originalPacket = f.packet;
   try {
     for (const [config, bad, code] of [[f.avcc({ sps: [small,large], pps: [pps0,pps1] }), slice(1,0), 'REMUX_H264_HEADER_SYNTAX'],
       [f.avcc({ sps: [frame8], pps: [pps0] }), badEscape, 'REMUX_H264_SLICE_ESCAPE']]) {

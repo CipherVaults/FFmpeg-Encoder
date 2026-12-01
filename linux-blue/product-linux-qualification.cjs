@@ -253,8 +253,8 @@ const SOURCE_PINS = {
     "sha256": "2cf75cfb1b5ba25a51da513f311fe0287be4700fbf3893f9e27a1440e5e6e91a"
   },
   "src/native-file-controls.cjs": {
-    "bytes": 34048,
-    "sha256": "c8f9edab25393bf4944df0e07da239923b97a16f13fc5115842887efb97f81d6"
+    "bytes": 34422,
+    "sha256": "59e5a7fa60f0af1b8658f8a84f2fbaae540eded69c120725f6e2c2f7adddca80"
   },
   "src/native-file-oracle.cjs": {
     "bytes": 13381,

@@ -29,12 +29,43 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     },target);
   }
 
-  // CP138/139 added the MP3 triplet over fe3d787 (172 application,
-  // 273 total, 155 active). Preserve CP144 and the successor inventory hashes.
-  // The only permitted membership change is old calibration CLI out, timing
-  // helper in. Reconstruct CP144 by reversing exactly that one change.
-  assert.equal(plan.files.filter(row=>row.group==='application').length,175);
-  assert.equal(plan.files.length,276);
+  // Reverse the reviewed additions to recover 63fa3c4, then reverse its
+  // CLI/helper substitution to recover the CP144 historical boundaries.
+  const packageAdditions=[
+    'src/batch-result-history.cjs',
+    'src/encode-resolve-color.cjs',
+    'src/language-settings.cjs',
+    'src/operation-aac-discard-clock.cjs',
+    'src/operation-aac-range-source.cjs',
+    'src/operation-chapter-probe.cjs',
+    'src/operation-chapter-range.cjs',
+    'src/operation-subrip.cjs',
+    'src/regular-windows-runtime.cjs',
+    'src/remux-mkv-aac-clock.cjs',
+    'src/remux-mkv-aac-evidence.cjs',
+    'src/remux-mp3-copy.cjs',
+    'src/remux-mp3-evidence.cjs',
+    'src/remux-mp3-source.cjs',
+    'src/remux-obs-copy.cjs',
+    'src/remux-resolve-consent.cjs',
+    'src/remux-resolve-evidence.cjs',
+    'src/remux-resolve-samples.cjs',
+    'src/remux-resolve-timecode.cjs',
+    'src/remux-windows-aac-tail.cjs',
+    'src/remux-windows-chapters.cjs',
+    'src/remux-windows-subrip.cjs',
+    'src/remux-windows-two-aac.cjs',
+    'src/workbench-intake.cjs',
+    'src/workspace-capacity.cjs',
+    'src/workspace-coordinator.cjs',
+    'src/workspace-storage-monitor.cjs',
+    'src/workspace-tool-pool.cjs',
+    'ui/locale-catalog.js',
+    'ui/locale.js',
+  ];
+  const pinAdditions=[...packageAdditions, 'src/operation-chapters.cjs', 'src/operation-packet-range.cjs', 'ui/index.html', 'ui/styles.css'];
+  assert.equal(plan.files.filter(row=>row.group==='application').length,205);
+  assert.equal(plan.files.length,306);
   const historical='scripts/v07-sdr-flac-range-calibration.cjs';
   const helper='linux-blue/flac-timing-qualification.cjs';
   const historicalTarget='electron/resources/app/'+historical;
@@ -48,9 +79,21 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     const {root,source,group}=rows.get(target);
     return [root,source,target,group];
   });
-  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'007c45246cd32481be82a47a321753fa6539c876801d668d0e404593fc747627',
+  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'5215ff630b266422fa9b01e8d820c9e9e4492d09bb09ea2724a50eb12508e25b',
     'reviewed current inert package topology changed');
-  const cp144Rows=new Map(rowsByTarget);
+  const successorRows=new Map(rowsByTarget);
+  for(const source of packageAdditions){
+    const target='electron/resources/app/'+source;
+    const row=successorRows.get(target);
+    assert.ok(row,source);
+    assert.deepEqual([row.root,row.source,row.group],['source',source,'application']);
+    successorRows.delete(target);
+  }
+  assert.equal(successorRows.size,276);
+  assert.equal([...successorRows.values()].filter(row=>row.group==='application').length,175);
+  assert.equal(digest(JSON.stringify(topology(successorRows))),'007c45246cd32481be82a47a321753fa6539c876801d668d0e404593fc747627',
+    'removing the reviewed additions must recover the CP144 successor topology');
+  const cp144Rows=new Map(successorRows);
   cp144Rows.delete(helperTarget);
   cp144Rows.set(historicalTarget,{root:'source',source:historical,group:'application'});
   assert.equal(digest(JSON.stringify(topology(cp144Rows))),'85507bd980ca27c7e111afe9eb0cd6fcb15d8ccad02243e696bdd6ff2ae87833',
@@ -59,7 +102,7 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   const qualificationFile=require.resolve('../linux-blue/product-linux-qualification.cjs');
   const qualification=require(qualificationFile);
   assert.deepEqual(qualification.verifyProductSources(),{
-    scope:'reviewed-product-source-closure-only',files:158,usableForEncoding:false,
+    scope:'reviewed-product-source-closure-only',files:192,usableForEncoding:false,
   });
   const declaration=(await fs.readFile(qualificationFile,'utf8')).match(/const SOURCE_PINS = (\{[\s\S]*?\n\});/);
   assert.ok(declaration,'reviewed active source pin declaration missing');
@@ -70,9 +113,14 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   assert.deepEqual(pins[helper],{bytes:helperBytes.length,sha256:digest(helperBytes)});
   assert.deepEqual(helperRow,{root:'source',source:helper,target:helperTarget,group:'application',...pins[helper]});
   const activePaths=Object.keys(pins).sort();
-  assert.equal(digest(JSON.stringify(activePaths)),'8333b16d218c95f93cc3e4e32e27a40e83c245b71523f35f9fbf5d9542ed904a',
+  assert.equal(digest(JSON.stringify(activePaths)),'dd21d97bd7d09578726ef4286267e9f057f6d0757bfe382b11e2446f291c95e9',
     'reviewed current active product paths changed');
-  const cp144Paths=activePaths.map(source=>source===helper?historical:source).sort();
+  for(const source of pinAdditions) assert.ok(Object.hasOwn(pins,source),source);
+  const successorPaths=activePaths.filter(source=>!pinAdditions.includes(source));
+  assert.equal(successorPaths.length,158);
+  assert.equal(digest(JSON.stringify(successorPaths)),'8333b16d218c95f93cc3e4e32e27a40e83c245b71523f35f9fbf5d9542ed904a',
+    'removing the reviewed additions must recover the CP144 successor active paths');
+  const cp144Paths=successorPaths.map(source=>source===helper?historical:source).sort();
   assert.equal(digest(JSON.stringify(cp144Paths)),'5e51b617d0dd575c789a396ccc9d9a1034e4518fb1fd7741edfaa9192678d4e6',
     'reversing the one reviewed pin substitution must recover CP144 active paths');
 

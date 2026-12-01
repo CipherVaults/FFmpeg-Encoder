@@ -282,6 +282,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  };
  // Current shared workbench source binds independently of the earlier Remux overlay.
  const currentWorkbenchSourceDeltas={
+   'src/native-file-controls.cjs': [34422,'59e5a7fa60f0af1b8658f8a84f2fbaae540eded69c120725f6e2c2f7adddca80'],
    'src/source-catalog-seals.cjs': [2737,'aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda'],
    'src/encode-preservation-catalog.cjs': [13891,'324cd7c49c89449e641a52b70156ed6b3a82833b92826477800130ee7567cb6f'],
    'src/encoder-service.cjs': [205453,'888243214c70f9e158d1757e413ecc92a623fae2ff301789c82d36ccc3eeb268'],
@@ -324,6 +325,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
+  }else if(name==='src/native-file-controls.cjs'){
+   assert.equal(hash,'c8f9edab25393bf4944df0e07da239923b97a16f13fc5115842887efb97f81d6');
+   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
   }else if(name==='src/source-catalog-seals.cjs'){
    assert.equal(hash,'87bfdd9f0f72a3d3c124a3f1befc8fe07a26daa727c18ba1c2fd77573c9404e7');
    const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
@@ -342,7 +348,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,38);
+ assert.equal(changed,39);
  assert.equal(historicalOnly,1);
 });
 

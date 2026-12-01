@@ -140,6 +140,7 @@ const NATIVE_MESSAGES = freeze(Object.assign(Object.create(null), {
   COPY_CONTENT_MISMATCH: 'The copied output did not match the checked output.',
   COPY_VERIFICATION_CHANGED: 'The output changed while it was being verified.',
   COPY_VERIFICATION_LIMIT: 'The output was too large to verify.',
+  INVALID_PUBLICATION_GUARD: 'The app could not confirm it was safe to save the output. Prepare the batch again before retrying.',
   INVALID_PUBLICATION_PROGRESS: 'The output progress callback was not valid.',
   INVALID_PUBLICATION_RECEIPT: 'The output receipt was not valid.',
   INVALID_RETENTION_REASON: 'The reason for keeping a work file was not valid.',
@@ -150,6 +151,8 @@ const NATIVE_MESSAGES = freeze(Object.assign(Object.create(null), {
   STAGE_IDENTITY_UNAVAILABLE: 'The work file could not be identified.',
   STAGE_NOT_SEALED: 'The work file was not finished.',
   STAGE_ALREADY_SEALED: 'The finished work file cannot be changed.',
+  INVALID_STAGE_RESTORATION: 'The temporary output could not be verified after restoring stream timing.',
+  STAGE_RESTORATION_WRITE: 'The app could not write the corrected temporary output. Check free space and write access before retrying.',
   STAGE_NOT_VALIDATED: 'The work file was not validated.',
   // Device evidence on the native job's call path (backend-observation.cjs, backend-capabilities.cjs).
   PROBE_MODE_MISMATCH: 'The device reported different encoder settings from the ones requested, so the result was not used.',

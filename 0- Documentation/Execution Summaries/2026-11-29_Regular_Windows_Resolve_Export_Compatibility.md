@@ -1,5 +1,13 @@
 # DaVinci Resolve export compatibility on regular Windows 9.1
 
+## December 1 stock Windows check for the 24 fps export
+
+The Windows 9.1 service copied the held 24 fps QuickTime export to MP4 after explicit per-file consent to omit its linked timecode track. Independent verification matched 33,122 decoded video frames, 64,692 ordered AAC packets, 66,244,608 stereo sample frames, 1,381 coded access points and the first presented frame and timestamp at all nine seek targets. The service saved the output, closed all 23 child invocations and released its media lease. The complete run took 653.036 seconds, including full decodes of both files.
+
+The stock receipt is `7ea18114f40996feb7e946f4df45604d4d2d074547f7fd88aa8c8f7433cb36c5`. Independent saved-output verification is `c54123fb9f8fe4c49c8eb22da2d3705e10ed6fe73081d36a08c9716fad52df60`. The first stock attempt exhausted Windows commit capacity during linear decoding and remains failed. Earlier 30 and 60 fps receipts retain their own scope.
+
+The measured service used the isolated v14 Resolve policy. The later v15 composition adds the OBS Matroska route and has a different plan fingerprint. Review found the same 24 fps Resolve rule and verification requirements. Final integrated-app qualification remains open, including the separately suspended Resolve Full Encode route.
+
 ## Reproduce the source refusals
 
 Ahmed authorized inspection of the Resolve exports he identified. Three of five sampled media files were confirmed as Resolve exports. They contained 1920×1080 progressive H.265 Main 8-bit video, AAC-LC 48 kHz stereo and a third `tmcd` track referenced by the video. The observed export families were MP4 at 30 and 60 fps and QuickTime MOV at 24 fps. All three advertised limited-range BT.709. A normal extension identified the container. It did not describe its third track. [QuickTime track references](https://developer.apple.com/documentation/quicktime-file-format/track_reference_type_atom)

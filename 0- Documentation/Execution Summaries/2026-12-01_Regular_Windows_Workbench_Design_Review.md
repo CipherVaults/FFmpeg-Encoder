@@ -1,5 +1,19 @@
 # Windows workbench design review · December 1, 2026
 
+## Windows desktop checkpoint on December 1
+
+The regular Windows application restored Arabic, right-to-left layout and the Classic theme after a restart. At the 640 × 480 minimum, the native folder dialogs selected separate input and output folders. The first Prepare failed because the shared coordinator called an ordinary-profile check whose catalog import was missing. The original failure screenshot and state are retained. A service regression now covers preparation before and after capability discovery.
+
+After the fix and a full restart, Prepare listed the same 32-second 1280 × 720 test clip as Ready under All files. The list showed Select all ready. The interface reported matching source and output dimensions. File details, Advanced encoding and the floating resolution help card opened. Escape dismissed each and the focus ring returned to the opener for the two detail/help checks. The advanced panel displayed the actual CPU codec, preset and CRF options. The native accessibility tree exposed a document-level focus report even when the ring was visible. Narrator acceptance remains open.
+
+At minimum size, preparation also displaced the top navigation and left unused space below the status bar. Some file guidance still appeared in English. These findings remain open for the next layout check. The desktop evidence here covers preparation and controls. Simultaneous output, final packaging and acceptance need their own checks.
+
+| Retained observation | SHA-256 |
+| --- | --- |
+| Initial Arabic Classic restart screenshot | `f79a6a3b026adfc457f06b95adc020c3faf33d54d9226fb9d9c7e65cba7f4863` |
+| First failed Prepare state | `0f7678c2a4824e3a7d1434ac2bd282d10bed4a6a79f8c2cdabcdb940ec1112c5` |
+| Ready-state screenshot after restart | `1505355e26669ba407e57b465866f21e9df8a5de261ed21aa766027a19266a15` |
+
 ## Ahmed’s decision
 
 After trying the walkthrough on December 1, Ahmed approved the file-first design for the regular Windows application. Carry the advanced controls, full live monitor, measured batch results, separate Encode and Remux, app-wide Settings and About into the product. Verify all eight shipping languages, including Arabic right-to-left, and exercise cancellation, simultaneous operations and recovery in the actual app. The review establishes design approval. Product qualification, owner acceptance and publication are later decisions.

@@ -126,9 +126,29 @@ const RESOLVE_ASSEMBLED_MAINTENANCE = 'd2c7449e97b0810c88e0b2d414053a85b74df2787
 const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:workbench-sha256:'
   + RESOLVE_ASSEMBLED_MAINTENANCE;
 
+// Only an independently verified packaged artifact can justify filling this reviewed source slot.
+const RESOLVE_PACKAGED_APPROVAL = null;
+
 function loadResolveEncodePolicies() {
-  if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
+  const electronMain = process.type === 'browser' && Boolean(process.versions.electron);
+  let app;
+  if (electronMain) {
+    try { app = require('electron').app; } catch { return Object.freeze([]); }
+    if (typeof app?.isPackaged !== 'boolean') return Object.freeze([]);
+  }
+  const packaged = app?.isPackaged === true;
   const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+  if (packaged) {
+    if (process.platform !== 'win32' || process.arch !== 'x64' || !RESOLVE_PACKAGED_APPROVAL) return Object.freeze([]);
+    try {
+      const { readPackagedResolve } = require('./packaged-resolve-projection.cjs');
+      if (!readPackagedResolve({
+        sourcePins: RESOLVE_PRODUCERS, approval: RESOLVE_PACKAGED_APPROVAL, resourcesPath: process.resourcesPath,
+        electronVersion: process.versions.electron, runtimeIdentity: REGULAR_WINDOWS_PAIR,
+        policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID,
+      }, app)) return Object.freeze([]);
+    } catch { return Object.freeze([]); }
+  } else if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
   const { RESOLVE_SOURCE_CLASS } = require('./encode-resolve-color.cjs');
   return Object.freeze([Object.freeze({
     id: 'regular-windows-resolve-hvc1-linked-timecode-v1',
@@ -141,7 +161,8 @@ function loadResolveEncodePolicies() {
       'resolve-q06-maintenance:sha256:' + RESOLVE_Q06_MAINTENANCE,
       'resolve-q06-flac-maintenance:sha256:' + RESOLVE_Q06_FLAC_MAINTENANCE,
       'resolve-remux-sixty-maintenance:sha256:' + RESOLVE_REMUX_SIXTY_MAINTENANCE,
-      'resolve-assembled-workbench:sha256:' + RESOLVE_ASSEMBLED_MAINTENANCE]),
+      'resolve-assembled-workbench:sha256:' + RESOLVE_ASSEMBLED_MAINTENANCE,
+      ...(packaged ? ['resolve-packaged:sha256:' + RESOLVE_PACKAGED_APPROVAL.packagedEvidenceSha256] : [])]),
   })]);
 }
 

@@ -283,7 +283,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // Current shared workbench source binds independently of the earlier Remux overlay.
  const currentWorkbenchSourceDeltas={
    'src/source-catalog-seals.cjs': [2737,'aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda'],
-   'src/encode-preservation-catalog.cjs': [12698,'cb9c236b9a755705865aebae47dc93f0743fd9d0dbd644d7ae1aeb634b715534'],
+   'src/encode-preservation-catalog.cjs': [13891,'324cd7c49c89449e641a52b70156ed6b3a82833b92826477800130ee7567cb6f'],
    'src/encoder-service.cjs': [205453,'888243214c70f9e158d1757e413ecc92a623fae2ff301789c82d36ccc3eeb268'],
    'src/media.cjs': [26830,'d11d4030e2148dca3d2ac50a146b853ac7e7078acf80fd494fb15d51612c44e6'],
    'src/capabilities.cjs': [13680,'7fa55d1dbdcf25352bf1fc686b31ce4a407feba78f596a61c900b41cdf984ca4'],

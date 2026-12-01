@@ -8,6 +8,12 @@ A 4.08-second derivative from one supplied MP4 retained its unspecified color, 8
 
 The independent component receipt is `f36eeee561c9c4bbd9eae7963e2ac7faa1f60b7de2a3549c5197012f4d4a9001`. Nine tool invocations closed. This run made zero application Starts. Normal application selection, protected saving and the full-length inputs remain to be qualified.
 
+### Isolated Windows service pilot
+
+A private service build then accepted the explicit per-file H.264 CPU MP4 choice for the same short derivative. The job validated the media, published its protected output, and restored the completed result from Activity. The run took 3.645 seconds and reduced 333,791 input bytes to 307,495 output bytes (7.9%). Independent saved-file inspection confirmed the native sample times, unspecified color, nonsquare pixels and 188 unchanged AAC packets.
+
+The outer test runner failed after the successful save while reading an optional cleanup warning. Its original receipt remains failed at `1cedea4c3b92e30536aac49a044bf936071489b384c1a204e771ddbd4cd4f814`. A separate read-only inspection of the journal and saved output confirmed all 14 tool calls closed, the stage was removed and Activity restored the measured sizes. Supplement SHA-256 is `4251ce643294957f0da6e33ef1f9e6e1e502bafb6e97decde5b6440d04987ec7`. Stock app support and full-length qualification remain open.
+
 ## Reproduce the normal Prepare refusals
 
 Three owner-supplied MP4 files carried 8-bit H.264 at 25 fps with one AAC-LC 48 kHz stereo track. The stream headers and all 803 decoded frames from successful inspection windows lacked transfer, matrix, primaries and range labels. Both CPU Encode profiles refused at color admission. MP4 Remux lacked a single-AAC route on the current pair, and the MKV and MOV targets lacked applicable current policies. The 852×480 sample has an exact 640:639 sample aspect ratio and 16:9 display aspect ratio.

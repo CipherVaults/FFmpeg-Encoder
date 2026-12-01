@@ -1,5 +1,13 @@
 # Windows workbench design review · December 1, 2026
 
+## Windows source integration and qualification
+
+The file-first workbench is on the regular integration branch at `1e379eb`. The separate installer builder is at `c92d48c`. Both remain under candidate qualification. The complete local Windows test run recorded 4,790 passes, 60 failures and 39 skips in 1,045.9 seconds. Its original TAP SHA-256 is `2061f52fe021f10e61b21f8216934b862d258bbfc3756d5e682696f079491d44`. Many cases rely on Linux paths or a native Linux host. Five depend on earlier experimental source seals and two require absent historical resources. The failures remain in the original record.
+
+The first hosted Windows run passed. Ubuntu found that its staging fixture omitted the two new locale assets. The corrected fixture checks that both survive relocation. Both platforms then passed the selected shared checks at `cf8d7bb`, including 23 workbench contract tests. [Hosted Windows and Ubuntu results](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/46569737455)
+
+Separate focused work covered the current package inventory, fixed refusal messages, collector and audit fixtures, and the privacy guard. The packaged Resolve reader still requires independent evidence from actual artifacts before enabling that route. The tested source build, an installed candidate and an owner-accepted release have separate requirements.
+
 ## Compact Windows workbench and shutdown follow-up
 
 ### Localized workbench, restored results and mixed file selection

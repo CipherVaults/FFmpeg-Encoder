@@ -2,6 +2,12 @@
 
 The six Remux and seven specialized Encode cells in the Goal trace to the historical Windows 9.0.2 qualification snapshot. The regular Windows 9.1 factory selects its own policy catalogs. The matrix below keeps the older receipts, confirmed successor coverage, and remaining gaps visible against the original Goal. A missing successor remains open under that Goal. [Historical release reference](2026-11-21_Windows_Release_Engineering_Continuation.md#alpha-the-engine-change-is-not-a-string-replacement) · [Current Remux catalog](../../src/remux-catalog.cjs) · [Current Encode factory](../../src/operation-controls.cjs)
 
+## Cold inspection through Add files
+
+The Windows workbench inspected the same 150-second H.264 recording through Add files and Add folder. Three alternating pairs started with empty application caches and used the current bridge, coordinator, FFprobe and worker pool. Prepare took a median of 1.314 seconds for Add files and 1.289 seconds for Add folder. Two mixed-file pairs took 1.804–1.827 seconds with Add files and 1.804–1.805 seconds with Add folder. Picker registration was timed separately. Windows filesystem pages could already be warm.
+
+Both intake paths produced identical ordered metadata, evidence and cache bytes. The eligible long file used the spare second worker. Reopening the two saved caches needed zero additional FFprobe calls. All 68 tool invocations closed, zero encoding jobs started and the lease was released. The previous 2.928-to-2.097-second comparison measured a different change. The current result establishes comparable intake behavior and retains that earlier worker optimization. Receipt SHA-256 is `44cbc32bdad27654c7b610faf346c31124a5209d5f76057fbadcb02a88d5a1a7`.
+
 ## Full Remux
 
 | Historical source and target | Regular Windows 9.1 normal-service evidence | Open scope from the historical route |

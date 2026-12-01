@@ -14,6 +14,11 @@ const shared = [
   'tests/remux-validation.test.cjs',
   'tests/operation-resource-budget.test.cjs',
   'tests/workspace-capacity.test.cjs',
+  'tests/workspace-coordinator.test.cjs',
+  'tests/locale.test.cjs',
+  'tests/language-settings.test.cjs',
+  'tests/batch-result-history.test.cjs',
+  'tests/remux-obs-copy.test.cjs',
   'tests/workspace-storage-monitor.test.cjs',
   'tests/workspace-tool-pool.test.cjs',
   // Portable checks of recorded evidence; these tests never invoke their native labs.

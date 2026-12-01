@@ -1,5 +1,20 @@
 # Windows workbench design review · December 1, 2026
 
+## Independent Encode and Remux on Windows
+
+Four mixed-operation cases ran through the regular Windows main process, preload and media services. All eight Starts were accepted, six outputs were saved and verified, and the two requested cancellations stopped their own jobs. In the Encode-first case, a 32-second Remux reached its saved result in 6.607 seconds while the 224.660-second Encode continued. Both start orders produced overlapping FFmpeg writers.
+
+| Start order or cancellation | Primary writers active together | Encode result | Remux result |
+| --- | ---: | --- | --- |
+| Encode first | 192.687 ms | Saved | Saved |
+| Remux first | 282.543 ms | Saved | Saved |
+| Cancel Encode | 40.369 ms | Cancelled | Saved |
+| Cancel Remux | 2.669 ms | Saved | Cancelled |
+
+The two source snapshots contained the same 143 application files. Both clean restarts recovered their respective batch results. The Encode-first test wrapper originally failed while reading the saved streams. That attempt is retained. A separate readback used zero new Starts and verified both outputs, including 1,920 video packets, 1,501 AAC packets and 1,536,000 stereo sample frames in the Remux. Across both runs and the saved-output audit, all 236 media children closed and the media lease was released. The combined receipt is `e629190da41c4ce66cdf5b0990c11e91b9e1bf39a1c2d9d48df7717bf505c03b`.
+
+These checks used the application bridge. Opening the saved Remux from the actual desktop while Encode is active, closing the app with both jobs active, and exercising the exact Windows packages remain separate checks. Mixed-job timing measures this workflow only. The standalone TS performance target retains its own interval.
+
 ## Windows desktop checkpoint on December 1
 
 The regular Windows application restored Arabic, right-to-left layout and the Classic theme after a restart. At the 640 × 480 minimum, the native folder dialogs selected separate input and output folders. The first Prepare failed because the shared coordinator called an ordinary-profile check whose catalog import was missing. The original failure screenshot and state are retained. A service regression now covers preparation before and after capability discovery.

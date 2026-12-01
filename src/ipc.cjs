@@ -1,6 +1,6 @@
 // Each channel has one purpose. Both WebContents and its top-level frame must
 // match; a compromised subframe must not inherit the application's privileges.
-function registerIpc({ ipcMain, window, service, appearance, dialog, entryUrl, workbenchSession }) {
+function registerIpc({ ipcMain, window, service, appearance, language, dialogText = text => text, dialog, entryUrl, workbenchSession, batchResults }) {
   let pickingFolder = false, inFlight = 0, registered = true, accepting = true;
   const settlementWaiters = [], settlementFailures = [];
   const settleWaiters = () => {
@@ -10,37 +10,43 @@ function registerIpc({ ipcMain, window, service, appearance, dialog, entryUrl, w
       else waiter.resolve();
     }
   };
-  const choose = role => async () => {
-    service.requireIdle();
-    if (pickingFolder) throw Object.assign(new Error('A folder picker is already open.'), { code: 'BUSY' });
+  const workspaceAware = typeof service.selectWorkspace === 'function';
+  const choose = (role, files = false) => async selector => {
+    service.requireIdle(selector);
+    if (pickingFolder) throw Object.assign(new Error('A file or folder picker is already open.'), { code: 'BUSY' });
     pickingFolder = true;
     // Fixed enums only: never persist dialog paths, folder tokens or raw errors.
+    const picker = files ? 'FILE_PICKER_' : 'FOLDER_PICKER_';
+    const action = files ? 'choose-input-files' : role === 'input' ? 'choose-input-folder' : 'choose-output-folder';
     const record = async (reason, outcome) => {
-      try { await service.recordIncident?.({ stage: 'admission', reason,
-        context: { action: role === 'input' ? 'choose-input-folder' : 'choose-output-folder', outcome } }); }
+      try { await service.recordIncident?.({ stage: 'admission', reason: picker + reason, context: { action, outcome } }, selector); }
       catch { /* Diagnostics must not change the picker business result. */ }
     };
     let step = 'admission';
     try {
-      await record('FOLDER_PICKER_REQUESTED', 'requested');
+      await record('REQUESTED', 'requested');
       // Logging awaits must not open a dialog after admission closes.
-      service.requireIdle();
+      service.requireIdle(selector);
       if (window.isDestroyed()) throw Object.assign(new Error('The application window is closed.'), { code: 'SHUTTING_DOWN' });
       step = 'dialog';
-      const selection = await dialog.showOpenDialog(window, { title: role === 'input' ? 'Select input video folder' : 'Select output folder', properties: ['openDirectory'] });
-      if (selection?.canceled === true) { await record('FOLDER_PICKER_CANCELLED', 'cancelled'); return null; }
+      const selection = await dialog.showOpenDialog(window, files ? { title: dialogText('Select input files'), properties: ['openFile', 'multiSelections'] }
+        : { title: dialogText(role === 'input' ? 'Select input video folder' : 'Select output folder'), properties: ['openDirectory'] });
+      if (selection?.canceled === true) { await record('CANCELLED', 'cancelled'); return null; }
       if (selection?.canceled !== false || !Array.isArray(selection.filePaths)
-          || selection.filePaths.length !== 1 || typeof selection.filePaths[0] !== 'string' || !selection.filePaths[0].trim()) {
+          || (files ? selection.filePaths.length === 0 : selection.filePaths.length !== 1)
+          || selection.filePaths.some(file => typeof file !== 'string' || !file.trim())) {
         step = 'invalid';
-        await record('FOLDER_PICKER_INVALID_SELECTION', 'invalid-selection');
-        throw Object.assign(new Error('Choose exactly one folder.'), { code: 'INVALID_FOLDER_SELECTION' });
+        await record('INVALID_SELECTION', 'invalid-selection');
+        throw Object.assign(new Error(files ? 'Choose one or more files.' : 'Choose exactly one folder.'),
+          { code: files ? 'INVALID_FILE_SELECTION' : 'INVALID_FOLDER_SELECTION' });
       }
       step = 'registration';
-      const registered = await service.registerFolder(selection.filePaths[0], role);
-      await record('FOLDER_PICKER_REGISTERED', 'registered');
+      const registered = files ? await service.registerInputFiles(selection.filePaths, selector)
+        : await service.registerFolder(selection.filePaths[0], role, selector);
+      await record('REGISTERED', 'registered');
       return registered;
     } catch (error) {
-      if (step !== 'invalid') await record('FOLDER_PICKER_REJECTED', step === 'admission' ? 'admission-rejected' : step === 'dialog' ? 'dialog-rejected' : 'registration-rejected');
+      if (step !== 'invalid') await record('REJECTED', step === 'admission' ? 'admission-rejected' : step === 'dialog' ? 'dialog-rejected' : 'registration-rejected');
       throw error;
     } finally { pickingFolder = false; }
   };
@@ -66,8 +72,8 @@ function registerIpc({ ipcMain, window, service, appearance, dialog, entryUrl, w
     'encoder:clear-inspection-cache': [0, () => service.clearInspectionCache()],
     'encoder:recipe': [1, payload => service.getRecipe(payload)],
     'encoder:encoding-details': [1, payload => service.getEncodingDetails(payload)],
-    'encoder:input-folder': [0, choose('input')],
-    'encoder:output-folder': [0, choose('output')],
+    'encoder:input-folder': [workspaceAware ? [0, 1] : [0], choose('input')],
+    'encoder:output-folder': [workspaceAware ? [0, 1] : [0], choose('output')],
     'encoder:prepare': [1, payload => service.prepareBatch(payload)],
     'encoder:prepare-remux': [1, payload => service.prepareRemuxBatch(payload)],
     'encoder:remux-omissions': [1, payload => service.setRemuxOmissions(payload)],
@@ -86,6 +92,21 @@ function registerIpc({ ipcMain, window, service, appearance, dialog, entryUrl, w
     'encoder:diagnostic-record': [1, request => service.getDiagnosticRecord(request)],
     'encoder:diagnostic-export-preview': [1, request => service.getDiagnosticExport(request)],
   };
+  if (language) {
+    methods['encoder:language'] = [0, () => language.load()];
+    methods['encoder:save-language'] = [1, request => language.set(request)];
+  }
+  if (workspaceAware) {
+    methods['encoder:select-workspace'] = [1, request => service.selectWorkspace(request)];
+    if (typeof service.registerInputFiles === 'function') methods['encoder:input-files'] = [1, request => {
+      if (request === undefined) throw Object.assign(new Error('Select the workspace for these files.'), { code: 'INVALID_REQUEST' });
+      return choose('input', true)(request);
+    }];
+  }
+  if (batchResults) {
+    methods['encoder:batch-result-history'] = [0, () => batchResults.list()];
+    methods['encoder:batch-result'] = [1, request => batchResults.read(request)];
+  }
   if (workbenchSession) {
     methods['encoder:select-workbench-session'] = [1, kind => {
       if (inFlight > 1 || pickingFolder) throw Object.assign(new Error('Wait for active requests.'), { code: 'BUSY' });
@@ -104,7 +125,8 @@ function registerIpc({ ipcMain, window, service, appearance, dialog, entryUrl, w
         if (!accepting) throw Object.assign(new Error('The application is shutting down.'), { code: 'SHUTTING_DOWN' });
         // Count trusted admission, including rejection diagnostics, before any await.
         inFlight++; counted = true;
-        if (args.length !== argumentCount) throw Object.assign(new Error('Unexpected request arguments.'), { code: 'INVALID_REQUEST' });
+        const acceptsCount = Array.isArray(argumentCount) ? argumentCount.includes(args.length) : args.length === argumentCount;
+        if (!acceptsCount) throw Object.assign(new Error('Unexpected request arguments.'), { code: 'INVALID_REQUEST' });
         if (workbenchSession?.blocked() && channel !== 'encoder:workbench-session')
           throw Object.assign(new Error('Session ownership is changing.'), { code: 'BUSY' });
         return { ok: true, value: await method(...args) };

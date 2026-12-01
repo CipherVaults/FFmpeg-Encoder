@@ -70,6 +70,19 @@ const ARCHIVE_RECIPE = deepFreeze({
   label: 'Archive Quality — Ada/Blackwell NVENC', preset: 'p7', quality: 29,
   evidenceNote: 'A measured starting point; quality and size vary by scene. Ada support is documented and capability-gated; local benchmark evidence applies to Blackwell only. CRF and CQ numbers are not equivalent.',
 });
+const ARCHIVE_RECIPES = deepFreeze([
+  ARCHIVE_RECIPE,
+  {
+    id: 'archive-quality-h264-v1', profileId: 'h264-nvidia',
+    label: 'H.264 Archive Quality', preset: 'p7', quality: 28,
+    evidenceNote: 'Ada/Blackwell NVENC quality recipe with HQ and full-resolution multipass. Availability follows this device’s encode/decode check. CQ 28 is an editable starting value.',
+  },
+  {
+    id: 'archive-quality-av1-v1', profileId: 'av1-nvidia',
+    label: 'AV1 Archive Quality', preset: 'p7', quality: 30,
+    evidenceNote: 'Ada/Blackwell NVENC quality recipe with UHQ and full-resolution multipass. Availability follows this device’s encode/decode check. CQ 30 is an editable starting value.',
+  },
+]);
 
 function validateSettings(settings) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
@@ -83,7 +96,7 @@ function validateSettings(settings) {
   }
   const profile = PROFILES.find((item) => item.id === settings.profileId);
   if (!profile) throw mediaError('INVALID_SETTINGS', 'Choose a supported encoding profile.');
-  if (Object.hasOwn(settings, 'recipeId') && (settings.recipeId !== ARCHIVE_RECIPE.id || profile.id !== ARCHIVE_RECIPE.profileId)) {
+  if (Object.hasOwn(settings, 'recipeId') && !ARCHIVE_RECIPES.some(recipe => recipe.id === settings.recipeId && recipe.profileId === profile.id)) {
     throw mediaError('INVALID_SETTINGS', 'This named recipe is not supported by the selected profile.');
   }
   if (typeof settings.preset !== 'string' || !profile.presets.includes(settings.preset)) {
@@ -104,11 +117,12 @@ function validateSettings(settings) {
 function encoderContribution(profile, settings) {
   const codec = ['-c:v:0', profile.encoder];
   const preset = ['-preset:v:0', settings.preset];
-  const archive = settings.recipeId === ARCHIVE_RECIPE.id;
+  const archive = Boolean(settings.recipeId);
   const options = profile.hardware === 'NVIDIA'
-    ? ['-rc:v:0', 'vbr', '-cq:v:0', String(settings.quality), '-b:v:0', '0', '-tune:v:0', archive ? 'uhq' : 'hq']
+    ? ['-rc:v:0', 'vbr', '-cq:v:0', String(settings.quality), '-b:v:0', '0', '-tune:v:0', archive && profile.codec !== 'H264' ? 'uhq' : 'hq']
     : ['-crf:v:0', String(settings.quality)];
-  if (archive) options.push('-multipass:v:0', 'fullres', '-bf:v:0', '4', '-b_ref_mode:v:0', 'each');
+  if (archive) options.push('-multipass:v:0', 'fullres');
+  if (settings.recipeId === ARCHIVE_RECIPE.id) options.push('-bf:v:0', '4', '-b_ref_mode:v:0', 'each');
   if (profile.encoder === 'libx265') options.push('-x265-params', 'aq-mode=3:psy-rd=2');
   return { codec, preset, options };
 }
@@ -132,7 +146,7 @@ function recipeDescription(settings) {
     encoder: profile.encoder,
     backend: profile.hardware,
     qualityMode: profile.quality.mode,
-    recipe: validated.recipeId ? ARCHIVE_RECIPE : null,
+    recipe: ARCHIVE_RECIPES.find(recipe => recipe.id === validated.recipeId) || null,
     args: [...contribution.codec, ...contribution.preset, ...contribution.options],
     presetContribution: [...contribution.preset],
     presetHelp,
@@ -451,7 +465,7 @@ function buildEncodeArgs({ input, output, settings, probe, colorEvidence, output
 }
 
 module.exports = {
-  PROFILES, ARCHIVE_RECIPE, validateSettings, describeRecipe, selectVideo, classifyColor, buildEncodeArgs,
+  PROFILES, ARCHIVE_RECIPE, ARCHIVE_RECIPES, validateSettings, describeRecipe, selectVideo, classifyColor, buildEncodeArgs,
   // Inspection uses the same preservation/pixel policies as execution, so a
   // preview cannot approve a combination that the argument builder rejects.
   mappedStreams, outputPixelFormat,

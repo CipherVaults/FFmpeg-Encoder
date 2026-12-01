@@ -57,24 +57,24 @@ const ENCODE_PRESERVATION_POLICY_ID = 'full-encode-tmcd-preservation-v1:sha256:'
 // The historical AV1 pins above remain separate from this regular Windows
 // HEVC policy. Reject source drift before offering the timed-track choice.
 const RESOLVE_PRODUCERS = Object.freeze({
-  "main.js": "53fe3a44dfbf52cc09e4f666a5b3e1ccc2c315a2da1f1aec333957e8654afe9b",
+  "main.js": "c7c38c3c472f1f0db1904092838bd6f0a721618d31abb1bc2cd0f8f8363dceac",
   "package.json": "b5678dc133c1e5fb8da250bfe828c9da55f50d89dac3728af1f0870693e69a82",
-  "preload.js": "7b3449ff9dfb9447547b438dacede602beb7c2c85abe5e6c1b44bc2facbcbf73",
+  "preload.js": "a72fef5987b7f9d21bc0828d9cb0c47ac90ce5341edb304d54d22df5a3ed8cac",
   "src/candidate-runtime.cjs": "92b8b5169302bfe0225ea5d5ca4802cec62c239b367605ce6f400f19eb0b50a9",
   "src/container-clock.cjs": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7",
-  "src/diagnostics.cjs": "fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901",
+  "src/diagnostics.cjs": "614c6554b038384d83f82953ec86a2d789f56c6d313b5c1fab05c2d14c37bc6e",
   "src/encode-operation.cjs": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c",
   "src/encode-preservation-producers.cjs": "0fd773d1bb0c0fab1af9d28861d80107e5e34809d7f3057467882d83f6f0de76",
   "src/encode-preservation-workspace.cjs": "9559d7748d80e005169f451bddd5536a5102945cc43e99db9f7dc3e3b4ccf22a",
   "src/encode-preservation.cjs": "d084a290ce4e1605fa1628731d756599e3a8736ec6f776e99b0a1d7b7992324f",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
-  "src/encoder-service.cjs": "fd099a73a11f7a8b25707dd96fecf5575f411fb9d1f3cc4fc1172228eeb4bf68",
+  "src/encoder-service.cjs": "888243214c70f9e158d1757e413ecc92a623fae2ff301789c82d36ccc3eeb268",
   "src/inspection-cache.cjs": "b95d74134e14e08343ddfbe901e3e13bb8ebeb6d02189da9454d51a9490bb17f",
   "src/inspection.cjs": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6",
-  "src/ipc.cjs": "4342a871911f5d345d61d4764e7eb4e6c4554102226ea805f8e1c03c6aa564de",
-  "src/local-protocol.cjs": "4bfd2c041224594d3f67e766e73bb692fc4345bc449193fdecc6b40dca1fc08b",
+  "src/ipc.cjs": "acac7afb9630c0aa2982d1d6fb784def2fcc246bd546a6fba9cb9ef22d76296e",
+  "src/local-protocol.cjs": "b9d03e5b3be1687a39da520bf6421de26cc64478ef40f2e6db791e4a66a759cf",
   "src/media-evidence.cjs": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502",
-  "src/media.cjs": "302f405f817109afb1865925767564ab363d10fd4de701764b57cb0a5499bb07",
+  "src/media.cjs": "d11d4030e2148dca3d2ac50a146b853ac7e7078acf80fd494fb15d51612c44e6",
   "src/operation-contract.cjs": "e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d",
   "src/operation-chapter-probe.cjs": "482f5397039afe3956cbcb903c8a827208465f719012e37a58a70b19a53a1fc2",
   "src/operation-chapter-range.cjs": "c23063a5965a3a8db6caeed864836a62c0edb7858cbd6627913bb4433401d9ed",
@@ -82,7 +82,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/operation-aac-range-source.cjs": "02b035bfe047ec99026b8658582d8700ab346e04706f1e6cecb7c6ef05f45f26",
   "src/operation-packet-range.cjs": "4c32b522832308c35a58ecbe9ae5b888544f28795a8ec9b20d6efde02ba53763",
   "src/operation-family.cjs": "15dddaf33a30a4f24b6200682a57c8fae1a48792dc5216e636ecf12d2e1a9c3a",
-  "src/operation-controls.cjs": "5ea6cf0706c415e4977878d5d6048fa062b07c851ab428081d77994f302bb19f",
+  "src/operation-controls.cjs": "a549ebd4d48b4cbc4621bd640858df2a3de3ae7de6b19e0645e9cfa0bf2f6208",
   "src/operation-draft.cjs": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a",
   "src/operation-evidence.cjs": "9916a4d88a39f28390b21cdab8854e9e4d96c003065c186d848439cc97515c7b",
   "src/operation-names.cjs": "185a019d034db77c0e6c4f06ffc7a4d32817296cf394f1fe6b8ede383977e56c",
@@ -95,12 +95,22 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/remux-ebml-reader.cjs": "3d75bb67e8e7f12942ce007e175e71553632351d1545c3250bbc34f2453b9f6e",
   "src/remux-native-inventory.cjs": "b98c0bbd232c6581cfaff9fd6579a2094baf7d0b48842a1a27910b32e45c5fa2",
   "src/remux-native-reader.cjs": "cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767",
-  "src/source-catalog-seals.cjs": "87bfdd9f0f72a3d3c124a3f1befc8fe07a26daa727c18ba1c2fd77573c9404e7",
+  "src/source-catalog-seals.cjs": "aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda",
   "src/source-identity.cjs": "fe6f73342936aa70ed6bbda98348da6fb892d05ddb566ee6d1664ba3f38e42bd",
   "src/storage-eligibility.cjs": "a03a88ed0820beb807719d0e92ddbd761932efa8a11e9891cc6893902f930196",
-  "ui/index.html": "8b729c5091932e7adceb57b1efe86b0d94ff45add1c8d6968b61216644b2a432",
-  "ui/renderer.js": "0efb9f43a0287d6df0c9fc97a09ecd388087cd7bbbf6791af95a3c53c422b239",
-  "ui/styles.css": "87113f5ac8725663cca0847941c35ce1d6b5c66f099ed436e7026acdb2e2b146"
+  "ui/index.html": "83fa82be247743d1c08ae9eed1def4ad194c6375dc55cc1855c18abd44d41550",
+  "ui/renderer.js": "bc9bcfa8306b0e4876d62b8fa5eed0de0fc305c34d8ce7136919bbd3ff6ffaed",
+  "ui/styles.css": "28f3bee9d75772035c06ad0b717174b7ed38ff31318a57993ed03f4745302f5a",
+  "src/batch-result-history.cjs": "b4ad8a9f5393b985ccd6bb9048ab576e7de1d5a63abc8eafaf685a9c29e2f944",
+  "src/capabilities.cjs": "7fa55d1dbdcf25352bf1fc686b31ce4a407feba78f596a61c900b41cdf984ca4",
+  "src/workbench-intake.cjs": "f34756d8aa3496c10bae667f0ff590e50b4fa6bc57a38744f452439bd5a076fd",
+  "src/workspace-coordinator.cjs": "e8224e1e95fd58699ea373d7b948b089e5df9c7bb61aa57c53f8335b70ca3ddf",
+  "src/workspace-storage-monitor.cjs": "103f42d77be3ec6fcbeba325f7a8fcf64792c5a7c9bc97981b8cb9f7dde9437c",
+  "src/workspace-tool-pool.cjs": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716",
+  "src/workspace-capacity.cjs": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1",
+  "src/language-settings.cjs": "8f3d70a82364685677ab815ba55a3e951c8ad285ae36b0df12539b4534210905",
+  "ui/locale.js": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5",
+  "ui/locale-catalog.js": "e44bfc5dad0f629c8dfef6338bb017540ddb801e568fc8691980519a15f34373"
 });
 const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab220ea90f';
 // The shared service's pre-queue Remux change was independently reviewed and
@@ -112,8 +122,9 @@ const RESOLVE_INSPECTION_MAINTENANCE = '1651a035886d84bbaf4bd280e4f0dc35b21b4482
 const RESOLVE_Q06_MAINTENANCE = '8d3a550d37c20f63ab74cfda87e97f25c1c09caff9b842401ab1b0d7a314a8e6';
 const RESOLVE_Q06_FLAC_MAINTENANCE = '980d90e903a6172815a1e6595f2d538c3b8c8ab4179b2b4400ea5186b4a24bab';
 const RESOLVE_REMUX_SIXTY_MAINTENANCE = '88b975ef6ae8a59bfb5ad6ff74a58eb9764f498f2fcd3ff95959d5da3e2c2c6d';
-const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:remux60-sha256:'
-  + RESOLVE_REMUX_SIXTY_MAINTENANCE;
+const RESOLVE_ASSEMBLED_MAINTENANCE = 'd2c7449e97b0810c88e0b2d414053a85b74df278715dc456fe27f5341371f687';
+const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v2:workbench-sha256:'
+  + RESOLVE_ASSEMBLED_MAINTENANCE;
 
 function loadResolveEncodePolicies() {
   if (!verifySourceCatalogSeals(RESOLVE_PRODUCERS)) return Object.freeze([]);
@@ -129,7 +140,8 @@ function loadResolveEncodePolicies() {
       'resolve-inspection-maintenance:sha256:' + RESOLVE_INSPECTION_MAINTENANCE,
       'resolve-q06-maintenance:sha256:' + RESOLVE_Q06_MAINTENANCE,
       'resolve-q06-flac-maintenance:sha256:' + RESOLVE_Q06_FLAC_MAINTENANCE,
-      'resolve-remux-sixty-maintenance:sha256:' + RESOLVE_REMUX_SIXTY_MAINTENANCE]),
+      'resolve-remux-sixty-maintenance:sha256:' + RESOLVE_REMUX_SIXTY_MAINTENANCE,
+      'resolve-assembled-workbench:sha256:' + RESOLVE_ASSEMBLED_MAINTENANCE]),
   })]);
 }
 

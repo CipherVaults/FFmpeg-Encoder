@@ -10,6 +10,7 @@ const { PROFILES, ARCHIVE_RECIPE, buildEncodeArgs, classifyColor, describeRecipe
 const { buildEncodeOperation } = require('../src/encode-operation.cjs');
 const { resolveFileRequest } = require('../src/operation-contract.cjs');
 const { defaultPreferences } = require('../src/preferences.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 
 const OUTPUT_ID = '12345678-1234-4123-8123-123456789abc';
 const FORMATS = ['yuv420p', 'nv12', 'yuv420p10le', 'p010le', 'yuv444p'];
@@ -37,7 +38,7 @@ function ordinaryProbe(pixelFormat = 'yuv420p', variant = 'plain') {
   return probe;
 }
 
-async function captureCapabilities() {
+async function captureCapabilities(regularWindows) {
   const filename = path.resolve(__dirname, '../src/capabilities.cjs');
   const realRequire = createRequire(filename), module = { exports: {} };
   const files = new Map(), commands = [];
@@ -73,11 +74,12 @@ async function captureCapabilities() {
     return { stdout: '', stderr: '' };
   };
   const result = await module.exports.checkCapabilities({ ffmpeg: 'X:\\golden\\ffmpeg.exe',
-    ffprobe: 'X:\\golden\\ffprobe.exe', stateDir: 'X:\\golden\\state', run });
+    ffprobe: 'X:\\golden\\ffprobe.exe', stateDir: 'X:\\golden\\state', run,
+    ...(regularWindows ? { runtimeIdentity: REGULAR_WINDOWS_PAIR, includeAdditionalArchiveRecipes: true } : {}) });
   return { commands, result };
 }
 
-async function captureOrdinary() {
+async function captureOrdinary({ regularWindows = false } = {}) {
   const descriptions = [], cases = [];
   const configurations = PROFILES.flatMap(profile => profile.presets.flatMap(preset =>
     [profile.quality.min, profile.quality.max, profile.quality.default].map(quality => ({ profileId: profile.id, preset, quality }))));
@@ -106,7 +108,7 @@ async function captureOrdinary() {
     }
   }
   return { version: 1, profiles: PROFILES, archive: ARCHIVE_RECIPE, descriptions, cases,
-    preferences: defaultPreferences(), capabilities: await captureCapabilities() };
+    preferences: defaultPreferences(), capabilities: await captureCapabilities(regularWindows) };
 }
 
 if (require.main === module) captureOrdinary().then(result => {

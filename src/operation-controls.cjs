@@ -13,6 +13,7 @@ const { openEvidenceStorage } = require('./operation-storage.cjs');
 const { RemuxOperations } = require('./remux-operation.cjs');
 const { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID } = require('./remux-catalog.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { checkCapabilities } = require('./capabilities.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { WINDOWS_AAC_PACKET_RANGE, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
 const { WINDOWS_CHAPTER_RANGE, WINDOWS_CHAPTER_FLAC_RANGE } = require('./operation-chapter-range.cjs');
@@ -221,13 +222,13 @@ async function observeNvidia({ signal } = {}) {
     { windowsHide: true, timeout: 10000, maxBuffer: 65536, signal });
   return parseNvidiaObservation(stdout);
 }
-function createOperationControls({ runtime, stateDir, families, policyIdentity,
+function createOperationControls({ runtime, stateDir, run, families, policyIdentity,
   remuxPolicies, remuxPolicyIdentity,
   hdrPolicies = HDR_POLICIES, hdrPolicyIdentity = HDR_POLICY_ID,
   encodePreservationPolicies, encodePreservationPolicyIdentity }) {
   const observer = new OperationRuntimeObserver({ runtime: { ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe },
     pins: Object.fromEntries(['ffmpeg', 'ffprobe'].map((name, index) => [name,
-      { sizeBytes: runtime.verified[index].sizeBytes, sha256: runtime.verified[index].sha256 }])), observeNvidia });
+      { sizeBytes: runtime.verified[index].sizeBytes, sha256: runtime.verified[index].sha256 }])), observeNvidia, run });
   const runtimeIdentity = createHash('sha256').update(JSON.stringify(runtime.verified.slice(0, 2)
     .map(({ sizeBytes, sha256 }) => ({ sizeBytes, sha256 })))).digest('hex');
   const regularWindows = runtimeIdentity === REGULAR_WINDOWS_PAIR;
@@ -236,7 +237,11 @@ function createOperationControls({ runtime, stateDir, families, policyIdentity,
     ? (regularWindows ? REGULAR_WINDOWS_ENCODE : { families: FAMILIES, policyIdentity: POLICY_ID })
     : { families, policyIdentity };
   return { operationQualifications: new OperationFamilySelector(encodeCatalog),
-    ...(encodeCatalog === REGULAR_WINDOWS_ENCODE ? { usesProportionalEncodeBudget: usesRegularEncodeBudget } : {}),
+    ...(encodeCatalog === REGULAR_WINDOWS_ENCODE ? {
+      usesProportionalEncodeBudget: usesRegularEncodeBudget,
+      capabilities: options => checkCapabilities({ ...options, ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe,
+        runtimeIdentity, includeAdditionalArchiveRecipes: true }),
+    } : {}),
     remuxOperations: new RemuxOperations({ runtimeIdentity,
       policies: remuxPolicies ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICIES : REMUX_POLICIES),
       policyIdentity: remuxPolicyIdentity ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICY_ID : REMUX_POLICY_ID) }),

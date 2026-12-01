@@ -63,11 +63,12 @@ test('physical relocated app preserves real product source and compact qualifica
   const member=row.target.slice('electron/resources/app/'.length),dest=path.join(app,member);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(source,row.source),dest);
  }
  const q=require(path.join(app,'linux-blue/product-linux-qualification.cjs'));
- assert.equal(q.verifyProductSources().files,180);assert.equal(q.loadQualification().scope,'internal-opt-in-four-family-candidate');
+ assert.equal(q.verifyProductSources().files,192);assert.equal(q.loadQualification().scope,'internal-opt-in-four-family-candidate');
  const moved=path.join(root,'moved');await fs.rename(path.join(root,'electron'),moved);
  const relocated=require(path.join(moved,'resources/app/linux-blue/product-linux-qualification.cjs'));
- assert.equal(relocated.verifyProductSources().files,180);assert.equal(relocated.loadQualification().nativeProof,null);
+ assert.equal(relocated.verifyProductSources().files,192);assert.equal(relocated.loadQualification().nativeProof,null);
  const relocatedApp=path.join(moved,'resources/app');
+ assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/remux-operation.cjs')));
  const helper=path.join(relocatedApp,'linux-blue/flac-timing-qualification.cjs');
  await assert.rejects(fs.lstat(path.join(relocatedApp,'scripts/v07-sdr-flac-range-calibration.cjs')),{code:'ENOENT'});
  const bytes=await fs.readFile(helper);
@@ -76,11 +77,33 @@ test('physical relocated app preserves real product source and compact qualifica
  await fs.writeFile(helper,Buffer.concat([Buffer.from([bytes[0]^1]),bytes.subarray(1)]));
  assert.throws(()=>relocated.verifyProductSources(),{code:'LINUX_PRODUCT_SOURCE_CHANGED'});
  await fs.writeFile(helper,bytes);
- assert.equal(relocated.verifyProductSources().files,180);
+ assert.equal(relocated.verifyProductSources().files,192);
  for(const consumer of ['workbench-flac-calibration.cjs','workbench-long-range-calibration.cjs','workbench-long-range-service.cjs']){
   assert.doesNotThrow(()=>require(path.join(relocatedApp,'linux-blue',consumer)));
  }
  assert.ok(require.cache[helper]);
+ for (const member of ['ui/index.html','ui/styles.css','ui/locale.js','src/language-settings.cjs','src/workspace-coordinator.cjs']) {
+  const file=path.join(relocatedApp,member), before=await fs.readFile(file), drift=Buffer.from(before);
+  drift[0]^=1;await fs.writeFile(file,drift);
+  assert.throws(()=>relocated.verifyProductSources(),{code:'LINUX_PRODUCT_SOURCE_CHANGED'},member);
+  await fs.writeFile(file,before);
+ }
+ const {loadRemuxQualification}=require(path.join(relocatedApp,'linux-blue/product-linux-remux-qualification.cjs'));
+ const {remuxPolicies}=require(path.join(relocatedApp,'linux-blue/product-linux-remux-service.cjs'));
+ const ids=['internal-isobmff-mp4-081','internal-isobmff-matroska-093','internal-isobmff-mov-096'];
+ const linuxPair='dfbae18ef79bdec94db9cb75260816cd5cddade19f411ca3ff985d37f1d48d13';
+ for (const unifiedMovCadence of [false,true]) {
+  const policies=remuxPolicies(loadRemuxQualification({unifiedMovCadence}));
+  assert.deepEqual(policies.map(row=>row.id),ids);
+  assert.deepEqual(policies.map(row=>row.target),['mp4','matroska','mov']);
+  assert(policies.every(row=>row.inputFamily==='isobmff'&&row.runtimeIdentity===linuxPair
+    &&row.verificationMethod==='packet-identity-v1'&&!row.allowAncillary&&!row.allowRotation90));
+  assert.equal(policies.at(-1).sourceEnvelope,unifiedMovCadence?'h264-aac-lc-48k-stereo-v2':'h264-aac-lc-48k-stereo-v1');
+ }
+ assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/workspace-coordinator.cjs')));
+ assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/workspace-tool-pool.cjs')));
+ assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/workspace-storage-monitor.cjs')));
+ assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/language-settings.cjs')));
  await assert.rejects(fs.lstat(path.join(moved,'resources/app.asar')),{code:'ENOENT'});
 });
 

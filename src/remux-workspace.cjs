@@ -224,6 +224,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     if (linkedTimecode) requireResolveRemuxConsent(resolveTimecode, source, request.target);
     if (!mp3Source && assessment.inputFamily !== 'mpegts') await observeNativeInventory({file,probe:source,identity,signal,family:assessment.inputFamily,target:assessment.target,
       sourceEnvelope:operationPlan.sourceEnvelope,selectedIndexes:assessment.expectedOutput.streams.map(s=>s.inputIndex),
+      ...(linkedTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}),
       ...deriveRemuxAssessmentBudget(assessment,identity.size,operationPlan.verificationMethod).budget});
     let aacTail;
     if (assessment.inputFamily === 'isobmff') {

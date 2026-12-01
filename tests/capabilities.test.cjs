@@ -6,14 +6,32 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { checkCapabilities } = require('../src/capabilities.cjs');
+const { createOperationControls } = require('../src/operation-controls.cjs');
 const { ARCHIVE_RECIPE } = require('../src/media.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+const WINDOWS_BINS = require('../resources/regular-windows-engine-manifest.json').binaries;
+const LINUX_PINS = require('../resources/linux-inert-package-plan.json').files
+  .filter(row => ['electron/resources/runtime/ffmpeg','electron/resources/runtime/ffprobe'].includes(row.target))
+  .sort((a,b) => a.target.localeCompare(b.target))
+  .map(({ bytes, sha256 }) => ({ sizeBytes: bytes, sha256 }));
+const LINUX_PAIR = 'dfbae18ef79bdec94db9cb75260816cd5cddade19f411ca3ff985d37f1d48d13';
 
-async function harness(t, fault = () => {}) {
+function configuredChecks(h, verified, catalog = {}) {
+  const runtime = { ffmpeg: h.binary, ffprobe: h.probeBinary, verified };
+  return createOperationControls({ runtime, stateDir: h.stateDir, ...catalog });
+}
+
+async function harness(t, fault = () => {}, separateTools = false) {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ffmpeg-capabilities-test-'));
   const binary = path.join(stateDir, 'fake-tool.exe');
   await fs.writeFile(binary, 'This file is never executed.');
-  t.after(async () => { await fs.unlink(binary); await fs.rmdir(stateDir); });
+  const probeBinary = separateTools ? path.join(stateDir, 'fake-probe.exe') : binary;
+  if (separateTools) await fs.writeFile(probeBinary, 'This second file is never executed.');
+  t.after(async () => {
+    if (separateTools) await fs.unlink(probeBinary);
+    await fs.unlink(binary);
+    await fs.rmdir(stateDir);
+  });
   const media = new Map();
   const commands = [];
   const run = async (_binary, args, options) => {
@@ -62,7 +80,7 @@ async function harness(t, fault = () => {}) {
     }
     return { stdout: 'frame=2\nprogress=end\n', stderr: '', exitCode: 0 };
   };
-  return { binary, stateDir, run, commands, media };
+  return { binary, probeBinary, stateDir, run, commands, media };
 }
 
 test('capability checks preserve partial per-depth support and clean only owned temporary media', async (t) => {
@@ -125,34 +143,81 @@ test('Archive Quality probes its complete options at both depths and separately 
   assert.deepEqual(await fs.readdir(h.stateDir), ['fake-tool.exe']);
 });
 
+test('regular Windows factory probes H.264 and AV1 Archive Quality with exact settings and decodes both depths', async t => {
+  const h = await harness(t, undefined, true);
+  const configured = configuredChecks(h, WINDOWS_BINS);
+  assert.equal(typeof configured.capabilities, 'function');
+  const result = await configured.capabilities({ stateDir: h.stateDir, run: h.run });
+  assert.equal(result.profiles.length, 6);
+  assert.equal(result.recipes.length, 3);
+  assert.equal(result.recipes[0].id, ARCHIVE_RECIPE.id);
+  for (const [codec, encoder, tune, quality] of [['h264', 'h264_nvenc', 'hq', '28'], ['av1', 'av1_nvenc', 'uhq', '30']]) {
+    const id = 'archive-quality-' + codec + '-v1';
+    const recipe = result.recipes.find(row => row.id === id);
+    assert.deepEqual(recipe.supportedBitDepths, [8, 10]);
+    assert.ok(recipe.checks.every(check => check.codec === codec && check.frames === 96 && !Object.hasOwn(check, 'longestBRun')));
+    const encodes = h.commands.filter(args => args.includes('-c:v:0') && path.basename(args.at(-1)).startsWith(id));
+    assert.equal(encodes.length, 2);
+    for (const args of encodes) {
+      const expected = { '-c:v:0': encoder, '-preset:v:0': 'p7', '-tune:v:0': tune, '-multipass:v:0': 'fullres',
+        '-rc:v:0': 'vbr', '-cq:v:0': quality, '-b:v:0': '0' };
+      for (const [option, value] of Object.entries(expected)) {
+        assert.equal(args.filter(arg => arg === option).length, 1, option);
+        assert.equal(args[args.indexOf(option) + 1], value, option);
+      }
+      assert.equal(args.includes('-bf:v:0'), false);
+      assert.equal(args.includes('-b_ref_mode:v:0'), false);
+      assert.ok(h.commands.some(command => command.includes('null') && command[command.indexOf('-i') + 1] === args.at(-1)));
+    }
+  }
+});
+
 test('the regular Windows capability probe uses the same paired metadata options as file jobs', async t => {
-  const h = await harness(t);
-  const result = await checkCapabilities({ ffmpeg: h.binary, ffprobe: h.binary, stateDir: h.stateDir,
-    run: h.run, runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  const h = await harness(t, undefined, true);
+  const result = await configuredChecks(h, WINDOWS_BINS).capabilities({ stateDir: h.stateDir, run: h.run });
   const encodes = h.commands.filter(args => args.includes('-c:v:0'));
-  assert.equal(encodes.length, 14);
+  assert.equal(encodes.length, 18);
   for (const args of encodes) {
     assert.ok(args.some((arg, index) => arg === '-keep_metadata' && args[index + 1] === 'DURATION'));
   }
   assert.deepEqual(result.recipes[0].supportedBitDepths, [8, 10]);
 });
 
-test('only the recipe uses the longer fixture and complete picture-type evidence', async t => {
+test('Linux, lab and unconfigured checks keep ordinary profiles and the single historical Archive probe', async t => {
+  const h = await harness(t, undefined, true);
+  assert.equal(configuredChecks(h, LINUX_PINS).capabilities, undefined);
+  assert.equal(configuredChecks(h, WINDOWS_BINS, { families: [], policyIdentity: 'archive-probe-lab' }).capabilities, undefined);
+  assert.equal(configuredChecks(h, WINDOWS_BINS.map(pin => ({ ...pin, sizeBytes: pin.sizeBytes + 1 }))).capabilities, undefined);
+  const opts = { ffmpeg: h.binary, ffprobe: h.binary, stateDir: h.stateDir, run: h.run };
+  const linux = await checkCapabilities({ ...opts, runtimeIdentity: LINUX_PAIR, includeAdditionalArchiveRecipes: true });
+  assert.equal(linux.profiles.length, 6);
+  assert.deepEqual(linux.recipes.map(({ id }) => id), [ARCHIVE_RECIPE.id]);
+  assert.equal(h.commands.filter(args => args.includes('-c:v:0')).length, 14);
+  assert(h.commands.every(args => !path.basename(args.at(-1)).startsWith('archive-quality-h264-')
+    && !path.basename(args.at(-1)).startsWith('archive-quality-av1-')));
+  h.commands.length = 0;
+  const unconfigured = await checkCapabilities({ ...opts, runtimeIdentity: REGULAR_WINDOWS_PAIR });
+  assert.deepEqual(unconfigured.recipes.map(({ id }) => id), [ARCHIVE_RECIPE.id]);
+  assert.equal(h.commands.filter(args => args.includes('-c:v:0')).length, 14);
+});
+
+test('recipes use the longer fixture and the HEVC recipe retains complete picture-type evidence', async t => {
   const h = await harness(t);
   const result = await checkCapabilities({ ffmpeg: h.binary, ffprobe: h.binary, stateDir: h.stateDir, run: h.run });
   const fixtures = h.commands.filter(args => args.includes('lavfi'));
   assert.deepEqual(fixtures.map(args => Number(args[args.indexOf('-frames:v') + 1])), [2, 2, 96, 96]);
   const encodes = h.commands.filter(args => args.includes('-c:v:0'));
-  const ordinary = encodes.filter(args => !args.at(-1).includes(ARCHIVE_RECIPE.id));
-  const recipe = encodes.filter(args => args.at(-1).includes(ARCHIVE_RECIPE.id));
+  const ordinary = encodes.filter(args => !path.basename(args.at(-1)).startsWith('archive-quality-'));
+  const recipes = encodes.filter(args => path.basename(args.at(-1)).startsWith('archive-quality-'));
   assert.equal(ordinary.length, 12);
-  assert.equal(recipe.length, 2);
-  for (const [commands, count] of [[ordinary, 2], [recipe, 96]]) {
+  assert.equal(recipes.length, 2);
+  for (const [commands, count] of [[ordinary, 2], [recipes, 96]]) {
     for (const command of commands) {
       assert.equal(Number(h.media.get(command[command.indexOf('-i') + 1]).nb_read_frames), count);
       const outputProbe = h.commands.find(args => args.includes('-count_frames') && args.at(-1) === command.at(-1));
-      assert.equal(outputProbe.includes('-show_frames'), count === 96);
-      if (count === 96) assert.equal(outputProbe[outputProbe.indexOf('-show_entries') + 1], 'frame=pict_type');
+      const hevc = path.basename(command.at(-1)).startsWith(ARCHIVE_RECIPE.id);
+      assert.equal(outputProbe.includes('-show_frames'), hevc);
+      if (hevc) assert.equal(outputProbe[outputProbe.indexOf('-show_entries') + 1], 'frame=pict_type');
     }
   }
   assert.ok(result.profiles.every(profile => profile.checks.every(check => check.frames === 2 && !Object.hasOwn(check, 'longestBRun'))));

@@ -21,8 +21,8 @@ function exactData(value, keys) {
 }
 
 function validateTheme(request) {
-  if (!exactData(request, ['theme']) || !['dark', 'light'].includes(request.theme)) {
-    throw fail('INVALID_APPEARANCE', 'Appearance requires exactly one supported theme: dark or light.');
+  if (!exactData(request, ['theme']) || !['dark', 'light', 'classic'].includes(request.theme)) {
+    throw fail('INVALID_APPEARANCE', 'Choose Graphite, Light or Classic for the application appearance.');
   }
   return request.theme;
 }

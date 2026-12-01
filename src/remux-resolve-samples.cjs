@@ -8,7 +8,6 @@ const { isoSeeking } = require('./remux-native-samples.cjs');
 const { requireResolveRemuxSource, verifyResolveRemuxNativeOutput } = require('./remux-resolve-timecode.cjs');
 const { assertIdentityMatches, readSourceIdentity } = require('./source-identity.cjs');
 
-const MOVIE_SCALE = 15360n;
 const AUDIO_SCALE = 48000n;
 const AUDIO_STEP = 1024n;
 
@@ -40,14 +39,14 @@ function layout(normalized, clock) {
     && String(video.start_pts) === '0' && String(audio.start_pts) === '0',
   'The measured Resolve tracks must carry the original video and AAC time bases and start at zero.');
   const specs = [
-    { kind: 'video', scale: MOVIE_SCALE, count: videoCount, step: videoStep,
+    { kind: 'video', scale: BigInt(clock.scale), count: videoCount, step: videoStep,
       duration: exact(video.duration_ts, videoStep * videoCount) },
     { kind: 'audio', scale: AUDIO_SCALE, count: audioCount, step: AUDIO_STEP,
       duration: exact(audio.duration_ts, AUDIO_STEP * audioCount) },
   ];
   need(specs[0].duration === videoStep * videoCount && specs[1].duration > 0n,
     'The inspected Resolve file must carry complete video and positive audio clocks.');
-  if (timecode) specs.push({ kind: 'data', scale: MOVIE_SCALE, count: 1n, step: specs[0].duration, duration: specs[0].duration });
+  if (timecode) specs.push({ kind: 'data', scale: BigInt(clock.scale), count: 1n, step: specs[0].duration, duration: specs[0].duration });
   return specs;
 }
 
@@ -70,7 +69,7 @@ async function timeHeader(node, integer) {
   return { scale: await integer(node, offset, 4), duration: await integer(node, offset + 4, version === 0n ? 4 : 8) };
 }
 
-async function trackInterval(track, integer, spec) {
+async function trackInterval(track, integer, spec, movieScale) {
   const media = one(track.children, 'mdia');
   const header = await timeHeader(one(media.children, 'mdhd'), integer);
   const edit = one(one(track.children, 'edts').children, 'elst');
@@ -81,7 +80,7 @@ async function trackInterval(track, integer, spec) {
   'Each measured Resolve track must have a single unity-rate native edit.');
   const editDuration = await integer(edit, 8, size);
   const start = await integer(edit, 8 + size, size, true);
-  const roundedDuration = (spec.duration * MOVIE_SCALE + spec.scale - 1n) / spec.scale;
+  const roundedDuration = (spec.duration * movieScale + spec.scale - 1n) / spec.scale;
   need(header.scale === spec.scale && header.duration === spec.count * spec.step && editDuration === roundedDuration
     && start >= 0n && (spec.kind === 'video' || start + spec.duration <= header.duration),
   'The original Resolve edit and complete media sample clock must agree.');
@@ -106,15 +105,15 @@ async function observeSide(side, signal, source, clock) {
         'The measured flat Resolve route does not carry a separate native seek index.');
       const movie = one(meta.nodes.filter(node => !node.parent), 'moov');
       const movieClock = await timeHeader(one(movie.children, 'mvhd'), integer);
-      need(movieClock.scale === MOVIE_SCALE,
-        'The Resolve movie must retain the original 15,360 Hz edit scale.');
+      need(movieClock.scale === BigInt(clock.scale),
+        'The Resolve movie must retain the exact bound native edit scale.');
       const trackNodes = movie.children.filter(node => node.type === 'trak');
       need(trackNodes.length === specs.length, 'Native sample tables disagree with the inspected track membership.');
       const inputs = trackNodes.map((node, index) => ({ node, index, trackId: index + 1,
         selected: true, kind: specs[index].kind, stream: probe.streams[index] }));
       requireLocalTables(meta, trackNodes);
       const intervals = [];
-      for (const [index, track] of trackNodes.entries()) intervals.push(await trackInterval(track, integer, specs[index]));
+      for (const [index, track] of trackNodes.entries()) intervals.push(await trackInterval(track, integer, specs[index], movieClock.scale));
       const longestEdit = intervals.reduce((longest, interval) => interval.editDuration > longest ? interval.editDuration : longest, 0n);
       // The measured Resolve original declares the video endpoint in mvhd.
       // The output declares the longest retained edit, including carried audio.
@@ -179,7 +178,7 @@ async function observeResolveRemuxSamplePair({ source, output, sourceWitness, si
   await Promise.all([input, stage].map(async side => assertIdentityMatches(side.identity, await readSourceIdentity(side.file, { signal }),
     { digest: true, stage: 'resolve-remux-sample-pair', message: 'The Resolve file changed during the paired comparison.' })));
   return Object.freeze({ source: Object.freeze(before), output: Object.freeze(after), videoClock,
-    durationSummary: Object.freeze({ source: originalMovie.movieDuration, output: savedMovie.movieDuration, scale: MOVIE_SCALE }) });
+    durationSummary: Object.freeze({ source: originalMovie.movieDuration, output: savedMovie.movieDuration, scale: BigInt(videoClock.scale) }) });
 }
 
 module.exports = { observeResolveRemuxSamplePair };

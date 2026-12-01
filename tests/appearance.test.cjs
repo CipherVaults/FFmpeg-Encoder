@@ -57,7 +57,7 @@ test('appearance is additive and leaves existing schema1 processing and profile 
   assert.equal((await h.open().load()).theme, 'light');
 });
 
-for (const theme of ['dark', 'light']) {
+for (const theme of ['dark', 'light', 'classic']) {
   test(`${theme} saves with the exact versioned schema and survives a new store`, async t => {
     const h = await fixture(t), store = h.open();
     const saved = await store.set({ theme });

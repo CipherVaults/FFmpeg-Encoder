@@ -10,13 +10,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { registerIpc } = require('../src/ipc.cjs');
+const { WorkspaceCoordinator } = require('../src/workspace-coordinator.cjs');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
 async function harness({ runtimePending = false, diagnosticsPending = false, resourcesPending = false,
   appearancePending = false, appearanceFlushPending = false, initialTheme = 'dark', initialPersistence = 'saved', diagnosticCloseResult = { persisted: true }, diagnosticCloseError = null,
-  nativeFileComposition = 'production' } = {}) {
+  nativeFileComposition = 'production', linuxSwitch = null, toolRunner = null } = {}) {
   const load = deferred(), drained = deferred(), dialogClosed = deferred();
   const closeChoice = deferred();
   const initialized = deferred(); if (!diagnosticsPending) initialized.resolve();
@@ -31,15 +32,31 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
   if (!runtimePending) runtime.resolve(verified);
   const ipcHandlers = new Map();
   const ipcMain = { handle: (name, fn) => ipcHandlers.set(name, fn), removeHandler: name => ipcHandlers.delete(name) };
-  const calls = []; let window, service, controlOptions, nativeControlOptions, ipcOptions, appearanceOptions, appearanceClosed = false;
+  const calls = [], lanes = [], operationControls = [];
+  let window, service, nativeControlOptions, ipcOptions, appearanceOptions, appearanceClosed = false;
   const nativeFileControls = Object.freeze({ policyCount: 0 }), nativeFileCalls = [], incidents = []; let nativeFileOptions;
   const qualification = Object.freeze({});
   const app = new EventEmitter();
-  Object.assign(app, { isReady: () => true, getAppPath: () => 'test-root', setPath() {}, requestSingleInstanceLock: () => true,
-    commandLine: { hasSwitch: () => false }, whenReady: () => Promise.resolve(),
+  Object.assign(app, { isReady: () => true, getAppPath: () => 'test-root', getPath: () => 'fixture-app-data', setPath() {}, requestSingleInstanceLock: () => true,
+    commandLine: { hasSwitch: name => name === linuxSwitch }, whenReady: () => Promise.resolve(),
     quit: () => calls.push('quit'), exit: code => calls.push(['exit', code]) });
   class Service extends EventEmitter {
-    constructor(options) { super(); service = this; this.busy = false; this.options = options; }
+    constructor(options) {
+      super(); lanes.push(this); this.busy = false; this.options = options;
+      this.state = { phase: 'idle', planId: null, batchId: null };
+      this.appSettings = {}; this.preferences = {}; this.diagnostics = {}; this.provenanceJournal = {};
+    }
+    snapshot() { return { ...this.state }; }
+    async getCapabilities() {
+      if (this.capabilityResult) return this.capabilityResult;
+      calls.push('capabilities');
+      this.capabilityResult = { profiles: [], versions: {} };
+      return this.capabilityResult;
+    }
+    prepareRemuxBatch() {
+      this.state = { operation: 'remux', phase: 'ready', planId: 'remux-plan', batchId: 'remux-batch' };
+      this.emit('update');
+    }
     initializeDiagnostics() { return initialized.promise; }
     closeAdmission() { this.admissionClosed = true; calls.push('close-admission'); }
     requireIdle() { if (this.admissionClosed) throw Object.assign(new Error('Application is closing'), { code: 'SHUTTING_DOWN' }); }
@@ -50,19 +67,20 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
   }
   class Window extends EventEmitter {
     constructor(options) { super(); appearanceOrder.push('window'); window = this; this.options = options; this.destroyed = false; this.webContents = new EventEmitter();
-      Object.assign(this.webContents, { mainFrame: { url: 'app://encoder/index.html' }, setWindowOpenHandler() {}, isDestroyed: () => false }); }
+      Object.assign(this.webContents, { mainFrame: { url: 'app://encoder/index.html' }, setWindowOpenHandler() {}, send() {}, isDestroyed: () => false }); }
     isDestroyed() { return this.destroyed; }
     loadURL() { appearanceOrder.push('navigation'); return load.promise; }
     destroy() { this.destroyed = true; dialogClosed.resolve(); this.emit('closed'); }
     close() { let prevented = false; this.emit('close', { preventDefault() { prevented = true; } }); if (!prevented) this.destroy(); }
     setBackgroundColor(color) { assert.equal(this.destroyed, false); backgroundChanges.push(color); }
+    setTitleBarOverlay(overlay) { assert.equal(this.destroyed, false); this.overlay = overlay; }
   }
   class Appearance {
     constructor(options) { appearanceOptions = options; }
     load() { return appearanceReady.promise; }
     set(request) {
       if (appearanceClosed) throw Object.assign(new Error('Appearance admission closed'), { code: 'APPEARANCE_CLOSED' });
-      if (!request || Object.keys(request).length !== 1 || !['light', 'dark'].includes(request.theme)) {
+      if (!request || Object.keys(request).length !== 1 || !['light', 'dark', 'classic'].includes(request.theme)) {
         throw Object.assign(new Error('Invalid theme'), { code: 'INVALID_APPEARANCE' });
       }
       const write = deferred(); appearanceWrites.push({ request, ...write }); return write.promise;
@@ -72,8 +90,8 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
   }
   const nativeTheme = { set themeSource(theme) { nativeChanges.push(theme); appearanceOrder.push('native:' + theme); } };
   const appSession = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, protocol: {}, webRequest: { onBeforeRequest() {} } };
-  vm.runInNewContext(source, { console, process: { platform: 'win32', arch: 'x64', resourcesPath: 'resources' }, require(id) {
-    if (id === 'electron') return { app, BrowserWindow: Window, nativeTheme, ipcMain, session: { fromPartition: () => appSession }, protocol: { registerSchemesAsPrivileged() {} },
+  vm.runInNewContext(source, { console, process: { platform: linuxSwitch ? 'linux' : 'win32', arch: 'x64', resourcesPath: 'resources' }, require(id) {
+    if (id === 'electron') return { app, BrowserWindow: Window, nativeTheme, ipcMain, Menu: { setApplicationMenu: menu => assert.equal(menu, null) }, session: { fromPartition: () => appSession }, protocol: { registerSchemesAsPrivileged() {} },
       dialog: { showErrorBox() { calls.push('blocking-dialog'); }, showMessageBox(...args) {
         const options = args.at(-1);
         if (options.buttons?.[0] === 'Keep application open') { calls.push('busy-dialog'); return closeChoice.promise; }
@@ -84,7 +102,7 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
     if (id === 'node:crypto') return require('node:crypto');
     if (id === './src/regular-windows-runtime.cjs') return { verifyRegularWindowsRuntime: () => runtime.promise };
     if (id === './src/operation-controls.cjs') return { createOperationControls: options => {
-      controlOptions = options; return { operationQualifications: qualification, operationTelemetry: true };
+      operationControls.push(options); return { operationQualifications: qualification, operationTelemetry: true };
     } };
     if (id === './src/native-backend-controls.cjs') return { createNativeBackendControls: options => {
       nativeControlOptions = options;
@@ -105,7 +123,30 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
       } };
     if (id === './src/vendor-capabilities.cjs') return { checkVendorCapabilities: require('../src/vendor-capabilities.cjs').checkVendorCapabilities };
     if (id === './src/encoder-service.cjs') return { EncoderService: Service };
+    if (id === './src/workspace-coordinator.cjs') return { WorkspaceCoordinator: class extends WorkspaceCoordinator {
+      constructor(options) { super(options); service = this; }
+    } };
+    if (id === './src/workspace-tool-pool.cjs') {
+      const { WorkspaceToolPool } = require('../src/workspace-tool-pool.cjs');
+      return { WorkspaceToolPool: class extends WorkspaceToolPool {
+        constructor() { super(toolRunner || undefined); }
+      } };
+    }
+    if (id === './src/workspace-storage-monitor.cjs') return require('../src/workspace-storage-monitor.cjs');
+    if (id === './linux-blue/product-linux-unified-shell.cjs') return { createLinuxUnifiedShell: async options => (service = new Service(options)) };
+    if (id === './linux-blue/product-linux-remux-shell.cjs') return { createLinuxRemuxShell: async options => (service = new Service(options)) };
+    if (id === './linux-blue/product-linux-ordinary-shell.cjs') return { createLinuxOrdinaryShell: async options => (service = new Service(options)) };
+    if (id === './linux-blue/product-linux-shell.cjs') return { createLinuxProductShell: async options => (service = new Service(options)) };
     if (id === './src/output-access.cjs') return require('../src/output-access.cjs');
+    if (id === './ui/locale-catalog.js') return require('../ui/locale-catalog.js');
+    if (id === './src/language-settings.cjs') return { LanguageSettings: class {
+      value = 'en';
+      snapshot() { return { language: this.value }; }
+      load() { return this.snapshot(); }
+      set({ language }) { this.value = language; return this.snapshot(); }
+      closeAdmission() {}
+      flush() {}
+    } };
     if (id === './src/appearance.cjs') return { AppearanceSettings: Appearance };
     if (id === './src/ipc.cjs') return { registerIpc: options => { ipcOptions = options; return registerIpc(options); } };
     if (id === './src/local-protocol.cjs') return { ENTRY_URL: 'app://encoder/index.html', resolveAsset() {}, registerLocalProtocol() {} };
@@ -119,21 +160,39 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
     const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
     return (...args) => invoke(event, ...args);
   };
-  return { app, channel, load, drained, dialogClosed, closeChoice, calls, window, service, runtime, verified, initialized, resources,
+  return { app, channel, hasChannel: name => ipcHandlers.has('encoder:' + name), load, drained, dialogClosed, closeChoice, calls, window, service, lanes, operationControls, runtime, verified, initialized, resources,
     appearanceReady, appearanceFlushed, appearanceWrites, appearanceSnapshot, nativeChanges, backgroundChanges, appearanceOrder,
-    getWindow: () => window, getService: () => service, getControlOptions: () => controlOptions,
+    getWindow: () => window, getService: () => service, getControlOptions: () => operationControls[0],
     getIpcOptions: () => ipcOptions, getNativeControlOptions: () => nativeControlOptions,
     getAppearanceOptions: () => appearanceOptions, isAppearanceClosed: () => appearanceClosed, qualification,
     nativeFileControls, nativeFileCalls, incidents, getNativeFileOptions: () => nativeFileOptions };
 }
 
+test('Windows and the opt-in Linux shells share language preference IPC and native dialog text', async () => {
+  for (const linuxSwitch of [null, 'linux-product-candidate', 'linux-ordinary-cpu-candidate',
+    'linux-remux-candidate', 'linux-unified-candidate']) {
+    const h = await harness({ linuxSwitch });
+    const initial = await h.channel('language')();
+    assert.equal(initial.ok, true);
+    assert.equal(initial.value.language, 'en');
+    const saved = await h.channel('save-language')({ language: 'ar' });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.value.language, 'ar');
+    assert.equal((await h.channel('language')()).value.language, 'ar');
+    assert.equal(h.getIpcOptions().dialogText('Select input files'),
+      require('../ui/locale-catalog.js').messages.ar['Select input files']);
+    assert.equal(h.hasChannel('select-workspace'), !linuxSwitch);
+    if (linuxSwitch) assert.deepEqual(h.nativeFileCalls, []);
+  }
+});
+
 test('main reuses one private native registry across discovery observations', async () => {
   const h = await harness(), options = { signal: new AbortController().signal, run() {}, versions: { ffmpeg: 'fixture', ffprobe: 'fixture' } };
-  const first = await h.service.options.discoverBackends(options), second = await h.service.options.discoverBackends(options);
+  const first = await h.lanes[0].options.discoverBackends(options), second = await h.lanes[0].options.discoverBackends(options);
   assert.ok(first.registry instanceof require('../src/backend-capabilities.cjs').NativeCapabilityRegistry);
   assert.equal(first.registry, second.registry);
   assert.equal(first.ffmpeg, h.verified.ffmpeg);
-  assert.equal(h.service.options.vendorCapabilities, require('../src/vendor-capabilities.cjs').checkVendorCapabilities);
+  assert.equal(h.lanes[0].options.vendorCapabilities, require('../src/vendor-capabilities.cjs').checkVendorCapabilities);
 });
 
 test('shutdown drains children then operation handles/lease before diagnostic closure and exit', async () => {
@@ -186,13 +245,13 @@ test('candidate runtime verification precedes any window, service or process aut
   const h = await harness({ runtimePending: true });
   assert.equal(h.getWindow(), undefined); assert.equal(h.getService(), undefined);
   h.runtime.resolve(h.verified); await tick();
-  assert.equal(h.getService().options.ffmpeg, h.verified.ffmpeg);
-  assert.equal(h.getService().options.ffprobe, h.verified.ffprobe);
-  assert.match(h.getService().options.runtimeIdentity, /^[a-f0-9]{64}$/);
+  assert.equal(h.lanes[0].options.ffmpeg, h.verified.ffmpeg);
+  assert.equal(h.lanes[0].options.ffprobe, h.verified.ffprobe);
+  assert.match(h.lanes[0].options.runtimeIdentity, /^[a-f0-9]{64}$/);
   assert.equal(h.getControlOptions().runtime, h.verified);
-  assert.deepEqual(Object.keys(h.getControlOptions()).sort(), ['runtime', 'stateDir']);
-  assert.equal(h.getService().options.operationQualifications, h.qualification); assert.equal(h.getService().options.operationTelemetry, true);
-  const discovery = await h.getService().options.discoverBackends({ versions: { ffmpeg: 'ffmpeg version test', ffprobe: 'ffprobe version test' } });
+  assert.deepEqual(Object.keys(h.getControlOptions()).sort(), ['run', 'runtime', 'stateDir']);
+  assert.equal(h.lanes[0].options.operationQualifications, h.qualification); assert.equal(h.lanes[0].options.operationTelemetry, true);
+  const discovery = await h.lanes[0].options.discoverBackends({ versions: { ffmpeg: 'ffmpeg version test', ffprobe: 'ffprobe version test' } });
   assert.equal(discovery.ffmpeg, h.verified.ffmpeg);
   assert.equal(h.getNativeControlOptions().runtime, h.verified);
   assert.equal(typeof h.getNativeControlOptions().acquireMediaSlot, 'function');
@@ -229,7 +288,7 @@ test('quit after service construction but before diagnostics readiness drains wi
 test('load rejection followed by renderer loss drains before failed exit without a blocking dialog', async () => {
   const h = await harness();
   h.load.reject(new Error("ERR_FAILED (-2) loading 'app://encoder/index.html'")); await tick();
-  assert.deepEqual(h.calls, ['close-admission', 'cancel']);
+  assert.deepEqual(h.calls, ['close-admission', 'close-admission', 'cancel', 'cancel']);
   h.window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 }); await tick();
   assert.ok(h.calls.includes('RENDERER_GONE'));
   assert.ok(!h.calls.some(x => Array.isArray(x) && x[0] === 'exit'));
@@ -244,7 +303,7 @@ test('load rejection followed by renderer loss drains before failed exit without
 test('genuine startup failure remains visible asynchronously after owned work drains', async () => {
   const h = await harness(), read = h.channel('snapshot'); h.service.snapshot = () => 'open';
   h.load.reject(new Error('asset unavailable')); await tick();
-  assert.deepEqual(h.calls, ['close-admission', 'cancel']);
+  assert.deepEqual(h.calls, ['close-admission', 'close-admission', 'cancel', 'cancel']);
   assert.equal((await read()).error?.code, 'SHUTTING_DOWN');
   h.drained.resolve(); await tick();
   assert.ok(h.calls.includes('async-dialog')); assert.ok(!h.calls.includes('blocking-dialog'));
@@ -263,11 +322,16 @@ test('renderer loss closes an already-open startup error dialog through its pare
   assert.deepEqual(h.calls.at(-1), ['exit', 1]);
 });
 
-for (const [theme, background] of [['dark', '#101318'], ['light', '#f7f7f4']]) {
+for (const [theme, background, native, caption] of [
+  ['dark', '#0e0f12', 'dark', '#0e0f12'],
+  ['light', '#f7f7f4', 'light', '#f7f7f4'],
+  ['classic', '#c0c0c0', 'light', '#1d2024'],
+]) {
   test(`saved ${theme} appearance sets native chrome and first-window background before navigation`, async () => {
     const h = await harness({ initialTheme: theme });
-    assert.deepEqual(h.nativeChanges, [theme]);
-    assert.deepEqual(h.appearanceOrder, ['native:' + theme, 'window', 'navigation']);
+    assert.deepEqual(h.nativeChanges, [native]);
+    assert.deepEqual(h.appearanceOrder, ['native:' + native, 'window', 'navigation']);
+    assert.equal(h.window.options.titleBarOverlay.color, caption);
     assert.equal(h.window.options.backgroundColor, background);
     assert.equal(h.window.options.icon, path.join('test-root', 'assets', 'app-icon', 'app-icon.ico'));
     assert.equal(fs.existsSync(path.join(__dirname, '..', 'assets', 'app-icon', 'app-icon.ico')), true);
@@ -349,7 +413,7 @@ test('renderer loss cancels media immediately while appearance persistence drain
 });
 
 test('Keep application open preserves appearance admission and does not begin shutdown', async () => {
-  const h = await harness(); h.service.busy = true; h.window.close();
+  const h = await harness(); h.lanes[0].busy = true; h.window.close();
   assert.equal(h.isAppearanceClosed(), false); assert.equal(h.window.isDestroyed(), false);
   h.closeChoice.resolve({ response: 0 }); await tick();
   assert.equal(h.isAppearanceClosed(), false); assert.ok(!h.calls.includes('cancel'));
@@ -359,7 +423,7 @@ test('Keep application open preserves appearance admission and does not begin sh
 });
 
 test('Cancel encoding and exit closes appearance admission before awaiting the media child', async () => {
-  const h = await harness(); h.service.busy = true; h.window.close();
+  const h = await harness(); h.lanes[0].busy = true; h.window.close();
   h.closeChoice.resolve({ response: 1 }); await tick();
   assert.ok(h.calls.includes('cancel')); assert.equal(h.window.isDestroyed(), false);
   assert.equal(h.isAppearanceClosed(), true);
@@ -425,18 +489,18 @@ test('NS-20: main composes native file controls once from the verified pins and 
   // Built inside main.js's realm: compare data, not prototypes.
   assert.deepEqual(JSON.parse(JSON.stringify(options.runtime)), { ffmpeg: { file: h.verified.ffmpeg, sizeBytes: 1, sha256: 'a'.repeat(64) },
     ffprobe: { file: h.verified.ffprobe, sizeBytes: 2, sha256: 'b'.repeat(64) } });
-  assert.equal(options.stateDir, h.getService().options.stateDir);
-  assert.equal(options.nativeBackends, h.getService().options.nativeBackends);
+  assert.equal(options.stateDir, h.lanes[0].options.stateDir);
+  assert.equal(options.nativeBackends, h.lanes[0].options.nativeBackends);
   assert.deepEqual(h.nativeFileCalls, ['compose', ['assert', h.nativeFileControls]]);
-  assert.equal(h.getService().options.nativeFiles, h.nativeFileControls);
-  assert.equal(Object.hasOwn(h.getService().options, 'allowInjectedNativeFiles'), false);
+  assert.equal(h.lanes[0].options.nativeFiles, h.nativeFileControls);
+  assert.equal(Object.hasOwn(h.lanes[0].options, 'allowInjectedNativeFiles'), false);
   assert.ok(!h.calls.includes('NATIVE_FILE_COMPOSITION_FAILED')); assert.ok(h.getWindow());
 });
 
 test('NS-20: a native file composition failure leaves native files unavailable and keeps its detail main-private', async () => {
   const h = await harness({ nativeFileComposition: 'fails' }); await tick(); await tick();
   assert.deepEqual(h.nativeFileCalls, ['compose']);
-  assert.equal(h.getService().options.nativeFiles, null);
+  assert.equal(h.lanes[0].options.nativeFiles, null);
   const incident = h.incidents.find(event => event.reason === 'NATIVE_FILE_COMPOSITION_FAILED');
   assert.equal(incident.stage, 'startup'); assert.equal(incident.severity, 'warning'); assert.equal(Object.hasOwn(incident, 'message'), false);
   assert.deepEqual(Object.keys(incident.context), ['nativePrivate']);
@@ -465,7 +529,7 @@ test('NS-20: a native file composition defect (for example an extra policies key
 test('committed busy close fences new IPC before media drains; Keep leaves the registration usable', async () => {
   for (const response of [0, 1]) {
     const h = await harness(), read = h.channel('snapshot');
-    h.service.snapshot = () => 'open'; h.service.busy = true;
+    h.service.snapshot = () => 'open'; h.lanes[0].busy = true;
     h.window.close(); h.closeChoice.resolve({ response }); await tick();
     const reply = await read();
     if (response === 0) {
@@ -533,7 +597,7 @@ test('a trusted rejection diagnostic settling after close is observed before the
 test('failed busy Cancel cannot strand a fenced window or become a successful session after a later drain', async () => {
   for (const retryFails of [false, true]) {
     const h = await harness(), action = deferred(), retry = deferred(); let attempts = 0;
-    h.service.busy = true; h.service.snapshot = () => action.promise;
+    h.lanes[0].busy = true; h.service.snapshot = () => action.promise;
     h.service.cancelCurrent = () => (++attempts === 1 ? h.drained : retry).promise;
     h.service.getRuntimeInformation = () => 'open';
     const lateRead = h.channel('runtime-information'), admitted = h.channel('snapshot')();
@@ -554,3 +618,60 @@ test('failed busy Cancel cannot strand a fenced window or become a successful se
     assert.deepEqual(h.calls.filter(item => Array.isArray(item) && item[0] === 'closed'), [['closed', 'failed']]);
   }
 });
+
+test('Windows composes independent owners and tools with shared storage, journals and one capability cache', async () => {
+  const running = [], holding = new Map();
+  const h = await harness({ toolRunner: name => {
+    const child = deferred();
+    running.push(name);
+    holding.set(name, child);
+    return child.promise;
+  } });
+  const [encode, remux] = h.lanes;
+  assert.notEqual(encode, remux);
+  assert.equal(h.operationControls.length, 2);
+  assert.equal(h.operationControls[0].runtime, h.operationControls[1].runtime);
+  assert.notEqual(h.operationControls[0].run, h.operationControls[1].run);
+  assert.equal(encode.options.run, h.operationControls[0].run);
+  assert.equal(remux.options.run, h.operationControls[1].run);
+  assert.equal(encode.options.workspaceStorage, remux.options.workspaceStorage);
+  assert.equal(encode.options.operationStorage, remux.options.operationStorage);
+  assert.equal(encode.options.outputAccess, remux.options.outputAccess);
+  assert.equal(encode.diagnostics, remux.options.diagnostics);
+  assert.equal(encode.provenanceJournal, remux.options.provenanceJournal);
+  assert.equal(encode.options.nativeBackends, h.getNativeFileOptions().nativeBackends);
+  assert.equal(remux.options.nativeBackends, undefined);
+  assert.equal(remux.options.rememberFolders, false);
+
+  assert.equal(h.calls.includes('capabilities'), false);
+  const prepared = await h.channel('prepare-remux')({});
+  assert.equal(prepared.ok, true, prepared.error?.message);
+  assert.equal(prepared.value.workspaces.remux.phase, 'ready');
+  assert.equal(h.calls.includes('capabilities'), false);
+  const first = await h.channel('capabilities')();
+  const cached = await h.channel('capabilities')();
+  assert.deepEqual(first, cached);
+  assert.equal(h.calls.filter(call => call === 'capabilities').length, 1);
+
+  const tasks = [encode.options.run('e1', []), encode.options.run('e2', []), remux.options.run('r1', []), remux.options.run('r2', [])];
+  await tick();
+  assert.deepEqual(running, ['e1', 'e2', 'r1']);
+  holding.get('r1').resolve();
+  await tick();
+  assert.deepEqual(running, ['e1', 'e2', 'r1', 'r2']);
+  for (const child of holding.values()) child.resolve();
+  await Promise.all(tasks);
+});
+
+for (const linuxSwitch of ['linux-product-candidate', 'linux-ordinary-cpu-candidate', 'linux-remux-candidate', 'linux-unified-candidate']) {
+  test('Linux ' + linuxSwitch + ' keeps its own shell and legacy command scope', async () => {
+    const h = await harness({ linuxSwitch });
+    assert.equal(h.lanes.length, 1);
+    assert.equal(h.getIpcOptions().service, h.lanes[0]);
+    assert.equal(h.operationControls.length, 0);
+    assert.deepEqual(h.nativeFileCalls, []);
+    assert.equal(h.hasChannel('input-files'), false);
+    assert.equal(h.hasChannel('select-workspace'), false);
+    assert.equal(h.hasChannel('input-folder'), true);
+  });
+}

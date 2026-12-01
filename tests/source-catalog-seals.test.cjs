@@ -44,3 +44,30 @@ test('a linked/nonregular resource, path escape or incomplete pin set remains re
   fs.renameSync(path.join(h.root, 'src/module-0.cjs'), path.join(h.root, 'src/saved.cjs'));
   fs.mkdirSync(path.join(h.root, 'src/module-0.cjs')); assert.equal(verifySourceCatalogSeals(h.pins, h.root), false);
 });
+
+test('the two exact locale assets are raw-byte sealed without admitting sibling or traversing UI paths', () => {
+  const h = fixture();
+  const ui = path.join(h.root, 'ui');
+  fs.mkdirSync(ui);
+  const locale = Buffer.from('locale bytes\r\n');
+  const catalog = Buffer.from('catalog bytes\r\n');
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  const localeFile = path.join(ui, 'locale.js'), catalogFile = path.join(ui, 'locale-catalog.js');
+  fs.writeFileSync(localeFile, locale);
+  fs.writeFileSync(catalogFile, catalog);
+  fs.writeFileSync(path.join(ui, 'locale-extra.js'), locale);
+  const pins = { ...h.pins, 'ui/locale.js': digest(locale), 'ui/locale-catalog.js': digest(catalog) };
+  assert.equal(verifySourceCatalogSeals(pins, h.root), true);
+  assert.equal(verifySourceCatalogSeals(h.pins, h.root), true);
+  for (const relative of ['ui/locale-extra.js', 'ui/../ui/locale.js', 'ui\\locale.js', 'ui/Locale.js', 'ui/locale.js\n']) {
+    assert.equal(verifySourceCatalogSeals({ ...pins, [relative]: digest(locale) }, h.root), false, relative);
+  }
+  for (const [file, bytes] of [[localeFile, locale], [catalogFile, catalog]]) {
+    const tampered = Buffer.from(bytes);
+    tampered[0] ^= 1;
+    fs.writeFileSync(file, tampered);
+    assert.equal(verifySourceCatalogSeals(pins, h.root), false);
+    fs.writeFileSync(file, bytes);
+    assert.equal(verifySourceCatalogSeals(pins, h.root), true);
+  }
+});

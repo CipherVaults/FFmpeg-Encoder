@@ -5,7 +5,7 @@ const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
-const { selectVideo, outputPixelFormat, classifyColor } = require('./media.cjs');
+const { PROFILES, selectVideo, outputPixelFormat, classifyColor } = require('./media.cjs');
 const { resolveCatalogSettings, catalogProfile, describeCatalogRecipe, catalogCapability } = require('./encoder-catalog.cjs');
 const { VENDOR_PROFILES, VENDOR_MESSAGES, vendorPixelFormat } = require('./vendor-profiles.cjs');
 const { createVendorTwinCommand, overlayVendorArgs, vendorArgsHash } = require('./vendor-encode.cjs');
@@ -33,6 +33,7 @@ const { checkCapabilities } = require('./capabilities.cjs');
 const { projectVendorCapabilities, failedVendorCapabilities } = require('./vendor-capabilities.cjs');
 const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
 const { createOutputId, classifyMarker, historicalSuffix, ProvenanceJournal, generationDescriptionOf } = require('./provenance.cjs');
+const { BatchResultHistory } = require('./batch-result-history.cjs');
 const { readFileStamp, readSourceIdentity, sameStamp, sameIdentity, assertIdentityMatches, assessCompletedSource } = require('./source-identity.cjs');
 const { StorageEligibility } = require('./storage-eligibility.cjs');
 const { InspectionCache } = require('./inspection-cache.cjs');
@@ -44,6 +45,8 @@ const { Preferences } = require('./preferences.cjs');
 const { DiagnosticJournal } = require('./diagnostics.cjs');
 const { AppSettings } = require('./app-settings.cjs');
 const { OperationDraft } = require('./operation-draft.cjs');
+const { OBS_METHOD, requireObsPublication } = require('./remux-obs-copy.cjs');
+const { assertOutsideStage, inputEntries, intakeOptions, selectedInputFiles } = require('./workbench-intake.cjs');
 const { prepareRemuxItem, setRemuxOmissions, setRemuxAudioChoices, requireRemuxGrants,
   installRemuxDecisions, installRemuxAudioChoices, remuxOutputName } = require('./remux-workspace.cjs');
 const { remuxProbeFingerprint } = require('./remux-validation.cjs');
@@ -212,14 +215,20 @@ function id(value) {
 function notCancelled(signal) { if (signal?.aborted) throw fail('CANCELLED', 'Preparation cancelled.'); }
 const sharedFailure = isSharedToolFailure;
 
+function withPreparedSourceSize(item, entry) {
+  const sizeBytes = Number(entry?.fingerprint?.size);
+  return item.summary && Number.isSafeInteger(sizeBytes) && sizeBytes > 0
+    ? { ...item, summary: { ...item.summary, sizeBytes } } : item;
+}
+
 class EncoderService extends EventEmitter {
   #vendorBindings = new Map();
   constructor({ ffmpeg, ffprobe, stateDir, run = runTool, inspect = inspectInput, verify = validateOutput, capabilities = checkCapabilities, vendorCapabilities = null,
-    inspectionCache, storageEligibility, inspectionWorkers = 2, provenanceJournal, preferences, diagnostics, appSettings, outputAccess, runtimeIdentity = null, discoverBackends = null, nativeBackends = null,
+    inspectionCache, inspectionCacheOwner = null, storageEligibility, inspectionWorkers = 2, provenanceJournal, preferences, diagnostics, appSettings, outputAccess, batchResults = null, runtimeIdentity = null, discoverBackends = null, nativeBackends = null,
     operationQualifications = null, operationEvidenceBudget = null, operationEnvironment = null, operationDeadlineMs = 120000,
     operationRuntime = null, operationStorage = null, operationTelemetry = false, usesProportionalEncodeBudget = null,
     remuxOperations = null, hdrOperations = null, encodePreservationOperations = null,
-    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null }) {
+    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null, workspaceStorage = null, rememberFolders = true }) {
     super();
     if (![1, 2].includes(inspectionWorkers)) throw new TypeError('Inspection workers must be one or two.');
     // Main composes native file controls once (record 37). Only tests may pass
@@ -231,6 +240,8 @@ class EncoderService extends EventEmitter {
     Object.assign(this, { ffmpeg, ffprobe, stateDir, run, inspect, verify, capabilities, vendorCapabilities });
     if (ordinaryJobGuard !== null && typeof ordinaryJobGuard !== 'function') throw new TypeError('Ordinary guard must be main-owned callable.');
     this.ordinaryJobGuard = ordinaryJobGuard;
+    this.workspaceStorage = workspaceStorage;
+    this.rememberFolders = rememberFolders;
     this.vendorAdapters = vendorAdapters;
     this.inspectionWorkers = inspectionWorkers;
     this.folders = new Map();
@@ -241,6 +252,8 @@ class EncoderService extends EventEmitter {
     this.startedAt = 0;
     this.finishedAt = 0;
     this.preparationFailure = null;
+    if (inspectionCacheOwner !== null && typeof inspectionCacheOwner !== 'function') throw new TypeError('Invalid cache owner.');
+    this.inspectionCacheOwner = inspectionCacheOwner;
     this.inspectionCache = inspectionCache;
     this.cacheInjected = inspectionCache !== undefined;
     this.cacheWarning = null;
@@ -262,6 +275,7 @@ class EncoderService extends EventEmitter {
     this.appSettingsMutations = new Set();
     this.runtimeVersions = {};
     this.outputAccess = outputAccess || null;
+    this.batchResults = batchResults === true ? new BatchResultHistory(this.diagnostics) : batchResults;
     // Main supplies this only after checking the pinned runtime pair. Existing
     // direct mocks remain null; this field does not itself qualify a new path.
     this.runtimeIdentity = runtimeIdentity;
@@ -441,8 +455,11 @@ class EncoderService extends EventEmitter {
       if (['unsupported', 'provenance-issue'].includes(item.status)) counts.failed++;
       else if (Object.hasOwn(counts, item.status)) counts[item.status]++;
     }
-    const items = VENDOR_PROFILES.some(profile => profile.id === this.state.settings?.profileId)
-      ? this.state.items.map(vendorPublicItem) : this.state.items;
+    const vendor = VENDOR_PROFILES.some(profile => profile.id === this.state.settings?.profileId);
+    const items = this.state.items.map(item => {
+      const snapshotItem = vendor ? vendorPublicItem(item) : item;
+      return withPreparedSourceSize(snapshotItem, this.plan?.entries?.get(item.id));
+    });
     return clone({ ...this.state, items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
   }
   emitState() {
@@ -565,12 +582,12 @@ class EncoderService extends EventEmitter {
     if (!this.nativeOperation || !['native-checking', 'cancelling'].includes(this.state.phase)) throw fail('NATIVE_MEDIA_ADMISSION_REFUSED', 'Only the current native operation may retain initialization evidence.');
     return retainNativeInitialization({ store: await this.operationStore(), report });
   }
-  begin(phase) {
+  begin(phase, queuedFileIds = []) {
     this.controller = new AbortController();
     this.preparationFailure = null;
     this.startedAt = Date.now();
     this.finishedAt = 0;
-    this.state = { ...this.state, phase, batchId: randomUUID(), progress: null, preparation: null, error: null };
+    this.state = { ...this.state, phase, batchId: randomUUID(), queuedFileIds, progress: null, preparation: null, error: null };
     this.emitState();
     return this.controller.signal;
   }
@@ -663,14 +680,29 @@ class EncoderService extends EventEmitter {
     return this.mutatePreferences(async () => {
       await this.initializePreferences();
       const canonical = await fs.realpath(folder);
+      assertOutsideStage(canonical);
       if (!(await fs.stat(canonical)).isDirectory()) throw fail('INVALID_FOLDER', 'Select a directory.');
       for (const [key, entry] of this.folders) if (entry.role === role) this.folders.delete(key);
       const token = randomUUID();
       this.folders.set(token, { path: canonical, role });
       this.rememberedFolders[role] = { id: token, path: canonical, available: true };
-      await this.preferences.rememberFolder(role, canonical);
+      if (this.rememberFolders) await this.preferences.rememberFolder(role, canonical);
       this.invalidatePlan();
       return { id: token, path: canonical };
+    });
+  }
+
+  registerInputFiles(paths) {
+    return this.mutatePreferences(async () => {
+      await this.initializePreferences();
+      const selection = await selectedInputFiles(paths);
+      const token = randomUUID();
+      for (const [key, entry] of this.folders) if (entry.role === 'input') this.folders.delete(key);
+      this.folders.set(token, { ...selection, role: 'input' });
+      const input = { id: token, path: selection.path, kind: 'files', count: selection.files.length };
+      this.rememberedFolders.input = { ...input, available: true };
+      this.invalidatePlan();
+      return input;
     });
   }
 
@@ -828,6 +860,12 @@ class EncoderService extends EventEmitter {
   }
 
   async initializeInspectionCache(signal) {
+    if (this.inspectionCacheOwner) {
+      const observed = await this.inspectionCacheOwner(signal);
+      this.inspectionCache = observed.cache;
+      this.cacheWarning = observed.warning;
+      return;
+    }
     if (this.cacheInjected) return;
     if (this.cacheInitialization) return this.cacheInitialization;
     this.cacheInitialization = (async () => { try {
@@ -974,11 +1012,12 @@ class EncoderService extends EventEmitter {
     const file = path.join(input.path, item.name);
     const preparedPlan = this.plan;
     const inspectionOnly = preparedPlan.inspectionOnly?.has(item.name);
+    const unsupportedPicked = preparedPlan.unsupportedPicked?.has(item.name);
     const standaloneMp3 = preparedPlan.operation === 'remux' && path.extname(file).toLowerCase() === '.mp3'
       && this.remuxOperations?.allowsStandaloneMp3?.(preparedPlan.draft.fileRequest(item.id).target) === true;
     const recognizeGeneratedMp3 = path.extname(file).toLowerCase() === '.mp4'
       && this.remuxOperations?.allowsStandaloneMp3?.('mp4') === true;
-    let destination = inspectionOnly ? null : path.join(output.path, item.outputName);
+    let destination = inspectionOnly || unsupportedPicked ? null : path.join(output.path, item.outputName);
     if (this.plan.draft) item.operationRequest = this.plan.draft.fileRequest(item.id);
     let inspectionDiagnostic, nativePrivate = null, pendingPreparedReady = null;
     const onStage = detail => {
@@ -988,6 +1027,12 @@ class EncoderService extends EventEmitter {
       this.emitState();
     };
     try {
+      if (unsupportedPicked) {
+        item.status = 'unsupported';
+        item.reason = 'This file could not be prepared for the requested operation.';
+        item.reasonCode = 'UNSUPPORTED_INPUT_EXTENSION';
+        return;
+      }
       const baseline = this.plan.baseline.get(item.name);
       // A host may identify otherwise unlisted files for explanation only. This
       // branch never reaches source overrides, remux planning or a destination.
@@ -1109,7 +1154,7 @@ class EncoderService extends EventEmitter {
       if (!inspection.color.supported && inspection.color.classification === 'hdr' && this.hdrOperations) {
         const resolveTransformDestination = deferredSdrDestination ? async descriptor => {
           notCancelled(signal);
-          item.outputName = encodeOutputName(item.name, profile.suffix, descriptor);
+          item.outputName = encodeOutputName(path.basename(item.name), profile.suffix, descriptor);
           const candidate = path.join(output.path, item.outputName);
           if (path.dirname(candidate) !== path.resolve(output.path)) throw fail('INVALID_OUTPUT_NAME', 'The derived output must stay directly inside the selected output folder.');
           if (!await checkDestination(candidate)) return null;
@@ -1350,14 +1395,14 @@ class EncoderService extends EventEmitter {
   }
 
   async prepareBatch(request) {
-    objectKeys(request, ['inputFolderId', 'outputFolderId', 'settings', ...(Object.hasOwn(request || {}, 'batchOverrides') ? ['batchOverrides'] : [])]);
+    objectKeys(request, ['inputFolderId', 'outputFolderId', 'settings', ...intakeOptions(request), ...(Object.hasOwn(request || {}, 'batchOverrides') ? ['batchOverrides'] : [])]);
     return this.prepareSourceBatch(request, 'encode');
   }
 
   setRemuxAudioChoices(request) { return setRemuxAudioChoices.call(this, request); }
 
   async prepareRemuxBatch(request) {
-    objectKeys(request, ['inputFolderId', 'outputFolderId', 'target']);
+    objectKeys(request, ['inputFolderId', 'outputFolderId', 'target', ...intakeOptions(request)]);
     if (!['matroska', 'mp4', 'mov'].includes(request.target)) throw fail('INVALID_REMUX_REQUEST', 'Choose a supported container; Remux is Full-only.');
     if (!this.remuxOperations) throw fail('REMUX_CONTROLS_UNAVAILABLE', 'Remux is unavailable without its trusted route policy.');
     return this.prepareSourceBatch(request, 'remux');
@@ -1445,29 +1490,42 @@ class EncoderService extends EventEmitter {
         await this.verifyFolders();
         if (native) await requireNativeOutputFolder(this.plan.output);
         await this.initializeInspectionCache(signal);
-        const entries = await fs.readdir(input.path, { withFileTypes: true });
+        const entries = await inputEntries(input, request.includeSubfolders === true, signal);
         const discoverMp3 = remux && this.remuxOperations?.allowsStandaloneMp3?.(request.target) === true;
         const allowedExtensions = remux ? REMUX_EXTENSIONS : EXTENSIONS;
+        const sortByName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: false }) || a.name.localeCompare(b.name);
         let files = entries.filter(entry => {
           const extension = path.extname(entry.name).toLowerCase();
           return (entry.isFile() || entry.isSymbolicLink()) && (allowedExtensions.has(extension) || discoverMp3 && extension === '.mp3');
-        })
-          .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: false }) || a.name.localeCompare(b.name));
+        }).sort(sortByName);
         // Never append a diagnostic file to a normal batch; a host's fallback
         // cannot change admission, output naming or selection of existing files.
         if (!files.length && remux && this.discoverInspectionOnly) {
           files = this.discoverInspectionOnly(entries, request.target);
           if (files.length) this.plan.inspectionOnly = new Set(files.map(entry => entry.name));
         }
-        if (!files.length) throw fail('NO_INPUTS', discoverMp3 ? 'No supported top-level video or standalone MP3 files were found.' : 'No supported top-level video files were found.');
+        if (!files.length) {
+          if (input.files || request.includeSubfolders) throw fail('NO_INPUTS', 'The selected files contain no supported input for this operation.');
+          throw fail('NO_INPUTS', discoverMp3 ? 'No supported top-level video or standalone MP3 files were found.' : 'No supported top-level video files were found.');
+        }
+        // Explicit picks stay visible. Additional rows can explain refusal,
+        // but cannot enter media inspection or acquire Start authority.
+        if (input.files && files.length < entries.length) {
+          const included = new Set(files.map(entry => entry.name));
+          const refused = entries.filter(entry => !included.has(entry.name));
+          this.plan.unsupportedPicked = new Set(refused.map(entry => entry.name));
+          files = [...files, ...refused].sort(sortByName);
+        }
         await this.captureBaseline(files, signal);
-        if (sameFolder) {
-          const candidate = [...this.plan.baseline.values()].find(entry => entry.identity);
+        const besideSource = [...this.plan.baseline.values()].find(entry => entry.identity && path.relative(output.path, path.dirname(entry.identity.canonicalPath)) === '');
+        if (sameFolder || besideSource) {
+          this.plan.sameFolder = true;
+          const candidate = besideSource || [...this.plan.baseline.values()].find(entry => entry.identity);
           const storage = candidate && await this.storageEligibility.check(candidate.identity.canonicalPath, candidate.identity, { signal });
           if (!storage?.eligible) throw fail('SAME_FOLDER_STORAGE', 'Output beside originals requires verified local fixed NTFS storage. Choose a distinct output folder for this storage.');
         }
         const profile = remux || native ? null : catalogProfile(settings.profileId);
-        this.state.items = files.map(entry => ({ id: randomUUID(), name: entry.name, outputName: this.plan.inspectionOnly?.has(entry.name) ? '' : remux ? remuxOutputName(entry.name, request.target) : encodeOutputName(entry.name, native ? native.token.request.profileId : profile.suffix), status: 'pending', reason: '', reencodeAuthorized: false }));
+        this.state.items = files.map(entry => ({ id: randomUUID(), name: entry.name, outputName: this.plan.inspectionOnly?.has(entry.name) || this.plan.unsupportedPicked?.has(entry.name) ? '' : remux ? remuxOutputName(entry.name, request.target) : encodeOutputName(path.basename(entry.name), native ? native.token.request.profileId : profile.suffix), status: 'pending', reason: '', reencodeAuthorized: false }));
         draft?.addSources(this.state.items.map(item => ({ fileId: item.id, identityRevision: 0 })));
         this.state.operationDraft = draft ? draft.snapshot() : null;
         this.state.preparation = { total: files.length, resolved: 0, reused: 0, inspected: 0, active: 0, workers: [], stage: 'identity', fileId: null,
@@ -1566,7 +1624,7 @@ class EncoderService extends EventEmitter {
     plan.settings = settings; this.state.settings = settings;
     plan.encodingSettingsStale = false; this.state.encodingSettingsStale = false;
     const profile = catalogProfile(settings.profileId);
-    for (const item of this.state.items) item.outputName = encodeOutputName(item.name, profile.suffix);
+    for (const item of this.state.items) item.outputName = this.plan.unsupportedPicked?.has(item.name) ? '' : encodeOutputName(path.basename(item.name), profile.suffix);
     return this.reprepareDraft();
   }
   async reprepareDraft({ remuxDecisions = null, remuxAudioChoices = null, encodePreservationDecisions = null } = {}) {
@@ -1589,10 +1647,10 @@ class EncoderService extends EventEmitter {
     if (remux) {
       this.remuxOperations.invalidate(); this.plan.remuxGrants.clear(); this.plan.remuxCandidates.clear(); this.plan.remuxFacts.clear();
       this.plan.remuxAudioOffers.clear(); this.plan.remuxAudioChoices.clear();
-      for (const item of this.state.items) item.outputName = this.plan.inspectionOnly?.has(item.name) ? '' : remuxOutputName(item.name, this.plan.draft.fileRequest(item.id).target);
+      for (const item of this.state.items) item.outputName = this.plan.inspectionOnly?.has(item.name) || this.plan.unsupportedPicked?.has(item.name) ? '' : remuxOutputName(item.name, this.plan.draft.fileRequest(item.id).target);
     } else {
       const profile = catalogProfile(this.plan.settings.profileId);
-      for (const item of this.state.items) item.outputName = encodeOutputName(item.name, profile.suffix);
+      for (const item of this.state.items) item.outputName = this.plan.unsupportedPicked?.has(item.name) ? '' : encodeOutputName(path.basename(item.name), profile.suffix);
     }
     this.state.operationDraft = this.plan.draft.snapshot();
     for (const item of this.state.items) {
@@ -1695,6 +1753,7 @@ class EncoderService extends EventEmitter {
       let entry;
       try {
         const identity = await readFileStamp(pathname);
+        if (path.relative(pathname, identity.canonicalPath) !== '') throw fail('UNSAFE_SOURCE', 'A source path resolves through a link. Choose the original location.');
         entry = { identity };
         const key = `${identity.dev}:${identity.ino}`;
         if (identity.ino !== '0' && identity.dev !== '0') {
@@ -1878,6 +1937,36 @@ class EncoderService extends EventEmitter {
     return entry.encodeControls;
   }
 
+  workspaceCanPrepare(request) {
+    const settings = request && Object.getOwnPropertyDescriptor(request, 'settings')?.value;
+    const profileId = settings && Object.getOwnPropertyDescriptor(settings, 'profileId')?.value;
+    return Boolean(this.capabilityResult && PROFILES.some(profile => profile.id === profileId));
+  }
+
+  #workspaceEntry(entry) {
+    if (!this.workspaceStorage || !entry || typeof entry.file !== 'string' || typeof entry.destination !== 'string'
+        || !entry.fingerprint?.dev || !entry.fingerprint.ino || entry.fingerprint.dev === '0' || entry.fingerprint.ino === '0'
+        || entry.file.split(path.sep).some(segment => segment.toLowerCase().startsWith('.ffmpeg-encoder-'))) return false;
+    if (this.plan.operation === 'remux') return Boolean(entry.remux && entry.qualificationSelection);
+    return this.plan.operation === 'encode' && !entry.native && !entry.vendor && !entry.hdr && !entry.encodePreservation
+      && !entry.subRipRange && !entry.aacPacketRange && !entry.chapterRange;
+  }
+
+  // This projection carries only main-owned claims. The ordinary Start path
+  // still validates the request and approves each selected file before Begin.
+  workspaceWriteClaims(request) {
+    const ids = request && Object.getOwnPropertyDescriptor(request, 'fileIds')?.value;
+    if (!Array.isArray(ids) || !ids.length || ids.length > this.state.items.length) return null;
+    const claims = [];
+    for (const id of ids) {
+      if (typeof id !== 'string') return null;
+      const entry = this.plan?.entries?.get(id);
+      if (!this.#workspaceEntry(entry)) return null;
+      claims.push({ source: entry.file, destination: entry.destination, identity: String(entry.fingerprint.dev) + ':' + String(entry.fingerprint.ino) });
+    }
+    return claims;
+  }
+
   startBatch(request) {
     objectKeys(request, ['planId', 'fileIds']);
     this.requireIdle();
@@ -1914,13 +2003,26 @@ class EncoderService extends EventEmitter {
       this.plan.queueOperationSnapshot = this.plan.draft.freezeForQueue({ draftId: draft.id, revision: draft.revision, fileIds: [...selected] });
       this.state.operationDraft = this.plan.draft.snapshot();
     }
-    const signal = this.begin('running');
-    this.taskPromise = this.execute(selected, signal);
+    const observeWorkspace = Boolean(this.workspaceWriteClaims(request));
+    const queuedFileIds = this.state.items.filter(item => selected.has(item.id)).map(item => item.id);
+    const signal = this.begin('running', queuedFileIds);
+    this.taskPromise = this.execute(selected, signal, observeWorkspace);
     return this.snapshot();
   }
 
-  async execute(selected, signal) {
+  async execute(selected, signal, observeWorkspace = false) {
     let stoppedByFailure = false;
+    const operation = this.plan?.operation === 'remux' ? 'remux' : 'encode';
+    const batchId = this.state.batchId;
+    const record = event => this.recordIncident(event);
+    let resultStarted = false;
+    if (this.batchResults) {
+      try {
+        resultStarted = await this.batchResults.started(record, { batchId, operation, selectedCount: selected.size });
+      } catch {
+        this.state.diagnosticWarning = 'The batch result could not be saved to Activity.';
+      }
+    }
     try {
       for (const item of this.state.items.filter(entry => selected.has(entry.id))) {
         if (signal.aborted) break;
@@ -1932,7 +2034,7 @@ class EncoderService extends EventEmitter {
           continue;
         }
         let stage, muxerStage, resolveStageSeal, restorationBytes = 0, checkingAacRestoration = false;
-        let ordinaryGuard = null, ordinaryGuardClosureFailure = false;
+        let ordinaryGuard = null, ordinaryGuardClosureFailure = false, workspaceGuard = null;
         let invocationId;
         let publishedIdentity;
         let encoderProgress;
@@ -1983,7 +2085,20 @@ class EncoderService extends EventEmitter {
           const protectedReceipt = qualified || requireEncodePreservation.call(this, entry);
           operationController = qualified ? new AbortController() : null;
           const baseJobSignal = operationController ? AbortSignal.any([signal, operationController.signal]) : signal;
-          const jobSignal = ordinaryGuard ? AbortSignal.any([baseJobSignal, ordinaryGuard.signal]) : baseJobSignal;
+          if (observeWorkspace) {
+            const owner = entry.remux ? 'remux' : 'encode';
+            // For retained evidence use the actual production storage root.
+            // Its independent job reservation and evidence verification follow.
+            const auxiliaryDirectory = qualified && this.operationStorage
+              ? path.join(this.stateDir, 'operation-evidence') : this.stateDir;
+            if (qualified && this.operationStorage) await this.operationStore();
+            workspaceGuard = await this.workspaceStorage.enter({ operation: owner, outputDirectory: this.plan.output,
+              auxiliaryDirectory, signal, evidenceReserveBytes: qualified ? costLimits.evidenceReserveBytes : 0,
+              remux: entry.remux ? { outputReserveBytes: costLimits.outputReserveBytes,
+                evidenceReserveBytes: costLimits.evidenceReserveBytes, maxOutputBytes: qualified.budget.maxOutputBytes,
+                restoration: Boolean(entry.aacTail) } : null });
+          }
+          const jobSignal = AbortSignal.any([baseJobSignal, ...[ordinaryGuard, workspaceGuard].filter(Boolean).map(guard => guard.signal)]);
           // Review/queued time does not consume an active job's cost envelope.
           // Policy/source/runtime freshness is checked independently above.
           const activeDeadline = qualified ? Date.now() + costLimits.executionBudgetMs : null;
@@ -2162,6 +2277,8 @@ class EncoderService extends EventEmitter {
             finally { emittedRemuxStages.delete(entry); }
           }
           if (ordinaryGuard) await ordinaryGuard.onStage(stage);
+          if (workspaceGuard) await workspaceGuard.onStage(stage);
+          notCancelled(jobSignal);
           item.status = 'running';
           const owner = this.state.batchId;
           let lastProgress = 0;
@@ -2264,6 +2381,7 @@ class EncoderService extends EventEmitter {
               item.outputDisposition = { kind: 'stage-unverified', published: false, validationCurrent: false };
               checkingAacRestoration = false;
               restorationBytes = restoration.bytes;
+              if (workspaceGuard) await workspaceGuard.onStage(stage);
               await observeRemuxOutput();
               await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
                 maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
@@ -2511,14 +2629,22 @@ class EncoderService extends EventEmitter {
             requireQualification();
             notCancelled(jobSignal);
           }
+          if (entry.remux && qualified.verificationMethod === OBS_METHOD) {
+            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
+            await requireObsPublication(entry.file, entry.fingerprint, currentStage, entry.operationEvidence, jobSignal);
+            requireQualification();
+            notCancelled(jobSignal);
+          }
           if (entry.mkvAacClock) {
             await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
             await recheckMkvAacStage(stage.file, entry.operationEvidence, jobSignal);
             requireQualification(); notCancelled(jobSignal);
           }
+          if (workspaceGuard) await workspaceGuard.beforePublish();
           const assertCurrent = this.publicationCurrentness?.(entry, qualified);
           const published = await publishOutput(stage, entry.destination, { signal: jobSignal, atomicOnly: this.plan.sameFolder, assertCurrent,
-            ...(entry.remux ? { onProgress: event => advanceRemux(event.stage, event.completed) } : {}) });
+            ...(entry.remux ? { onProgress: event => advanceRemux(event.stage, event.completed) }
+              : workspaceGuard ? { onProgress() {} } : {}) });
           await this.recordIncident({ stage: 'publication', reason: published ? 'OUTPUT_PUBLISHED' : 'OUTPUT_COLLISION', fileId: item.id,
             severity: !published || assessment.kind === 'ctime-only' ? 'warning' : 'info', context: { destination: entry.destination, published, sourceAssessment: assessment } });
           item.status = published ? 'success' : 'skipped';
@@ -2532,6 +2658,8 @@ class EncoderService extends EventEmitter {
           if (published) {
             try {
               publishedIdentity = await readPublishedOutputIdentity(stage);
+              const verifiedBytes = Number(publishedIdentity.size);
+              if (Number.isSafeInteger(verifiedBytes) && verifiedBytes > 0) item.outputDisposition.bytes = verifiedBytes;
               await this.provenanceJournal.recordPublished(entry.outputId, publishedIdentity);
             }
             catch (error) {
@@ -2548,7 +2676,8 @@ class EncoderService extends EventEmitter {
         } catch (error) {
           if (remuxFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(remuxFailure, error);
           if (storageFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(storageFailure, error);
-          if (operationExpired && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') {
+          if (workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(workspaceGuard.failure, error);
+          if (operationExpired && !workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') {
             error = Object.assign(fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline. No unvalidated output was published.'),
               { cause: error, evidenceDirectory: error.evidenceDirectory, evidenceReceipt: error.evidenceReceipt,
                 ...diagnosticStderr(error), sourceIdentityDiagnostic: error.sourceIdentityDiagnostic });
@@ -2574,7 +2703,9 @@ class EncoderService extends EventEmitter {
               exitCode: error.exitCode, signal: error.exitSignal ?? error.signal, evidenceDirectory: error.evidenceDirectory,
               evidenceFailure: error.evidenceReceipt?.failure, ...(vendorFailure ? { nativePrivate: vendorFailure.nativePrivate } : {}) } });
           if (item.status === 'cancelled') break;
-          if (sharedFailure(error)) { stoppedByFailure = true; this.state.error = item.reason; break; }
+          if (sharedFailure(error) || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
+            stoppedByFailure = true; this.state.error = item.reason; break;
+          }
         } finally {
           if (entry.subRipRange && item.outputDisposition?.published !== true) delete item.subtitleChanges;
           if (entry.aacPacketRange && item.outputDisposition?.published !== true) delete item.aacRangeEdges;
@@ -2656,6 +2787,10 @@ class EncoderService extends EventEmitter {
               failure: { code: error.code || 'OPERATION_STORAGE_UNAVAILABLE', message: error.message } };
               item.evidenceWarning = 'Retained evidence accounting is incomplete: ' + error.message; }
           }
+          if (workspaceGuard) {
+            try { await workspaceGuard.close(); }
+            catch (error) { stoppedByFailure = true; this.state.error = error.message; }
+          }
           if (entry.vendor && ['failed', 'cancelled'].includes(item.status)) item.reason = vendorRefusal({ code: item.reasonCode }).reason;
           await this.recordIncident({ stage: 'publication', reason: 'JOB_DISPOSITION', fileId: item.id, context: {
             name: item.name, outputName: item.outputName, settings: this.plan.settings,
@@ -2694,8 +2829,18 @@ class EncoderService extends EventEmitter {
         for (const entry of this.plan.entries.values()) { entry.selection = null; entry.contract = null; }
         this.plan.nativeSelection = null;
       }
+      const finishedAt = Date.now();
+      if (resultStarted) {
+        try {
+          await this.batchResults.finished(record, { batchId, operation, selected, phase: terminalPhase,
+            elapsedSeconds: (finishedAt - this.startedAt) / 1000,
+            items: this.state.items.map(item => withPreparedSourceSize(item, this.plan.entries.get(item.id))), draft: this.state.operationDraft });
+        } catch {
+          this.state.diagnosticWarning = 'The batch result could not be saved to Activity.';
+        }
+      }
       this.state.phase = terminalPhase;
-      this.finishedAt = Date.now();
+      this.finishedAt = finishedAt;
       this.emitState();
     }
   }

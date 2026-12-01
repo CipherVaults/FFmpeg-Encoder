@@ -113,7 +113,7 @@ test('regular Windows disjoint MP4 routes select once from the complete original
 
 test('regular Windows selects the combined Matroska route only for the complete original layout', () => {
   const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA } = require('../src/remux-windows-chapters.cjs');
-  const routes = REGULAR_WINDOWS_REMUX_POLICIES.filter(route => route.inputFamily === 'matroska' && route.target === 'matroska');
+  const routes = REGULAR_WINDOWS_REMUX_POLICIES.filter(route => [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(route.sourceEnvelope));
   const chapters = [0, 1].map(index => ({ id: index + 1, time_base: '1/1000000000',
     start: index * 1000000000, end: (index + 1) * 1000000000, tags: { title: 'Chapter ' + (index + 1) } }));
   const video = source({ family: 'matroska', audio: false });

@@ -1,0 +1,195 @@
+'use strict';
+
+const path = require('node:path');
+
+const EVENTS = Object.freeze({
+  start: 'BATCH_RESULT_STARTED',
+  files: 'BATCH_RESULT_FILES',
+  finish: 'BATCH_RESULT_FINISHED',
+});
+const COUNTS = ['success', 'failed', 'blocked', 'skipped', 'cancelled', 'unprocessed'];
+const PHASES = ['completed', 'failed', 'cancelled'];
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const FILES_PER_RECORD = 8;
+const RECENT_BATCH_LIMIT = 50;
+const SESSION_GRANT_LIMIT = 512;
+const positive = value => Number.isSafeInteger(value) && value > 0;
+const natural = value => Number.isSafeInteger(value) && value >= 0;
+const uuid = value => typeof value === 'string' && UUID.test(value);
+const invalid = (code, message) => Object.assign(new Error(message), { code });
+
+function displayName(name) {
+  if (typeof name !== 'string') return '';
+  // The intake layer may present relative subfolder labels. Keep those, while
+  // reducing absolute names to their final component. Never archive a location.
+  const relative = path.win32.isAbsolute(name) || path.posix.isAbsolute(name) || /^[A-Za-z]:/.test(name)
+    ? path.win32.basename(name) : name;
+  const readable = relative.length > 480 ? path.win32.basename(relative) : relative;
+  return readable.replace(/[\x00-\x1f\x7f]/g, '\ufffd').slice(0, 480);
+}
+
+function fileRow(item, selected, ranges, operation) {
+  const status = COUNTS.includes(item.status) ? item.status : 'blocked';
+  const published = item.status === 'success' && item.outputDisposition?.published === true;
+  const range = ranges.get(item.id);
+  return {
+    id: item.id,
+    name: displayName(item.name),
+    outputName: published ? displayName(item.outputName) : '',
+    status,
+    selected: selected.has(item.id),
+    scope: operation === 'remux' || range === null ? 'full' : range && typeof range === 'object' ? 'trim' : 'unknown',
+    originalBytes: positive(item.summary?.sizeBytes) ? item.summary.sizeBytes : null,
+    outputBytes: published && positive(item.outputDisposition?.bytes) ? item.outputDisposition.bytes : null,
+  };
+}
+
+function countsOf(rows) {
+  const counts = Object.fromEntries(COUNTS.map(key => [key, 0]));
+  for (const row of rows) counts[row.status]++;
+  return counts;
+}
+
+function validRow(row) {
+  return row && uuid(row.id) && typeof row.name === 'string' && row.name === displayName(row.name)
+    && typeof row.outputName === 'string' && row.outputName === displayName(row.outputName)
+    && COUNTS.includes(row.status) && typeof row.selected === 'boolean' && ['full', 'trim', 'unknown'].includes(row.scope)
+    && (row.originalBytes === null || positive(row.originalBytes))
+    && (row.outputBytes === null || positive(row.outputBytes) && row.status === 'success');
+}
+
+function groupsOf(events) {
+  const sessions = new Map(), batches = new Map();
+  for (const event of events) {
+    if (['session-interrupted', 'session-end'].includes(event.type)) {
+      sessions.set(event.sessionId, event.type);
+    } else if (Object.values(EVENTS).includes(event.reason) && uuid(event.batchId)) {
+      if (!batches.has(event.batchId)) batches.set(event.batchId, []);
+      batches.get(event.batchId).push(event);
+    }
+  }
+  return { sessions, batches };
+}
+
+function consistent(events, reason) {
+  const matches = events.filter(event => event.reason === reason);
+  if (!matches.length || matches.some(event => event.contextTruncated || event.context?.schema !== 1
+    || JSON.stringify(event.context) !== JSON.stringify(matches[0].context))) return null;
+  return matches[0];
+}
+
+function summaryOf(batchId, events, sessions) {
+  const started = consistent(events, EVENTS.start);
+  if (!started || events.some(event => event.sessionId !== started.sessionId)) return null;
+  const start = started.context;
+  if (!['encode', 'remux'].includes(start.operation) || !positive(start.selectedCount)) return null;
+  const finished = consistent(events, EVENTS.finish);
+  const base = { batchId, operation: start.operation, startedAt: started.at, selectedCount: start.selectedCount };
+  if (!finished) {
+    const disposition = sessions.get(started.sessionId);
+    if (!disposition) return null;
+    return { ...base, at: started.at, phase: disposition === 'session-interrupted' ? 'interrupted' : 'incomplete',
+      elapsedSeconds: null, counts: null, rows: null };
+  }
+  const finish = finished.context;
+  if (!PHASES.includes(finish.phase) || !natural(finish.fileCount) || !natural(finish.chunkCount)
+      || !Number.isFinite(finish.elapsedSeconds) || finish.elapsedSeconds < 0
+      || finish.fileCount < start.selectedCount || finish.chunkCount !== Math.ceil(finish.fileCount / FILES_PER_RECORD)
+      || !COUNTS.every(key => natural(finish.counts?.[key]))
+      || COUNTS.reduce((total, key) => total + finish.counts[key], 0) !== finish.fileCount) return null;
+  return { ...base, at: finished.at, phase: finish.phase, elapsedSeconds: finish.elapsedSeconds,
+    counts: finish.counts, fileCount: finish.fileCount, chunkCount: finish.chunkCount };
+}
+
+function detailsOf(summary, events) {
+  if (summary.rows === null) return summary;
+  const parts = new Map(), ids = new Set();
+  for (const event of events) {
+    if (event.reason !== EVENTS.files) continue;
+    const { schema, index, rows } = event.context || {};
+    if (event.contextTruncated || schema !== 1 || !natural(index) || index >= summary.chunkCount
+        || !Array.isArray(rows) || rows.length !== Math.min(FILES_PER_RECORD, summary.fileCount - index * FILES_PER_RECORD)
+        || rows.some(row => !validRow(row))) return null;
+    if (parts.has(index) && JSON.stringify(parts.get(index)) !== JSON.stringify(rows)) return null;
+    parts.set(index, rows);
+  }
+  if (parts.size !== summary.chunkCount) return null;
+  const rows = [];
+  for (let index = 0; index < summary.chunkCount; index++) {
+    for (const row of parts.get(index)) {
+      if (ids.has(row.id)) return null;
+      ids.add(row.id);
+      rows.push(row);
+    }
+  }
+  const counts = countsOf(rows);
+  if (rows.filter(row => row.selected).length !== summary.selectedCount
+      || COUNTS.some(key => counts[key] !== summary.counts?.[key])) return null;
+  return { ...summary, counts, rows };
+}
+
+class BatchResultHistory {
+  #grants = new Map();
+
+  constructor(journal) { this.journal = journal; }
+
+  async started(record, { batchId, operation, selectedCount }) {
+    const result = await record({ batchId, stage: 'session', reason: EVENTS.start, context: { schema: 1, operation, selectedCount } });
+    return result.persisted === true;
+  }
+
+  async finished(record, { batchId, operation, selected, phase, elapsedSeconds, items, draft }) {
+    const ranges = new Map((draft?.files || []).map(file => [file.fileId, file.request?.range]));
+    const rows = items.map(item => fileRow(item, selected, ranges, operation));
+    const chunkCount = Math.ceil(rows.length / FILES_PER_RECORD);
+    for (let index = 0; index < chunkCount; index++) {
+      const result = await record({ batchId, stage: 'session', reason: EVENTS.files,
+        context: { schema: 1, index, rows: rows.slice(index * FILES_PER_RECORD, (index + 1) * FILES_PER_RECORD) } });
+      if (!result.persisted) return;
+    }
+    const result = await record({ batchId, stage: 'session', reason: EVENTS.finish, context: {
+      schema: 1, phase, elapsedSeconds, fileCount: rows.length, chunkCount, counts: countsOf(rows),
+    } });
+    if (!result.persisted) return;
+    for (const item of items) {
+      const outputId = item.outputAccess?.outputId;
+      if (item.status === 'success' && item.outputDisposition?.published === true && uuid(outputId)) {
+        const reference = batchId + ':' + item.id;
+        this.#grants.delete(reference);
+        this.#grants.set(reference, outputId);
+        if (this.#grants.size > SESSION_GRANT_LIMIT) this.#grants.delete(this.#grants.keys().next().value);
+      }
+    }
+  }
+
+  async list() {
+    const { events, status } = await this.journal.batchResultEvents({ summaries: true });
+    const { sessions, batches } = groupsOf(events);
+    const records = [...batches].map(([batchId, batch]) => summaryOf(batchId, batch, sessions))
+      .filter(Boolean).sort((a, b) => b.at - a.at || a.batchId.localeCompare(b.batchId)).slice(0, RECENT_BATCH_LIMIT);
+    return { records, status };
+  }
+
+  async read(request) {
+    if (!request || typeof request !== 'object' || Reflect.ownKeys(request).length !== 1
+        || !Object.hasOwn(request, 'batchId') || !uuid(request.batchId)) {
+      throw invalid('INVALID_BATCH_RESULT_REQUEST', 'Choose one saved batch ID.');
+    }
+    const { batchId } = request;
+    const { events, status } = await this.journal.batchResultEvents({ batchId });
+    const { sessions, batches } = groupsOf(events);
+    const batch = batches.get(batchId);
+    const summary = batch && summaryOf(batchId, batch, sessions);
+    const details = summary && detailsOf(summary, batch);
+    if (!details) return { result: null, status };
+    const rows = details.rows?.map(row => {
+      // This registry only receives live, main-issued tokens. Recorded data
+      // cannot issue a grant after restart or extend an old token's lifetime.
+      const outputId = this.#grants.get(batchId + ':' + row.id);
+      return { ...row, ...(outputId && row.status === 'success' ? { outputAccess: { outputId } } : {}) };
+    }) ?? null;
+    return { result: { ...details, rows }, status };
+  }
+}
+
+module.exports = { BatchResultHistory, EVENTS };

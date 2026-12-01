@@ -32,7 +32,32 @@ for (const source of catalogues.keys()) {
 test('pathless catalogue comments do not change policy, evidence IDs, device bindings or freezing', () => {
   for (const [source, expected] of catalogues) {
     const value = require(path.join(root, source));
-    assert.equal(createHash('sha256').update(JSON.stringify(value)).digest('hex'), expected);
+    let priorCatalogue = value;
+    if (source === 'src/remux-catalog.cjs') {
+      const { OBS_MKV, OBS_METHOD } = require('../src/remux-obs-copy.cjs');
+      const rows = value.REGULAR_WINDOWS_REMUX_POLICIES;
+      const obs = rows.filter(row => row.sourceEnvelope === OBS_MKV);
+      assert.equal(obs.length, 1);
+      assert.equal(obs[0].verificationMethod, OBS_METHOD);
+      assert.equal(obs[0].target, 'matroska');
+      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-v15:2026-12-01:obs-matroska-resolve-quicktime24');
+      const quicktime = rows.filter(row => Object.hasOwn(row, 'resolve24EvidenceId'));
+      assert.equal(quicktime.length, 1);
+      assert.equal(quicktime[0].inputFamily, 'isobmff');
+      assert.equal(quicktime[0].target, 'mp4');
+      assert.ok(quicktime[0].evidenceIds.includes(quicktime[0].resolve24EvidenceId));
+      assert.notEqual(quicktime[0].resolve24EvidenceId, quicktime[0].resolve60EvidenceId);
+      const predecessorRows = rows.filter(row => row.sourceEnvelope !== OBS_MKV).map(row => {
+        if (row !== quicktime[0]) return row;
+        const { resolve24EvidenceId, ...predecessor } = row;
+        return { ...predecessor, evidenceIds: row.evidenceIds.filter(id => id !== resolve24EvidenceId) };
+      });
+      priorCatalogue = { ...value,
+        REGULAR_WINDOWS_REMUX_POLICIES: predecessorRows,
+        REGULAR_WINDOWS_REMUX_POLICY_ID: 'full-remux-windows-9.1-v13:2026-11-30:resolve-linked-timecode-60fps',
+      };
+    }
+    assert.equal(createHash('sha256').update(JSON.stringify(priorCatalogue)).digest('hex'), expected);
     for (const rows of Object.values(value).filter(Array.isArray)) {
       assert.ok(Object.isFrozen(rows));
       assert.ok(rows.every(row => Object.isFrozen(row) && Object.isFrozen(row.evidenceIds)));

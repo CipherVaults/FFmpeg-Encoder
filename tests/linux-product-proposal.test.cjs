@@ -27,13 +27,16 @@ test('main opt-in is Linux only and uses app-data state by default', () => {
 });
 
 const vm = require('node:vm'), os = require('node:os'), {createRequire}=require('node:module');
-function injected(file, substitutions={}, dirname=path.dirname(file)) {
+function injected(file, substitutions={}, dirname=path.dirname(file), hostProcess=process) {
  const m={exports:{}}, original=createRequire(file);
- vm.runInThisContext('(function(require,module,exports,__dirname){'+fs.readFileSync(file,'utf8')+'\n})')(
-  n=>Object.hasOwn(substitutions,n)?substitutions[n]:original(n),m,m.exports,dirname);
+ vm.runInThisContext('(function(require,module,exports,__dirname,process){'+fs.readFileSync(file,'utf8')+'\n})')(
+  n=>Object.hasOwn(substitutions,n)?substitutions[n]:original(n),m,m.exports,dirname,hostProcess);
  return m.exports;
 }
 const qualificationFile=path.join(root,'linux-blue/product-linux-qualification.cjs');
+// These fixtures inject every runtime invocation; use the same inspected Linux semantics on either test host.
+const linuxInjected=(file,overrides)=>injected(file,{'node:path':path.posix,...overrides},path.dirname(file),
+  {platform:'linux',arch:'x64',env:{}});
 test('bounded compact record is recursively immutable and has a real source closure',()=>{
  const q=require(qualificationFile),v=q.readCompactQualification();assert(Object.isFrozen(v.family.qualification.tolerances));
  assert(q.verifyProductSources().files>100);assert.equal(q.verifyProductSources().usableForEncoding,false);
@@ -57,7 +60,7 @@ test('changed product source is refused instead of an unchecked provenance flag'
 function shellFixture({fail=false}={}) {
  const events=[],runtime={close:async()=>events.push('runtime-close')};
  const service={getCapabilities:async()=>({profiles:[{id:'h265-cpu',quality:{}},{id:'nvenc'}],recipes:['x'],vendorProfiles:['x']}),getPreferences:async()=>({}),closeOperationResources:async()=>runtime.close()};
- const shell=injected(path.join(root,'linux-blue/product-linux-shell.cjs'),{
+ const shell=linuxInjected(path.join(root,'linux-blue/product-linux-shell.cjs'),{
   './product-linux-qualification.cjs':{loadQualification:()=>{events.push('qualification');return {}; }},
   './candidate-calibration-runtime.cjs':{openCandidateCalibrationRuntime:async()=>{events.push('runtime-open');return runtime;}},
   './product-linux-service.cjs':{createLinuxProductService:async o=>{assert.equal(o.verifiedRuntime,runtime);events.push('service');if(fail)throw new Error('service failed');return service;}}
@@ -78,7 +81,7 @@ function serviceFixture({badHandle=false,badDependencies=false,realSelector=fals
  const dependencies=JSON.parse(source.match(/const DEPENDENCIES = (\[[\s\S]*?\n\]);/)[1]);
  const candidate={runtimeIdentity:'dfbae18ef79bdec94db9cb75260816cd5cddade19f411ca3ff985d37f1d48d13',dependencies:badDependencies?[]:dependencies,pins:{ffmpeg:{path:'/inert/ffmpeg'},ffprobe:{path:'/inert/ffprobe'}},requireCurrent:async()=>events.push('current'),createRunner:()=>()=>{throw Error('must not execute');},close:async()=>events.push('candidate-close')};
  class Base {constructor(o){this.options=o;this.state={items:[]};this.plan={entries:new Map()};} snapshot(){return {items:this.state.items};}closeAdmission(){events.push('admission-close');this.admissionClosed=true;}emitState(){}async cancelCurrent(){events.push('cancel-drain');}async closeOperationResources(){events.push('service-close');}}
- const api=injected(file,{
+ const api=linuxInjected(file,{
   './candidate-calibration-runtime.cjs':{requireCandidateCalibrationRuntime:h=>{if(badHandle||h!==candidate)throw Error('private handle');return candidate;}},
   './product-linux-qualification.cjs':{verifyProductSources:()=>events.push('sources'),loadQualification:()=>{events.push('qualification');const q=structuredClone(require('../linux-blue/product-linux-qualification.json'));q.runtimeSuccessor.measuredActivation=activation;return q;}},
   './workbench-trim-candidate.cjs':{CandidateTrimService:Base},
@@ -102,7 +105,7 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  const begin=current.indexOf('  // Only the reviewed regular Windows engine'),end=current.indexOf('  await service.initializeDiagnostics();');
  assert(begin>=0&&end>begin);
  const branch=current.slice(begin,end).replace(/\n  }\s*$/,'').trim();
- assert.equal(require('node:crypto').createHash('sha256').update(branch).digest('hex'),'1301e639ce7caffe294d3c54ca45b4c1cb453f51683156cec51dd1fb32c394f3');
+ assert.equal(require('node:crypto').createHash('sha256').update(branch).digest('hex'),'bb3eee57fedb41df7a1a9b5ad3f20d87f83cb69ed45e2131dc53d181c738043e');
  assert(current.includes('let nativeFilesFailure = null;'));
 });
 
@@ -260,6 +263,33 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-workspace.cjs': ['7430f312bfcbabce39ae942ceeac7c0231ebaf7c387d21b7bc8d64d9de7f5260',27890,'6b62acd5995f4729a4c57c7ef7407d041f0925105ab426b32fd85f38f05f1af2'],
    'src/vendor-encode.cjs': ['4ace2e31776981382f86fa742f5caca2a8874314c61bf9d6ea1cde069980dd74',11018,'71a10e6d08c293ed681bb5e1f7bbc176361204bd8d98cce14ddc18577827f71f'],
  };
+ // The Windows OBS and Resolve additions change these shared source inputs.
+ // These source identities do not replace the historical native evidence.
+ const windowsRemuxSourceDeltas={
+   'src/encoder-service.cjs': [196671,'29c01e10a0050979c77824a4ef700a0a9430a7a272d3cc8a59b251d05ecd441d'],
+   'src/remux-catalog.cjs': [13825,'55795a24138086423ec9a69a46c6ceb499bc95842dfa8172233e31d9b0bf997b'],
+   'src/remux-contract.cjs': [44165,'627349d0e49fd93407c182741b84d66506406bdb6ebb8273b9ff36d24bc1a1da'],
+   'src/remux-evidence.cjs': [175553,'d8ae60fe2a3883e26bcff13e4d7ab01088d9bbc51b7a006b308d1e28b8dcdc5e'],
+   'src/remux-native-checks.cjs': [37746,'46c249c7096d57404f1fe62dd0446164881f44361eb31a1e58d9db0f2f14f2b3'],
+   'src/remux-obs-copy.cjs': [17104,'5d5fb1e60942371c04c4ca1c141e5337f037c0f4f06de34b3df652037cbd96a6'],
+   'src/remux-operation.cjs': [63659,'cec348a066994867c2c922f7ae01c2873fc00dc624a9d2690641322bdc843b0f'],
+   'src/remux-resolve-consent.cjs': [1789,'26e6c58a1b9261a3afe52b111c36fcf410de0d8c8b1a34ce268fb78c60bedb12'],
+   'src/remux-resolve-evidence.cjs': [19031,'d8f60100a576a58576b85606ddbea460a596400990400d0ac22bcde69afa6003'],
+   'src/remux-resolve-samples.cjs': [11653,'6bf0aa0bfe923aeab3039932f5c4092229e2f156ebd65f2d34d559ceaf2198fe'],
+   'src/remux-resolve-timecode.cjs': [19971,'137fd87a031b8ae708e9b587825e8423619f45a499f2585505de5f3ebba49436'],
+   'src/remux-validation.cjs': [46771,'02f9fea5409113aaa2144c745d100eed76dbad0cc8820fbb25d5bcdb209900f9'],
+   'src/remux-workspace.cjs': [27972,'3d31c39d3cda3e7917adba7a4bd169de64f5fc47d837ed3f5e544f486479b960'],
+ };
+ // Current shared workbench source binds independently of the earlier Remux overlay.
+ const currentWorkbenchSourceDeltas={
+   'src/source-catalog-seals.cjs': [2737,'aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda'],
+   'src/encode-preservation-catalog.cjs': [12698,'cb9c236b9a755705865aebae47dc93f0743fd9d0dbd644d7ae1aeb634b715534'],
+   'src/encoder-service.cjs': [205453,'888243214c70f9e158d1757e413ecc92a623fae2ff301789c82d36ccc3eeb268'],
+   'src/media.cjs': [26830,'d11d4030e2148dca3d2ac50a146b853ac7e7078acf80fd494fb15d51612c44e6'],
+   'src/capabilities.cjs': [13680,'7fa55d1dbdcf25352bf1fc686b31ce4a407feba78f596a61c900b41cdf984ca4'],
+   'src/operation-controls.cjs': [18579,'a549ebd4d48b4cbc4621bd640858df2a3de3ae7de6b19e0645e9cfa0bf2f6208'],
+   'src/diagnostics.cjs': [49443,'614c6554b038384d83f82953ec86a2d789f56c6d313b5c1fab05c2d14c37bc6e'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -289,8 +319,19 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    assert.equal(hash,'0871e35adb50b7fca7c177b6beb34c5533df8bac98751b55c8af31b8e422ca96');
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:30330,sha256:'ca628313e864121f6da4b46c23cf8f541d6f971cb98410d736c8229ef356838b'});
    changed++;
+  }else if(name==='src/diagnostics.cjs'){
+   assert.equal(hash,'fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901');
+   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
+  }else if(name==='src/source-catalog-seals.cjs'){
+   assert.equal(hash,'87bfdd9f0f72a3d3c124a3f1befc8fe07a26daa727c18ba1c2fd77573c9404e7');
+   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
   }else if(regularWindowsSourceDeltas[name]){
-   const [historicalHash,currentBytes,currentHash]=regularWindowsSourceDeltas[name];
+   const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
+   const [currentBytes,currentHash]=currentWorkbenchSourceDeltas[name] || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});
    changed++;
@@ -301,7 +342,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,36);
+ assert.equal(changed,38);
  assert.equal(historicalOnly,1);
 });
 

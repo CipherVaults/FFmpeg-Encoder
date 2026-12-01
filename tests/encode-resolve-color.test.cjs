@@ -24,7 +24,7 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   const policies = loadResolveEncodePolicies();
   assert.equal(policies.length, 1);
   assert.equal(policies[0].runtimeIdentity, REGULAR_WINDOWS_PAIR);
-  assert.equal(policies[0].evidenceIds.length, 8);
+  assert.equal(policies[0].evidenceIds.length, 9);
   assert.doesNotThrow(() => new EncodePreservationOperations({
     runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID, policies,
   }));
@@ -34,7 +34,7 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   const catalog = await fs.readFile(path.join(__dirname, '../src/encode-preservation-catalog.cjs'), 'utf8');
   const [, entries] = /const RESOLVE_PRODUCERS = Object\.freeze\((\{[\s\S]*?\n\})\);/.exec(catalog);
   const pins = JSON.parse(entries);
-  assert.equal(Object.keys(pins).length, 44);
+  assert.equal(Object.keys(pins).length, 54);
   assert.equal(verifySourceCatalogSeals(pins), true);
   assert.equal(verifySourceCatalogSeals({ ...pins, 'src/encoder-service.cjs': '0'.repeat(64) }), false);
 });

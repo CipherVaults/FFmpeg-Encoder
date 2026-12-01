@@ -18,6 +18,7 @@ const iconFiles = [
   'assets/app-icon/LICENSE.txt', 'assets/app-icon/PROVENANCE.md',
   'assets/app-icon/app-icon-256.png', 'assets/app-icon/app-icon.ico', 'assets/app-icon/app-icon.svg',
 ].sort();
+const candidateUiFiles = ['ui/locale-catalog.js', 'ui/locale.js'];
 const candidate = { version: '0.7.0-alpha.1', devDependencies: { electron: '44.7.0' } };
 const legacy = { version: '0.6.0', devDependencies: { electron: '44.2.0' } };
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -34,7 +35,7 @@ async function fixture(t) {
     await fs.rm(actual, { recursive: true });
   });
   const root = path.join(directory, 'application');
-  for (const filename of baseFiles) {
+  for (const filename of [...baseFiles, ...candidateUiFiles]) {
     await fs.mkdir(path.dirname(path.join(root, filename)), { recursive: true });
     await fs.writeFile(path.join(root, filename), filename === 'package.json' ? JSON.stringify(candidate) : `fixture: ${filename}\n`);
   }
@@ -52,9 +53,9 @@ test('candidate embeds the exact ICO and allows only its five declared artwork f
   assert.equal(options.electronVersion, '44.7.0');
   assert.equal(options.overwrite, false);
   assert.equal(options.derefSymlinks, false);
-  assert.deepEqual(appFiles(root, candidate), [...baseFiles, ...iconFiles].sort());
+  assert.deepEqual(appFiles(root, candidate), [...baseFiles, ...candidateUiFiles, ...iconFiles].sort());
   assert.deepEqual(appDirectories(candidate), ['assets', 'assets/app-icon', 'src', 'ui']);
-  for (const filename of ['', ...baseFiles, ...iconFiles, 'assets', 'assets/app-icon', 'src', 'ui']) {
+  for (const filename of ['', ...baseFiles, ...candidateUiFiles, ...iconFiles, 'assets', 'assets/app-icon', 'src', 'ui']) {
     assert.equal(options.ignore(filename), false, filename);
     assert.equal(options.ignore(`/${filename.replaceAll('/', '\\')}`), false, filename);
   }
@@ -168,7 +169,7 @@ for (const filename of ['assets', 'assets/app-icon', 'assets/app-icon/app-icon.i
 test('build source receipts hash every selected icon asset and retain the legacy source inventory', async t => {
   const { root } = await fixture(t);
   const sources = await appSources(root, candidate);
-  assert.deepEqual(sources.map(source => source.path), [...baseFiles, ...iconFiles].sort());
+  assert.deepEqual(sources.map(source => source.path), [...baseFiles, ...candidateUiFiles, ...iconFiles].sort());
   for (const filename of iconFiles) {
     const original = await fs.readFile(path.join(repository, filename));
     assert.deepEqual(sources.find(source => source.path === filename), {
@@ -197,7 +198,7 @@ test('filtered source staging and an actual ASAR retain exact icon hashes and ex
   const archive = path.join(root, '..', 'fixture.asar');
   await asar.createPackage(staged, archive);
   assert.deepEqual(asar.listPackage(archive).map(name => name.replaceAll('\\', '/').replace(/^\//, '')).sort(),
-    [...baseFiles, ...iconFiles, 'assets', 'assets/app-icon', 'src', 'ui'].sort());
+    [...baseFiles, ...candidateUiFiles, ...iconFiles, 'assets', 'assets/app-icon', 'src', 'ui'].sort());
   for (const source of sources) {
     assert.equal(digest(readAsarSource(asar, archive, source.path)), source.sha256);
   }

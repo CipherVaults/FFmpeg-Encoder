@@ -25,9 +25,9 @@
   const jobStageLabels = { encoding: 'Encoding', remuxing: 'Remuxing', 'encoder-input-check': 'Checking encoder input',
     'evidence-collection': 'Checking preservation', 'output-validation': 'Validating output', 'source-check': 'Checking source', publication: 'Publishing output' };
   const processingStages = new Set(['encoder-input-check', 'evidence-collection', 'output-validation', 'source-check', 'publication']);
-  const currentOperation = () => snapshot.operation || snapshot.operationDraft?.operation || 'encode';
+  const currentOperation = () => aggregateSnapshot ? displayedOperation : snapshot.operation || snapshot.operationDraft?.operation || 'encode';
   const isRemux = () => currentOperation() === 'remux';
-  const operationName = () => isRemux() ? 'Remux' : 'Encode';
+  const operationName = () => laneName(currentOperation());
   const currentJobLabel = () => cancelPending ? 'Cancelling' : snapshot.phase === 'running'
     ? snapshot.progress?.stage === 'encoding' && isRemux() ? 'Remuxing'
       : jobStageLabels[snapshot.progress?.stage] || (isRemux() ? 'Remuxing' : phaseLabels.running)
@@ -47,11 +47,28 @@
   }
   function renderNativeStatus() {
     if (!nativeState) return;
+    const observed = nativeState.lastOutcome;
+    const raw = [observed?.status, observed?.reason, observed?.persistenceFailure, nativeState.ownerBlock].filter(Boolean).join('\n');
+    put('native-raw', raw);
+    visible('native-technical', Boolean(raw));
+    if (locale && observed && !nativeState.selection?.probeVerified) {
+      const status = observed.reason === 'CANCELLED' ? 'Cancelled'
+        : observed.status === 'observed' ? 'Checked'
+          : observed.status === 'untested' ? 'Check did not pass' : 'Check completed with a qualification result.';
+      const reason = observed.reason === 'AMF_EFFECTIVE_PROPERTIES_UNOBSERVED'
+        ? 'AMD AMF cannot encode files yet. The pinned FFmpeg cannot report the settings AMF actually used. This is a missing producer, not missing hardware.'
+        : observed.reason === 'DISCOVERY_ONLY_NO_EXECUTION_GRANT'
+          ? 'Local hardware execution is not established by discovery. Exact device/runtime/driver/rate-control/depth/transform qualification is required. No automatic fallback.'
+          : observed.reason === 'CANCELLED' ? '' : 'No exact-settings proof';
+      put('native-status', [t('Last check: {status}', { status: t(status) }), reason ? t(reason) : '',
+        observed.persistenceFailure ? t('The check record could not be confirmed saved.') : ''].filter(Boolean).join(' · '));
+      return;
+    }
     put('native-status', nativeState.selection?.probeVerified
-      ? nativeProofMatchesDisplay() ? 'Generated sample check passed for these exact settings. File encoding remains unavailable.'
-        : 'The displayed settings are not checked. The earlier sample result applies to a different selection.'
+      ? nativeProofMatchesDisplay() ? t('Generated sample check passed for these exact settings. File encoding remains unavailable.')
+        : t('The displayed settings are not checked. The earlier sample result applies to a different selection.')
       : nativeState.lastOutcome ? `Last check: ${nativeState.lastOutcome.status} · ${nativeState.lastOutcome.reason || 'No exact-settings proof'}${nativeState.lastOutcome.persistenceFailure ? ' · capture was not confirmed saved' : ''}`
-      : 'Session inventory only. Choose a device and exact settings to run an explicit sample check.');
+      : t('Session inventory only. Choose a device and exact settings to run an explicit sample check.'));
   }
 
   function nativeProfile() { return nativeState?.controls?.find(profile => profile.id === byId('native-profile').value); }
@@ -99,13 +116,13 @@
   }
   async function checkNativeSettings() {
     const profile = nativeProfile(), mode = profile?.modes[byId('native-mode').value];
-    if (!profile || !mode || !byId('native-device').value) throw new Error('Choose a discovered device and valid native settings.');
+    if (!profile || !mode || !byId('native-device').value) throw new Error(t('Choose a discovered device and valid native settings.'));
     const fields = mode.kind === 'frame-quantizers' ? mode.fields.map(key => `native-qp-${key}`) : ['native-quality'];
-    if (fields.some(id => byId(id).value.trim() === '')) throw new Error('Enter each displayed native quality value.');
+    if (fields.some(id => byId(id).value.trim() === '')) throw new Error(t('Enter each displayed native quality value.'));
     const quality = mode.kind === 'frame-quantizers'
       ? Object.fromEntries(mode.fields.map(key => [key, Number(byId(`native-qp-${key}`).value)])) : Number(byId('native-quality').value);
     const values = typeof quality === 'number' ? [quality] : Object.values(quality);
-    if (values.some(value => !Number.isInteger(value) || value < mode.min || value > mode.max)) throw new Error('Enter integer native quality values within the displayed limits.');
+    if (values.some(value => !Number.isInteger(value) || value < mode.min || value > mode.max)) throw new Error(t('Enter integer native quality values within the displayed limits.'));
     try {
       const selected = await api.selectNativeBackend({ revision: nativeState.revision, profileId: profile.id, bitDepth: Number(byId('native-depth').value),
         settings: { deviceId: byId('native-device').value, preset: byId('native-preset').value, mode: byId('native-mode').value, quality } });
@@ -119,8 +136,16 @@
     }
   }
   let inputFolder = null;
+  let includeSubfolders = false;
   let outputFolder = null;
-  let snapshot = { revision: -1, phase: 'idle', items: [], counts: {}, progress: null };
+  const idleSnapshot = () => ({ revision: -1, phase: 'idle', items: [], counts: {}, progress: null });
+  let snapshot = idleSnapshot();
+  let aggregateSnapshot = null;
+  let displayedOperation = 'encode';
+  const operationViews = new Map();
+  const operationCommandCounts = new Map();
+  const laneKeys = ['encode', 'remux'];
+  const laneName = lane => lane === 'remux' ? t('Remux') : t('Encode');
   let selectedIds = new Set();
   // An explicit re-encode intent is separate from the queue selection. Merely
   // filtering or checking an excluded file never grants main-owned authority.
@@ -137,7 +162,7 @@
   let cancelSettlementFailure = null;
   let lastJobAnnouncement = null;
   let uiError = '';
-  const itemRows = new Map();
+  let itemRows = new Map();
   let batchFilter = 'all';
   let previewCollapsed = false;
   let previousAttention = new Set();
@@ -152,7 +177,118 @@
   let unsubscribe = null;
   let recipeRequest = 0;
   let recipeTimer = null;
-  const workspaceNames = ['encode', 'remux', 'jobs', 'history', 'settings', 'help'];
+  const primaryWorkspaces = ['encode', 'remux', 'jobs'];
+  const workspaceNames = [...primaryWorkspaces, 'history', 'settings', 'help'];
+  const appearanceNames = { dark: 'Graphite', light: 'Light', classic: 'Classic' };
+  const t = (template, values = {}) => window.encoderLocale?.t?.(template, values)
+    ?? template.replace(/\{(\w+)\}/g, (whole, key) => Object.hasOwn(values,key) ? String(values[key]) : whole);
+  const locale = window.encoderLocale;
+  const isolate = value => locale?.current() === 'ar' ? locale.isolate(value) : value;
+  const labelsByElement = new WeakMap();
+  function setLabel(node, key, attribute = null, params) {
+    const value = t(key, typeof params === 'function' ? params() : params);
+    if (attribute) node.setAttribute(attribute, value);
+    else node.textContent = value;
+    if (!locale) return;
+    const labels = labelsByElement.get(node) || new Map();
+    labels.set(attribute, { key, params });
+    labelsByElement.set(node, labels);
+    node.setAttribute('data-localized-label', '');
+  }
+  function refreshLabels() {
+    for (const node of document.querySelectorAll('[data-localized-label]')) {
+      for (const [attribute, { key, params }] of labelsByElement.get(node) || []) {
+        const value = t(key, typeof params === 'function' ? params() : params);
+        if (attribute) node.setAttribute(attribute, value);
+        else node.textContent = value;
+      }
+    }
+  }
+  locale?.mount(document);
+
+  function ownedText(source) {
+    return typeof source === 'string' && (!locale || locale.has(source)) ? t(source) : '';
+  }
+
+  function technicalDetails() {
+    const node = document.createElement('details'), title = document.createElement('summary'), text = document.createElement('pre');
+    node.className = 'technical-details'; node.dataset.testid = 'technical-details'; node.hidden = true;
+    setLabel(title, 'Technical details'); text.className = 'argument-list';
+    text.dir = 'ltr'; text.setAttribute('data-i18n-raw', ''); text.dataset.testid = 'technical-evidence';
+    node.append(title, text);
+    return {
+      node,
+      show(values) {
+        const content = values.filter(value => typeof value === 'string' && value.length).join('\n');
+        node.hidden = text.hidden = !content; text.textContent = content;
+      }
+    };
+  }
+
+  const refusalCopy = Object.freeze({
+    REMUX_AUDIO_SHIFT_CHOICE_REQUIRED: 'Choose the disclosed audio shift before starting this file.',
+    REMUX_RESOLVE_TIMECODE_CHOICE_REQUIRED: 'Choose whether to continue with this file.',
+    ENCODE_PRESERVATION_DECISION_REQUIRED: 'This source contains a timed timecode track and linked editing/synchronization relationship that cannot be preserved in this Encode output. Review the explicit per-file choice.',
+    REMUX_STREAM_UNSUPPORTED: 'The requested copy could not preserve this stream.',
+    REMUX_RELATIONSHIPS_UNKNOWN: 'The file contains stream relationships this copy cannot keep.',
+    REMUX_STREAM_GROUP_UNQUALIFIED: 'The file contains stream relationships this copy cannot keep.',
+    REMUX_PROGRAM_UNQUALIFIED: 'The file contains stream relationships this copy cannot keep.',
+    REMUX_AUXILIARY_UNQUALIFIED: 'This target needs a separately verified chapter carrier.',
+  });
+  const refusalStatus = Object.freeze({
+    unsupported: 'This file could not be prepared for the requested operation.',
+    'provenance-issue': 'This file needs attention before it can start.',
+    ambiguous: 'This file needs attention before it can start.',
+    conflict: 'This file needs attention before it can start.',
+    skipped: 'The file was skipped.',
+    failed: 'Processing this file failed.',
+    success: 'The file was saved with a warning.',
+    cancelled: 'Cancelled',
+  });
+
+  const mp4AudioClockRefusal = 'REMUX_MKV_AAC_CLOCK_UNQUALIFIED';
+  function canTryMatroska() {
+    return isRemux() && !remuxPreviewBlocked() && remuxTargetAvailable('matroska');
+  }
+
+  function refusalText(reason, code, status) {
+    if (typeof reason !== 'string' || !reason) return '';
+    if (status === 'unsupported' && code === mp4AudioClockRefusal && isRemux()) {
+      const message = t('The app could not verify this file’s audio timing for MP4.');
+      return canTryMatroska()
+        ? message + ' ' + t('To try a stream copy, choose Matroska (.mkv) and prepare again.')
+        : message;
+    }
+    const exact = ownedText(reason);
+    if (!locale || exact) return exact;
+    const timecode = 'The MP4 copy omits the timed timecode track, its editing link and its starting-timecode label. The original file keeps them.';
+    if (reason === timecode + ' Choose whether to continue with this file.') return t(timecode) + ' ' + t('Choose whether to continue with this file.');
+    const savedPrefix = 'Output saved. ';
+    if (reason.startsWith(savedPrefix)) {
+      const warning = ownedText(reason.slice(savedPrefix.length));
+      if (warning) return t('Output saved.') + ' ' + warning;
+    }
+    if (Object.hasOwn(refusalCopy, code)) return t(refusalCopy[code]);
+    if (status === 'unsupported' && /^(?:NATIVE_|VENDOR_|AMF_)/.test(code || '')) {
+      return t('The selected backend cannot prepare this file with these settings.');
+    }
+    const fallback = Object.hasOwn(refusalStatus, status) ? t(refusalStatus[status]) : '';
+    return [fallback, t(status === 'unsupported' ? 'Inspect technical details for the original refusal.' : 'Review this file’s status and technical details.')].filter(Boolean).join(' ');
+  }
+
+  function streamName(stream) {
+    const timed = /^Stream (\d+): timed timecode \(tmcd\) and its linked video relationship$/.exec(stream.label || '');
+    if (timed) return t('Stream {index}: timed timecode (tmcd) and its linked video relationship', { index: timed[1] });
+    const description = /^Stream (\d+): ([\w-]+) \/ ([\w .+-]+)$/.exec(stream.label || '');
+    if (description) return t('Stream {index}: {type} / {codec}', { index: description[1], type: isolate(description[2]), codec: isolate(description[3]) });
+    return stream.label ? isolate(stream.label) : t('Stream {index}: {type} / {codec}', {
+      index: stream.streamIndex, type: isolate(stream.codecType || ''), codec: isolate(stream.codecName || ''),
+    });
+  }
+
+  let lastPrimaryWorkspace = 'encode';
+  let aboutReturnWorkspace = 'help';
+  let aboutReturnControl = null;
   let activeWorkspace = 'encode';
   let workspaceNavigationRevision = 0;
   // Focus is a presentation cursor, deliberately independent of queue selection
@@ -164,7 +300,7 @@
   const narrowFilesLayout = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 900px)') : null;
   narrowFilesLayout?.addEventListener('change', syncFilesLayout);
   let selectedReviewKey = null;
-  let appDefaults = null;
+  let appDefaults = null, defaultsStatusMessage = '';
   let defaultsLoading = false;
   let defaultsDirty = false;
   let defaultsNeedsReload = false;
@@ -176,6 +312,7 @@
   let historyExportRequest = 0;
   let historyExportLoading = false;
   let historyEvents = [];
+  let historyPageStatus = null, historyRecord = null, historyExportNotice = null;
   let historyNextCursor = null;
   let historyCursors = [undefined];
   let historyPage = 0;
@@ -187,7 +324,10 @@
   };
   const batchOperationFields = { resolution: 'batch-operation-resolution', fullAudioPolicy: 'batch-operation-full-audio',
     rangeAudioPolicy: 'batch-operation-range-audio', hdrPolicy: 'batch-operation-hdr' };
-  const batchOperationEdits = new Set();
+  let batchOperationEdits = new Set();
+  const workbenchResolutions = new Set(['source', '2160', '1440', '1080', '720']);
+  let workbenchResolutionChoice = null;
+  let workbenchGeometry = null;
   const operationAudioLabels = { copy: 'Copy compatible audio', 'precision-aac': 'Precision AAC', 'precision-flac': 'Precision FLAC' };
   let batchOperationKey = null;
   let operationControlId = 0;
@@ -219,9 +359,143 @@
   const isGenerated = item => item.origin?.kind === 'generated' || item.status === 'generated';
   const canAuthorize = item => isGenerated(item) && !item.reencodeAuthorized && item.status === 'generated';
   const formatArguments = args => JSON.stringify(args || [], null, 2);
+  function formatEncoderOptions(args = []) {
+    const lines = [];
+    for (let index = 0; index < args.length; index += 2) {
+      lines.push(args.slice(index, index + 2).map(value => JSON.stringify(value)).join(', '));
+    }
+    return lines.length ? `[\n  ${lines.join(',\n  ')}\n]` : '[]';
+  }
 
   function setWorkspaceTabStop(name) {
-    for (const candidate of workspaceNames) byId(`tab-${candidate}`).tabIndex = candidate === name ? 0 : -1;
+    const target = name === 'history' ? 'jobs' : primaryWorkspaces.includes(name) ? name : lastPrimaryWorkspace;
+    for (const candidate of primaryWorkspaces) byId(`tab-${candidate}`).tabIndex = candidate === target ? 0 : -1;
+  }
+
+  const advancedDialog = byId('advanced-encoding-dialog');
+  const fileDialog = byId('file-details-dialog');
+  const advancedTrigger = byId('toggle-encoder-settings');
+  const fileDetailsLauncher = byId('show-file-details');
+  const dialogOpeners = new WeakMap();
+  const encoderBody = byId('encoder-settings-body');
+  const encoderGrid = byId('setup-panel').querySelector('.settings-grid');
+  let encoderFieldHomes = [];
+
+  function focusAvailable(target) {
+    if (!target || target.disabled || !document.contains(target)
+        || typeof target.getClientRects === 'function' && !target.getClientRects().length) return false;
+    for (let ancestor = target; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.hidden || (ancestor.tagName.toLowerCase() === 'dialog' && !ancestor.open)) return false;
+    }
+    target.focus();
+    return document.activeElement === target;
+  }
+
+  function openWorkbenchDialog(dialog, opener, focusTarget) {
+    if (!dialog.open) {
+      dialogOpeners.set(dialog, opener || document.activeElement);
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    }
+    focusTarget.focus();
+  }
+
+  function finishWorkbenchDialog(dialog) {
+    if (dialog.contains(helpDisplay)) closeHelp();
+    if (dialog === advancedDialog) {
+      for (const { field, parent, next } of encoderFieldHomes.reverse()) {
+        parent.insertBefore(field, next?.parentElement === parent ? next : null);
+      }
+      encoderFieldHomes = [];
+      advancedTrigger.setAttribute('aria-expanded', 'false');
+    }
+    const opener = dialogOpeners.get(dialog);
+    dialogOpeners.delete(dialog);
+    if (!focusAvailable(opener) && !focusAvailable(dialog === advancedDialog ? advancedTrigger : fileDetailsLauncher)
+        && !focusAvailable(dialog === fileDialog && laneKeys.includes(activeWorkspace) ? filesDrawerTrigger(activeWorkspace) : null)) {
+      focusAvailable(byId('tab-' + activeWorkspace));
+    }
+  }
+
+  function closeWorkbenchDialog(dialog) {
+    if (!dialog.open) return;
+    if (typeof dialog.close === 'function') {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+      dialog.open = false;
+      finishWorkbenchDialog(dialog);
+    }
+  }
+
+  function openAdvancedEncoding() {
+    if (advancedDialog.open) return;
+    closeHelp();
+    const fields = Array.from(encoderGrid?.children || []);
+    const controls = ['profile', 'preset', 'quality'].map(byId);
+    encoderFieldHomes = fields.flatMap((field, index) => controls.some(control => field.contains(control))
+      ? [{ field, parent: encoderGrid, next: fields[index + 1] }] : []);
+    byId('advanced-controls-slot').append(...encoderFieldHomes.map(({ field }) => field));
+    advancedTrigger.setAttribute('aria-expanded', 'true');
+    openWorkbenchDialog(advancedDialog, advancedTrigger, byId('advanced-encoding-heading'));
+  }
+
+  function renderExactVideoOptions(args = []) {
+    const rows = byId('advanced-options-rows');
+    rows.replaceChildren();
+    for (let index = 0; index < args.length; index += 2) {
+      const row = document.createElement('tr'), option = document.createElement('th'), value = document.createElement('td');
+      option.setAttribute('scope', 'row');
+      option.dir = value.dir = 'ltr';
+      option.textContent = args[index];
+      value.textContent = args[index + 1] ?? '';
+      row.append(option, value);
+      rows.append(row);
+    }
+    visible('advanced-options-empty', args.length === 0);
+  }
+
+  function bindWorkbenchDialogs() {
+    if (encoderGrid && encoderBody.contains(encoderGrid)) encoderBody.parentElement.insertBefore(encoderGrid, encoderBody);
+    encoderBody.hidden = false;
+    byId('advanced-controls-panel').append(encoderBody);
+    byId('advanced-options-panel').append(byId('current-recipe'));
+    const capabilities = byId('advanced-capability-panel');
+    capabilities.append(byId('capability-details'), byId('vendor-beta-note'));
+    byId('file-details-body').insertBefore(byId('file-inspector'), byId('file-readiness-peer'));
+    fileDialog.querySelector('.workbench-dialog-footer').append(byId('focused-file-clear'));
+    advancedTrigger.addEventListener('click', openAdvancedEncoding);
+    byId('close-advanced-encoding').addEventListener('click', () => closeWorkbenchDialog(advancedDialog));
+    for (const id of ['close-file-details', 'close-file-details-header']) {
+      byId(id).addEventListener('click', () => closeWorkbenchDialog(fileDialog));
+    }
+    for (const dialog of [advancedDialog, fileDialog]) {
+      dialog.addEventListener('close', () => finishWorkbenchDialog(dialog));
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        if (activeHelp && dialog.contains(helpDisplay) && !helpDisplay.hidden) closeHelp(true);
+        else closeWorkbenchDialog(dialog);
+      });
+    }
+    fileDetailsLauncher?.addEventListener('click', () => {
+      const id = itemRows.has(focusedFileId) ? focusedFileId
+        : [...selectedIds].find(id => itemRows.has(id)) || [...itemRows].find(([, entry]) => !entry.row.hidden)?.[0] || itemRows.keys().next().value;
+      if (id) focusFile(id, true, fileDetailsLauncher);
+    });
+  }
+
+  function showAbout(returnControl, returnWorkspace = activeWorkspace) {
+    aboutReturnWorkspace = returnWorkspace;
+    aboutReturnControl = returnControl;
+    activateWorkspace('help');
+    visible('help-topics', false);
+    visible('about-panel', true);
+    put('about-back', returnWorkspace === 'help' ? t('Back to Help') : t('Back to workbench'));
+    byId('help-heading').focus();
+  }
+
+  function closeAppMenu() {
+    byId('app-menu').open = false;
   }
 
   // Workspace navigation changes presentation only. It never prepares, cancels
@@ -230,71 +504,95 @@
   function activateWorkspace(name, focusPanel = false) {
     if (!workspaceNames.includes(name)) return;
     workspaceNavigationRevision++;
+    const switched = name !== activeWorkspace;
     activeWorkspace = name;
+    if (primaryWorkspaces.includes(name)) lastPrimaryWorkspace = name;
+    else if (name === 'history') lastPrimaryWorkspace = 'jobs';
     closeHelp();
+    closeAppMenu();
     setWorkspaceTabStop(name);
     for (const candidate of workspaceNames) {
-      const selected = candidate === name;
-      byId(`tab-${candidate}`).setAttribute('aria-selected', String(selected));
-      visible(`workspace-${candidate}`, selected);
+      if (primaryWorkspaces.includes(candidate)) {
+        byId(`tab-${candidate}`).setAttribute('aria-selected', String(candidate === name || candidate === 'jobs' && name === 'history'));
+      }
+      visible(`workspace-${candidate}`, candidate === name);
     }
-    // Navigation never reinterprets or prepares the main-owned operation.
+    byId('tab-jobs').setAttribute('aria-controls', name === 'history' ? 'workspace-history' : 'workspace-jobs');
+    visible('activity-nav', name === 'jobs' || name === 'history');
+    byId('activity-current').setAttribute('aria-pressed', String(name === 'jobs'));
+    byId('tab-history').setAttribute('aria-pressed', String(name === 'history'));
+    if (name === 'help') {
+      visible('help-topics', true);
+      visible('about-panel', false);
+    }
+    // Navigation never prepares or starts a main-owned operation.
     visible('location-panel', name === 'encode' || name === 'remux');
     put('location-source-permission', name === 'remux'
-      ? 'Recognized generated outputs need deliberate permission as sources for this Remux batch.'
-      : 'Recognized generated outputs need deliberate re-encoding permission.');
+      ? t('Recognized generated outputs need deliberate permission as sources for this Remux batch.')
+      : t('Recognized generated outputs need deliberate re-encoding permission.'));
     if (name === 'remux') {
       renderRemuxSummary();
       if (!appDefaults && !defaultsLoading) void loadAppDefaults();
     }
+    if (switched) byId('workspace-viewport').scrollTop = 0;
     if (focusPanel) byId(`workspace-${name}`).focus();
     if (name === 'settings' && !appDefaults && !defaultsLoading) void loadAppDefaults();
-    if (name === 'history' && !historyLoaded && !historyLoading) void loadHistoryPage();
+    if (name === 'history') {
+      if (!historyLoaded && !historyLoading) void loadHistoryPage();
+      if (!savedBatchResult) void loadSavedBatches();
+    }
     if (name === 'help') void loadRuntimeInformation();
+    if (laneKeys.includes(name)) showOperation(name);
+    if (aggregateSnapshot) render();
   }
 
   function localError(id, error) {
     const message = error?.message || (error ? String(error) : '');
-    put(id, message); visible(id, Boolean(message));
+    put(id, t(message)); visible(id, Boolean(message));
   }
 
   let appearance = null;
   let appearanceSaving = false;
-  function showAppearance(result, message = '') {
-    if (!result || result.schema !== 1 || !['dark', 'light'].includes(result.theme)
-      || typeof result.persistence?.persisted !== 'boolean') throw new Error('The appearance preference could not be read.');
+  function showAppearance(result) {
+    if (!result || result.schema !== 1 || !Object.hasOwn(appearanceNames, result.theme)
+      || typeof result.persistence?.persisted !== 'boolean') throw new Error(t('The appearance preference could not be read.'));
     appearance = result;
-    // Only the two inert, main-validated names reach CSS. Appearance never
+    // Only inert, main-validated theme names reach CSS. Appearance never
     // adopts processing defaults, changes a draft, or grants media authority.
     document.querySelector('html').dataset.theme = result.theme;
     byId('appearance-theme').value = result.theme;
-    const label = result.theme === 'light' ? 'Light' : 'Dark';
-    put('appearance-status', [message || (result.persistence.persisted
-      ? `${label} theme saved on this device.` : `${label} theme is in use; no saved preference was confirmed.`),
-      ...(Array.isArray(result.notices) ? result.notices : [])].join(' '));
+    renderAppearanceStatus();
+  }
+
+  function renderAppearanceStatus() {
+    if (!appearance) return;
+    const { theme, persistence, notices = [] } = appearance;
+    const message = persistence.persisted ? '{theme} theme saved on this device.' : '{theme} theme is in use; no saved preference was confirmed.';
+    put('appearance-status', [t(message, { theme: t(appearanceNames[theme]) }),
+      ...(Array.isArray(notices) ? notices.map(notice => ownedText(notice) || notice) : [])].join(' '));
   }
 
   async function loadAppearance() {
     byId('appearance-theme').disabled = true;
     try {
-      if (typeof api?.getAppearance !== 'function') throw new Error('Appearance controls are unavailable. Reopen the application.');
+      if (typeof api?.getAppearance !== 'function') throw new Error(t('Appearance controls are unavailable. Reopen the application.'));
       showAppearance(await api.getAppearance());
     } catch (error) {
       localError('appearance-error', error);
-      put('appearance-status', 'Using the current application appearance. A saved choice was not confirmed.');
+      put('appearance-status', t('Using the current application appearance. A saved choice was not confirmed.'));
     } finally { byId('appearance-theme').disabled = !appearance; }
   }
 
   async function saveAppearance() {
     if (!appearance || appearanceSaving) return;
     const theme = byId('appearance-theme').value;
-    if (!['dark', 'light'].includes(theme)) {
+    if (!Object.hasOwn(appearanceNames, theme)) {
       byId('appearance-theme').value = appearance.theme;
-      localError('appearance-error', new Error('Choose Light or Dark.'));
+      localError('appearance-error', new Error(t('Choose Graphite, Light, or Classic.')));
       return;
     }
     appearanceSaving = true; byId('appearance-theme').disabled = true;
-    localError('appearance-error', null); put('appearance-status', 'Saving your theme…');
+    localError('appearance-error', null); put('appearance-status', t('Saving your theme…'));
     try {
       // Dispatch immediately from change, without a timer or beforeunload
       // promise. Main owns the accepted write and drains it before exit.
@@ -302,7 +600,7 @@
     } catch (error) {
       byId('appearance-theme').value = appearance.theme;
       localError('appearance-error', error);
-      put('appearance-status', 'The theme was not saved. Your previous appearance remains in use. Reopen the application before trying again.');
+      put('appearance-status', t('The theme was not saved. Your previous appearance remains in use. Reopen the application before trying again.'));
     } finally { appearanceSaving = false; byId('appearance-theme').disabled = false; }
   }
 
@@ -316,7 +614,7 @@
   }
 
   function showAppDefaults(result, message = '') {
-    if (!result || result.schema !== 1 || !Number.isSafeInteger(result.revision) || !result.defaults) throw new Error('App Settings could not be read.');
+    if (!result || result.schema !== 1 || !Number.isSafeInteger(result.revision) || !result.defaults) throw new Error(t('App Settings could not be read.'));
     appDefaults = result;
     if (!remuxTargetChosen && !isRemux()) byId('remux-target').value = result.defaults.remuxTarget;
     for (const [field, id] of Object.entries(defaultFields)) {
@@ -324,17 +622,25 @@
       else byId(id).value = result.defaults[field];
     }
     defaultsDirty = false; defaultsNeedsReload = false;
-    const state = result.persistence || {};
-    put('app-settings-status', [message, `Revision ${result.revision}.`, state.persisted ? 'Confirmed saved locally.' : state.resetRequired ? 'Stored settings need explicit recovery.' : 'Current defaults are not yet confirmed saved.', ...(result.notices || [])].filter(Boolean).join(' '));
+    defaultsStatusMessage = message;
+    renderDefaultsStatus();
     renderRemuxSummary();
+  }
+
+  function renderDefaultsStatus() {
+    if (!appDefaults) return;
+    const { revision, persistence: state = {}, notices = [] } = appDefaults;
+    put('app-settings-status', [t(defaultsStatusMessage), t('Revision {revision}.', { revision }),
+      state.persisted ? t('Confirmed saved locally.') : state.resetRequired ? t('Stored settings need explicit recovery.')
+        : t('Current defaults are not yet confirmed saved.'), ...notices.map(notice => ownedText(notice) || notice)].filter(Boolean).join(' '));
   }
 
   async function loadAppDefaults() {
     if (defaultsLoading) return;
     defaultsLoading = true; renderDefaultActions(); localError('app-settings-error', null);
-    put('app-settings-status', 'Reading stored defaults…');
+    put('app-settings-status', t('Reading stored defaults…'));
     try { showAppDefaults(await api.getAppSettings()); }
-    catch (error) { localError('app-settings-error', error); put('app-settings-status', 'Stored defaults could not be loaded. Current jobs were not changed.'); }
+    catch (error) { localError('app-settings-error', error); put('app-settings-status', t('Stored defaults could not be loaded. Current jobs were not changed.')); }
     finally { defaultsLoading = false; renderDefaultActions(); }
   }
 
@@ -350,42 +656,61 @@
     } catch (error) {
       defaultsNeedsReload = true;
       localError('app-settings-error', error);
-      put('app-settings-status', 'Save was not confirmed. Your form values are still visible. Reload stored defaults to review their current revision before retrying.');
+      put('app-settings-status', t('Save was not confirmed. Your form values are still visible. Reload stored defaults to review their current revision before retrying.'));
     } finally { defaultsLoading = false; renderDefaultActions(); }
   }
 
   async function loadRuntimeInformation() {
     const request = ++runtimeRequest;
     byId('runtime-refresh').disabled = true;
-    localError('runtime-error', null); put('runtime-status', 'Reading reported runtime versions…');
+    localError('runtime-error', null); put('runtime-status', t('Reading reported runtime versions…'));
     try {
       const information = await api.getRuntimeInformation();
       if (request !== runtimeRequest) return;
+      put('about-app-version', information.appVersion || '—');
+      for (const name of ['ffmpeg', 'ffprobe']) {
+        const media = information.media?.[name];
+        put(`about-${name}-version`, media?.status === 'observed' && media.version ? media.version : '—');
+      }
       const rows = [['Application', information.appVersion], ['Electron', information.electron], ['Chromium', information.chromium],
         ['Node.js', information.node], ['Platform / architecture', [information.platform, information.architecture].filter(Boolean).join(' / ')]];
       for (const name of ['ffmpeg', 'ffprobe']) {
         const media = information.media?.[name];
-        rows.push([name, media?.status === 'observed' && media.version ? media.version : 'Not yet observed in this session']);
+        rows.push([name, media?.status === 'observed' && media.version ? media.version : t('Not yet observed in this session')]);
       }
       const list = byId('runtime-information'); list.replaceChildren();
       for (const [label, value] of rows) {
-        const term = document.createElement('dt'); term.textContent = label;
-        const detail = document.createElement('dd'); detail.textContent = value || 'Not reported by this runtime';
+        const term = document.createElement('dt'); term.textContent = t(label);
+        const detail = document.createElement('dd'); detail.textContent = value || t('Not reported by this runtime');
         list.append(term, detail);
       }
-      put('runtime-locations', ['ffmpeg', 'ffprobe'].map(name => `${name}: ${information.media?.[name]?.executable || 'Not reported'}`).join('\n'));
-      put('runtime-status', 'Reported by the running application. A version observation does not establish encoder or device availability.');
-    } catch (error) { if (request === runtimeRequest) { localError('runtime-error', error); put('runtime-status', 'Current runtime information is unavailable. Any previous display below has not been refreshed.'); } }
+      put('runtime-locations', ['ffmpeg', 'ffprobe'].map(name => `${name}: ${information.media?.[name]?.executable || t('Not reported')}`).join('\n'));
+      put('runtime-status', t('Reported by the running application. A version observation does not establish encoder or device availability.'));
+    } catch (error) { if (request === runtimeRequest) { localError('runtime-error', error); put('runtime-status', t('Current runtime information is unavailable. Any previous display below has not been refreshed.')); } }
     finally { if (request === runtimeRequest) byId('runtime-refresh').disabled = false; }
   }
 
   function historyStatus(status) {
     return [status?.available === false ? 'History is currently unavailable.' : '', status?.incomplete ? 'Known gaps: diagnostic history is incomplete.' : '',
-      ...(status?.notices || [])].filter(Boolean).join(' ');
+      ...(status?.notices || [])].filter(Boolean).map(notice => t(notice)).join(' ');
   }
 
+  function renderHistoryPageStatus() {
+    put('history-status', [t('Page {page} · {count} saved events.', { page: historyPage + 1, count: historyEvents.length }),
+      historyStatus(historyPageStatus)].filter(Boolean).join(' '));
+  }
+
+  const diagnosticStages = {
+    startup: 'Startup', session: 'Session', admission: 'Admission', inspection: 'Inspection', preparation: 'Preparation',
+    capability: 'Encoder availability', invocation: 'Tool invocation', encoding: 'Encoding', validation: 'Validation',
+    publication: 'Publication', cancellation: 'Cancellation', shutdown: 'Shutdown', recovery: 'Recovery', global: 'Application',
+  };
+  const diagnosticSeverity = { info: 'Information', warning: 'Warning', error: 'Error' };
+  const diagnosticOutcome = { completed: 'Completed', cancelled: 'Cancelled', failed: 'Failed', interrupted: 'Interrupted' };
+  const diagnosticLabel = (labels, value) => Object.hasOwn(labels, value) ? t(labels[value]) : value ? isolate(value) : '';
+
   function syncHistorySelection() {
-    put('history-selection-count', `${historySelection.size} selected across pages (maximum 50)`);
+    put('history-selection-count', t('{count} selected across pages (maximum 50)', { count: historySelection.size }));
     byId('history-export').disabled = !historySelection.size || historyLoading || historyExportLoading;
     byId('history-clear-selection').disabled = !historySelection.size || historyExportLoading;
     for (const checkbox of byId('history-items').querySelectorAll('input[type="checkbox"]')) {
@@ -396,6 +721,7 @@
 
   function invalidateHistoryExport() {
     historyExportRequest++;
+    historyExportNotice = null;
     visible('history-export-panel', false); byId('history-export-text').value = '';
   }
 
@@ -405,7 +731,7 @@
       const row = document.createElement('tr');
       const use = document.createElement('td'); use.className = 'selection-cell';
       const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.dataset.eventId = event.id;
-      checkbox.setAttribute('aria-label', `Select ${event.reason} for redacted export`);
+      checkbox.setAttribute('aria-label', t('Select {reason} for redacted export', { reason: isolate(event.reason) }));
       checkbox.addEventListener('change', () => {
         if (checkbox.checked && historySelection.size < 50) historySelection.add(event.id);
         else historySelection.delete(event.id);
@@ -413,14 +739,13 @@
       });
       use.append(checkbox);
       const description = document.createElement('td');
-      const title = document.createElement('p'); title.className = 'history-event-title'; title.textContent = `${event.stage} · ${event.reason}`;
-      const at = new Date(event.at);
-      const time = document.createElement('p'); time.className = 'history-event-time'; time.textContent = Number.isFinite(at.getTime()) ? at.toLocaleString() : 'Time unavailable';
+      const title = document.createElement('p'); title.className = 'history-event-title'; title.textContent = [diagnosticLabel(diagnosticStages, event.stage), isolate(event.reason)].join(' · ');
+      const time = document.createElement('p'); time.className = 'history-event-time'; time.textContent = batchResultDate(event.at);
       description.append(title, time);
       const action = document.createElement('td');
-      const severity = document.createElement('span'); severity.className = 'history-event-severity'; severity.textContent = [event.severity, event.outcome].filter(Boolean).join(' · ');
-      const details = document.createElement('button'); details.type = 'button'; details.className = 'subtle'; details.textContent = 'Inspect record';
-      details.setAttribute('aria-label', `Inspect ${event.reason}`);
+      const severity = document.createElement('span'); severity.className = 'history-event-severity'; severity.textContent = [diagnosticLabel(diagnosticSeverity, event.severity), diagnosticLabel(diagnosticOutcome, event.outcome)].filter(Boolean).join(' · ');
+      const details = document.createElement('button'); details.type = 'button'; details.className = 'subtle'; details.textContent = t('Inspect record');
+      details.setAttribute('aria-label', t('Inspect {reason}', { reason: isolate(event.reason) }));
       details.addEventListener('click', () => { void loadHistoryRecord(event.id); });
       action.append(severity, details); row.append(use, description, action); list.append(row);
     }
@@ -432,21 +757,22 @@
     if (historyLoading) return;
     if (reset) {
       historyCursors = [undefined]; nextPage = 0; historySelection.clear();
-      invalidateHistoryExport(); historyRecordRequest++; visible('history-record', false);
+      invalidateHistoryExport(); historyRecordRequest++; historyRecord = null; visible('history-record', false);
     }
     const request = ++historyRequest;
     historyLoading = true; localError('history-error', null);
     for (const id of ['history-refresh', 'history-newer', 'history-more']) byId(id).disabled = true;
-    syncHistorySelection(); put('history-status', 'Reading saved events…');
+    syncHistorySelection(); put('history-status', t('Reading saved events…'));
     try {
       const cursor = historyCursors[nextPage];
       const result = await api.getDiagnosticHistory({ limit: 50, ...(cursor === undefined ? {} : { cursor }) });
       if (request !== historyRequest) return;
-      if (!Array.isArray(result.events) || result.persisted === false) throw new Error(historyStatus(result.status) || 'Saved history could not be read.');
+      if (!Array.isArray(result.events) || result.persisted === false) throw new Error(historyStatus(result.status) || t('Saved history could not be read.'));
       historyEvents = result.events; historyNextCursor = result.nextCursor; historyPage = nextPage; historyLoaded = true;
-      put('history-status', [`Page ${historyPage + 1} · ${historyEvents.length} saved events.`, historyStatus(result.status)].filter(Boolean).join(' '));
+      historyPageStatus = result.status || {};
+      renderHistoryPageStatus();
       renderHistoryRows();
-    } catch (error) { localError('history-error', error); put('history-status', 'History could not be refreshed. Any previously shown records remain unchanged.'); }
+    } catch (error) { historyPageStatus = null; localError('history-error', error); put('history-status', t('History could not be refreshed. Any previously shown records remain unchanged.')); }
     finally {
       historyLoading = false; byId('history-refresh').disabled = false;
       byId('history-newer').disabled = historyPage === 0;
@@ -455,28 +781,38 @@
     }
   }
 
+  function renderHistoryRecord(result) {
+    const { stderr, ...event } = result.event;
+    put('history-record-heading', t('Local record · {reason}', { reason: isolate(event.reason) }));
+    put('history-record-json', JSON.stringify(event, null, 2));
+    const warnings = [historyStatus(result.status), event.messageTruncated ? t('Message was truncated.') : '', event.contextTruncated ? t('Context was truncated.') : '',
+      stderr?.truncated ? t('Only a tail of process diagnostics was captured.') : '', stderr && !Object.hasOwn(stderr, 'totalBytes') ? t('Upstream diagnostic capture completeness is unknown.') : '',
+      stderr?.unavailable ? t('Captured process diagnostics are missing or changed.') : ''].filter(Boolean).join(' ');
+    visible('history-record-notice', Boolean(warnings)); put('history-record-notice', warnings);
+    visible('history-stderr', Boolean(stderr)); put('history-stderr-text', stderr?.unavailable ? t('Captured text is unavailable.') : stderr?.text || t('No diagnostic text was captured.'));
+  }
+
   async function loadHistoryRecord(eventId) {
     const request = ++historyRecordRequest;
+    historyRecord = null;
     localError('history-error', null); visible('history-record', true);
-    put('history-record-json', 'Loading the selected local record…');
+    put('history-record-json', t('Loading the selected local record…'));
     visible('history-stderr', false); visible('history-record-notice', false);
     try {
       // Only the ID returned by History crosses this bridge. No displayed path
       // or record field becomes a read, export or filesystem capability.
       const result = await api.getDiagnosticRecord({ eventId });
       if (request !== historyRecordRequest) return;
-      if (!result.event) throw new Error(historyStatus(result.status) || 'This record is missing, changed or expired.');
-      const { stderr, ...event } = result.event;
-      put('history-record-heading', `Local record · ${event.reason}`);
-      put('history-record-json', JSON.stringify(event, null, 2));
-      const warnings = [historyStatus(result.status), event.messageTruncated ? 'Message was truncated.' : '', event.contextTruncated ? 'Context was truncated.' : '',
-        stderr?.truncated ? 'Only a tail of process diagnostics was captured.' : '', stderr && !Object.hasOwn(stderr, 'totalBytes') ? 'Upstream diagnostic capture completeness is unknown.' : '',
-        stderr?.unavailable ? 'Captured process diagnostics are missing or changed.' : ''].filter(Boolean).join(' ');
-      visible('history-record-notice', Boolean(warnings)); put('history-record-notice', warnings);
-      visible('history-stderr', Boolean(stderr)); put('history-stderr-text', stderr?.unavailable ? 'Captured text is unavailable.' : stderr?.text || 'No diagnostic text was captured.');
+      if (!result.event) throw new Error(historyStatus(result.status) || t('This record is missing, changed or expired.'));
+      historyRecord = result;
+      renderHistoryRecord(result);
     } catch (error) {
-      if (request === historyRecordRequest) { put('history-record-json', 'The selected record could not be read.'); localError('history-error', error); }
+      if (request === historyRecordRequest) { put('history-record-json', t('The selected record could not be read.')); localError('history-error', error); }
     }
+  }
+
+  function renderHistoryExportNotice() {
+    put('history-export-notice', [t(historyExportNotice.notice || ''), historyStatus(historyExportNotice.status)].filter(Boolean).join(' '));
   }
 
   async function previewHistoryExport() {
@@ -488,9 +824,10 @@
     try {
       const result = await api.getDiagnosticExportPreview({ eventIds });
       if (request !== historyExportRequest) return;
-      if (!result.data || typeof result.json !== 'string') throw new Error(historyStatus(result.status) || 'Redacted preview could not be created.');
+      if (!result.data || typeof result.json !== 'string') throw new Error(historyStatus(result.status) || t('Redacted preview could not be created.'));
       byId('history-export-text').value = result.json;
-      put('history-export-notice', [result.data.notice, historyStatus(result.status)].filter(Boolean).join(' '));
+      historyExportNotice = { notice: result.data.notice, status: result.status };
+      renderHistoryExportNotice();
       visible('history-export-panel', true);
     } catch (error) { if (request === historyExportRequest) localError('history-error', error); }
     finally { historyExportLoading = false; syncHistorySelection(); }
@@ -534,12 +871,83 @@
     if (!settings) return '';
     const profile = profiles().find(item => item.id === settings.profileId);
     const recipe = recipes().find(item => item.id === settings.recipeId);
-    return `${profile?.label || settings.profileId}${settings.recipeId ? ` · ${recipe?.label || settings.recipeId}` : ''} · preset ${settings.preset} · ${profile?.quality.mode || 'Quality'} ${settings.quality}`;
+    const labels = [t(profile?.label || settings.profileId),
+      settings.recipeId ? t(recipe?.label || settings.recipeId) : ''].filter(Boolean);
+    return t('{profile} · preset {preset} · {mode} {quality}', {
+      profile: labels.join(' · '), preset: isolate(settings.preset),
+      mode: profile?.quality.mode ? isolate(profile.quality.mode) : t('Quality'), quality: settings.quality,
+    });
   }
 
   // Snapshot revisions prevent a delayed invoke response from repainting an
   // older batch after an update event already delivered a newer state.
+  function captureOperationView() {
+    return {
+      snapshot, inputFolder, includeSubfolders, outputFolder, selectedIds, reencodeChoices, selectionPlanId, selectionDraftId,
+      preparedFolderPair, dirty, editing, uiError, cancelPending, cancelSettlementFailure,
+      itemRows, batchFilter, previewCollapsed, previousAttention, focusedFileId, displayedFileId,
+      filesDrawerOpen, expandPreparedFiles, batchOperationEdits, batchOperationKey, snapshotReceivedAt,
+      batchFields: Object.fromEntries(Object.entries(batchOperationFields).map(([name, id]) => [name, byId(id).value])),
+    };
+  }
+
+  function emptyOperationView() {
+    return {
+      snapshot: idleSnapshot(), inputFolder: null, includeSubfolders: false, outputFolder: null,
+      selectedIds: new Set(), reencodeChoices: new Set(), selectionPlanId: null, selectionDraftId: null,
+      preparedFolderPair: null, dirty: true, editing: true, uiError: '', cancelPending: false, cancelSettlementFailure: null,
+      itemRows: new Map(), batchFilter: 'all', previewCollapsed: false, previousAttention: new Set(),
+      focusedFileId: null, displayedFileId: null, filesDrawerOpen: false, expandPreparedFiles: false,
+      batchOperationEdits: new Set(), batchOperationKey: null, snapshotReceivedAt: performance.now(), batchFields: {},
+    };
+  }
+
+  function restoreOperationView(view) {
+    ({ snapshot, inputFolder, includeSubfolders, outputFolder, selectedIds, reencodeChoices, selectionPlanId, selectionDraftId,
+      preparedFolderPair, dirty, editing, uiError, cancelPending, cancelSettlementFailure,
+      itemRows, batchFilter, previewCollapsed, previousAttention, focusedFileId, displayedFileId,
+      filesDrawerOpen, expandPreparedFiles, batchOperationEdits, batchOperationKey, snapshotReceivedAt } = view);
+    for (const [name, value] of Object.entries(view.batchFields)) byId(batchOperationFields[name]).value = value;
+  }
+
+  function editOperationView(lane, edit) {
+    const current = !aggregateSnapshot || lane === displayedOperation;
+    const view = current ? captureOperationView() : operationViews.get(lane);
+    if (!view) return;
+    edit(view);
+    if (current) restoreOperationView(view);
+  }
+
+  function operationSnapshot(next, lane) { return next?.workspaces?.[lane] ?? next; }
+
+  function showOperation(lane) {
+    if (!aggregateSnapshot || lane === displayedOperation) return;
+    operationViews.set(displayedOperation, captureOperationView());
+    byId('batch-items').replaceChildren();
+    byId('focused-file-details-slot').replaceChildren();
+    displayedOperation = lane;
+    restoreOperationView(operationViews.get(lane) ?? emptyOperationView());
+    selectedReviewKey = null;
+    lastJobAnnouncement = null;
+    applyOperationSnapshot(aggregateSnapshot.workspaces[lane]);
+  }
+
   function applySnapshot(next) {
+    if (!next || !Number.isInteger(next.revision)) return;
+    if (next.workspaces?.encode && next.workspaces?.remux) {
+      if (aggregateSnapshot && next.revision < aggregateSnapshot.revision) return;
+      if (!aggregateSnapshot) {
+        displayedOperation = laneKeys.includes(activeWorkspace) ? activeWorkspace : 'encode';
+        operationViews.set(laneKeys.find(lane => lane !== displayedOperation), emptyOperationView());
+      }
+      aggregateSnapshot = next;
+      applyOperationSnapshot(next.workspaces[displayedOperation]);
+      return;
+    }
+    if (!aggregateSnapshot) applyOperationSnapshot(next);
+  }
+
+  function applyOperationSnapshot(next) {
     if (!next || !Number.isInteger(next.revision) || next.revision < snapshot.revision) return;
     const preview = next.developerProduct?.enabled ? next.developerProduct
       : next.developerOrdinary?.enabled ? next.developerOrdinary
@@ -556,6 +964,7 @@
     if (cancelSettlementFailure && next.phase === 'ready' && next.planId && next.planId !== cancelSettlementFailure.planId) cancelSettlementFailure = null;
     snapshot = next;
     snapshotReceivedAt = performance.now();
+    if (aggregateSnapshot && next.encodingSettingsStale === true) dirty = true;
     if (isBusy()) editing = false;
     if (terminalPhases.has(next.phase) && (busyPhases.has(previousPhase) || previousBatch !== next.batchId)) editing = false;
     if (next.phase === 'ready' && next.planId && selectionPlanId !== next.planId) {
@@ -567,15 +976,17 @@
         ? selectedIds.has(item.id) && selectableStatuses.has(item.status) : item.status === 'ready').map(item => item.id));
       selectionDraftId = next.operationDraft?.id || null;
       dirty = Boolean(next.encodingSettingsStale);
-      batchFilter = next.items.some(item => attentionStatuses.has(item.status)) ? 'attention' : 'all';
+      if (aggregateSnapshot) {
+        if (!sameDraft) { batchFilter = 'all'; filesDrawerOpen = true; previewCollapsed = false; }
+      } else batchFilter = next.items.some(item => attentionStatuses.has(item.status)) ? 'attention' : 'all';
       if (!sameDraft) expandPreparedFiles = appDefaults?.defaults.previewExpanded === true;
-      if (!expandPreparedFiles) previewCollapsed = batchFilter === 'all' && next.items.length > 20;
-      else if (!sameDraft || batchFilter === 'attention') previewCollapsed = false;
+      if (!aggregateSnapshot && !expandPreparedFiles) previewCollapsed = batchFilter === 'all' && next.items.length > 20;
+      else if (!aggregateSnapshot && (!sameDraft || batchFilter === 'attention')) previewCollapsed = false;
       if (!sameDraft && expandPreparedFiles) filesDrawerOpen = true;
       previousAttention = new Set(next.items.filter(item => attentionStatuses.has(item.status)).map(item => `${item.id}:${item.status}`));
     } else if (next.phase !== 'preparing' && next.phase !== 'checking') {
       const attention = new Set((next.items || []).filter(item => attentionStatuses.has(item.status)).map(item => `${item.id}:${item.status}`));
-      if ([...attention].some(key => !previousAttention.has(key))) {
+      if (!aggregateSnapshot && [...attention].some(key => !previousAttention.has(key))) {
         batchFilter = 'attention';
         previewCollapsed = false;
       }
@@ -589,13 +1000,27 @@
     render();
   }
 
+  function viewPendingCommands() {
+    return pendingCommands + (aggregateSnapshot ? operationCommandCounts.get(displayedOperation) ?? 0 : 0);
+  }
+
   async function command(action) {
-    pendingCommands++;
+    const lane = currentOperation();
+    const coordinated = Boolean(aggregateSnapshot);
+    if (coordinated) operationCommandCounts.set(lane, (operationCommandCounts.get(lane) ?? 0) + 1);
+    else pendingCommands++;
     uiError = '';
     render();
-    try { return await action(); }
-    catch (error) { setError(error); return null; }
-    finally { pendingCommands--; render(); }
+    try { return await action(lane); }
+    catch (error) {
+      if (!coordinated || displayedOperation === lane) setError(error);
+      else editOperationView(lane, view => { view.uiError = error?.message || String(error); });
+      return null;
+    } finally {
+      if (coordinated) operationCommandCounts.set(lane, operationCommandCounts.get(lane) - 1);
+      else pendingCommands--;
+      render();
+    }
   }
 
   function invalidatePreview(encodingOnly = false) {
@@ -617,17 +1042,20 @@
     const request = ++recipeRequest;
     clearTimeout(recipeTimer);
     put('recipe-args', '');
+    renderExactVideoOptions();
     put('recipe-description', '');
-    put('recipe-note', settingsValid(false) ? 'Resolving current encoder options…' : 'Choose valid settings to inspect encoder options.');
+    visible('recipe-technical', false);
+    put('recipe-raw', '');
+    put('recipe-note', settingsValid(false) ? t('Resolving current encoder options…') : t('Choose valid settings to inspect encoder options.'));
     put('preset-contribution', '');
     put('default-args', '');
     put('default-recipe-label', '');
     put('archive-args', '');
-    put('archive-recipe-label', 'Resolving the recipe’s production options…');
+    put('archive-recipe-label', t('Resolving the recipe’s production options…'));
     put('archive-evidence-note', '');
-    put('preset-help-text', 'Resolving this preset’s production contribution…');
-    put('quality-help-text', 'Resolving this profile’s quality and rate-control explanation…');
-    put('profile-help-text', 'Resolving the selected encoder profile…');
+    put('preset-help-text', t('Resolving this preset’s production contribution…'));
+    put('quality-help-text', t('Resolving this profile’s quality and rate-control explanation…'));
+    put('profile-help-text', t('Resolving the selected encoder profile…'));
     byId('preset').removeAttribute('title');
     byId('tested-default').removeAttribute('title');
     byId('archive-quality').removeAttribute('title');
@@ -641,34 +1069,45 @@
           candidate ? api.getRecipe({ profileId: candidate.profileId, preset: candidate.preset, quality: candidate.quality, recipeId: candidate.id }) : null,
         ]);
         if (request !== recipeRequest) return;
-        put('recipe-description', `${recipe.label} · ${recipe.encoder}${recipe.recipe ? ` · ${recipe.recipe.label}` : ' · standard options'} · preset ${recipe.settings.preset} · ${recipe.qualityMode} ${recipe.settings.quality}`);
-        put('recipe-args', formatArguments(recipe.args));
-        put('recipe-note', `${recipe.mediaNote} Arguments below are JSON strings, not a shell command. Expand a prepared file for its resolved media-specific arguments.`);
-        put('preset-help-text', recipe.presetHelp);
+        const recipeLabel = value => t('{profile} · preset {preset} · {mode} {quality}', {
+          profile: [value.label, isolate(value.encoder), value.recipe ? t(value.recipe.label) : t('standard options')].filter(Boolean).join(' · '),
+          preset: isolate(value.settings.preset), mode: isolate(value.qualityMode), quality: value.settings.quality,
+        });
+        put('recipe-description', recipeLabel(recipe));
+        put('recipe-args', formatEncoderOptions(recipe.args));
+        renderExactVideoOptions(recipe.args);
+        put('recipe-note', [ownedText(recipe.mediaNote), t('Arguments below are JSON strings, not a shell command. Expand a prepared file for its resolved media-specific arguments.')].filter(Boolean).join(' '));
+        put('preset-help-text', ownedText(recipe.presetHelp) || t('Current preset details are unavailable.'));
         put('preset-contribution', (recipe.presetContribution || []).join(' '));
-        put('quality-help-text', recipe.qualityHelp);
-        put('profile-help-text', `${recipe.label} uses ${recipe.encoder}. ${recipe.mediaNote}`);
+        put('quality-help-text', ownedText(recipe.qualityHelp) || t('Current quality details are unavailable.'));
+        put('profile-help-text', [t('{profile} uses {encoder}.', { profile: recipe.label, encoder: isolate(recipe.encoder) }), ownedText(recipe.mediaNote)].filter(Boolean).join(' '));
         // The native selector's help follows its current value. The adjacent
         // focusable disclosure supports technical text beyond native tooltips.
-        byId('preset').title = `${recipe.presetHelp} This preset contributes: ${(recipe.presetContribution || []).join(' ')}`;
+        byId('preset').title = ownedText(recipe.presetHelp);
         if (selectedVendorProfile()) updateQualityLabels(selectedProfile(), recipe.qualityMode);
         const defaults = selectedVendorProfile() ? recipe.startingValues : recipe.testedDefault;
-        put('default-recipe-label', `${defaults.label} · ${defaults.encoder} · preset ${defaults.settings.preset} · ${defaults.qualityMode} ${defaults.settings.quality}`);
-        put('default-args', formatArguments(defaults.args));
-        put('tested-default-values', `Preset ${defaults.settings.preset} · ${defaults.qualityMode} ${defaults.settings.quality}`);
-        byId('tested-default').title = selectedProfile()?.candidateFixedSettings === true ? 'Restores this route’s fixed candidate settings. Inspect the adjacent help for its exact encoder arguments.' : `${selectedVendorProfile() ? 'Applies untested starting values: ' : 'Applies '}preset ${defaults.settings.preset} and ${defaults.qualityMode} ${defaults.settings.quality}. Inspect the adjacent help for all production encoder options.`;
+        put('default-recipe-label', recipeLabel(defaults));
+        put('default-args', formatEncoderOptions(defaults.args));
+        put('tested-default-values', t('Preset {preset} · {mode} {quality}', { preset: isolate(defaults.settings.preset), mode: isolate(defaults.qualityMode), quality: defaults.settings.quality }));
+        byId('tested-default').title = byId('default-help-text').textContent;
         if (candidateRecipe) {
-          put('archive-recipe-label', `${candidateRecipe.recipe?.label || candidate.label} · preset ${candidateRecipe.settings.preset} · ${candidateRecipe.qualityMode} ${candidateRecipe.settings.quality}`);
-          put('archive-args', formatArguments(candidateRecipe.args));
-          put('archive-evidence-note', candidateRecipe.recipe?.evidenceNote || candidate.evidenceNote || 'See the reported capability and benchmark limitations.');
-          byId('archive-quality').title = `Applies preset ${candidateRecipe.settings.preset} and ${candidateRecipe.qualityMode} ${candidateRecipe.settings.quality}, plus the production options shown in the adjacent recipe help.`;
+          put('archive-recipe-label', t('{profile} · preset {preset} · {mode} {quality}', { profile: t(candidateRecipe.recipe?.label || candidate.label), preset: isolate(candidateRecipe.settings.preset), mode: isolate(candidateRecipe.qualityMode), quality: candidateRecipe.settings.quality }));
+          put('archive-args', formatEncoderOptions(candidateRecipe.args));
+          put('archive-evidence-note', ownedText(candidateRecipe.recipe?.evidenceNote || candidate.evidenceNote) || t('See the reported capability and benchmark limitations.'));
+          byId('archive-quality').title = byId('archive-recipe-label').textContent;
         }
+        const raw = [recipe.mediaNote, recipe.presetHelp, recipe.qualityHelp, candidateRecipe?.recipe?.evidenceNote || candidateRecipe?.evidenceNote].filter(Boolean).join('\n\n');
+        put('recipe-raw', raw);
+        visible('recipe-technical', Boolean(raw));
       } catch (error) {
         if (request !== recipeRequest) return;
-        put('recipe-note', `Encoder details could not be loaded: ${error?.message || error}`);
-        put('preset-help-text', 'Current preset details are unavailable.');
-        put('quality-help-text', 'Current quality details are unavailable.');
-        put('archive-recipe-label', `Recipe details unavailable: ${error?.message || error}`);
+        const raw = String(error?.message || error || '');
+        put('recipe-raw', raw);
+        visible('recipe-technical', Boolean(raw));
+        put('recipe-note', t('Encoder details could not be loaded.'));
+        put('preset-help-text', t('Current preset details are unavailable.'));
+        put('quality-help-text', t('Current quality details are unavailable.'));
+        put('archive-recipe-label', t('Recipe details unavailable.'));
       }
     }, 80);
   }
@@ -716,11 +1155,11 @@
   async function flushSettings() {
     drainPendingSave();
     await saveChain;
-    if (saveFailure) throw new Error(`Settings could not be remembered: ${saveFailure.message || saveFailure}`);
+    if (saveFailure) throw new Error(t('Settings could not be remembered: {reason}', { reason: isolate(t(saveFailure.message || String(saveFailure))) }));
   }
 
   async function settleWorkspaceSettings() {
-    if (activeWorkspace !== 'remux') return flushSettings();
+    if ((aggregateSnapshot ? currentOperation() : activeWorkspace) !== 'remux') return flushSettings();
     // Retain pending Encode preference writes without making their success a
     // prerequisite for the independent stream-copy preparation route.
     drainPendingSave(); await saveChain;
@@ -731,10 +1170,14 @@
     put('preferences-notice', preferencesNotice);
   }
 
-  function applyPreferences(result, message = '') {
-    if (!result || !result.settingsByProfile) throw new Error('Remembered workflow information is unavailable.');
-    inputFolder = result.inputFolder;
-    outputFolder = result.outputFolder;
+  function applyPreferences(result, message = '', { restoreFolders = true } = {}) {
+    if (!result || !result.settingsByProfile) throw new Error(t('Remembered workflow information is unavailable.'));
+    if (restoreFolders) {
+      editOperationView('encode', view => {
+        view.inputFolder = result.inputFolder;
+        view.outputFolder = result.outputFolder;
+      });
+    }
     rememberedSettings = { ...result.settingsByProfile };
     preferencesNotice = [message, ...(result.notices || [])].filter(Boolean).join(' ');
     if (result.profileId) {
@@ -743,7 +1186,7 @@
       if (!profiles().some(profile => profile.id === result.profileId)) {
         const option = document.createElement('option');
         option.value = result.profileId;
-        option.textContent = `${result.profileId} — unavailable`;
+        setLabel(option, '{target} — unavailable here', null, () => ({ target: isolate(result.profileId) }));
         option.disabled = true;
         byId('profile').append(option);
       }
@@ -754,14 +1197,15 @@
   }
 
   function updateQualityLabels(profile, mode = profile.quality.mode) {
-    put('quality-label', `${mode} quality (${profile.quality.min}–${profile.quality.max})`);
-    put('slider-label', `Adjust ${mode}`);
+    const rateControl = isolate(mode);
+    put('quality-label', t('{mode} quality ({min}–{max})', { mode: rateControl, min: profile.quality.min, max: profile.quality.max }));
+    put('slider-label', t('Adjust {mode}', { mode: rateControl }));
     put('quality-hint', selectedVendorProfile()
-      ? `${mode} values are untested starting values. Equal numbers across profiles do not mean equal quality.`
-      : 'CRF and NVIDIA VBR-CQ differ. Equal numbers across profiles do not mean equal quality.');
+      ? t('{mode} values are untested starting values. Equal numbers across profiles do not mean equal quality.', { mode: rateControl })
+      : t('CRF and NVIDIA VBR-CQ differ. Equal numbers across profiles do not mean equal quality.'));
     byId('quality-hint').title = selectedVendorProfile()
-      ? `${mode} uses this encoder's rate control. Lower values generally request higher quality. Values are not equivalent to CRF or CQ.`
-      : 'CPU CRF and NVIDIA VBR-CQ use different rate-control systems. Lower values generally request higher quality within the same encoder; equal numbers across encoders do not imply equal perceptual quality.';
+      ? t('{mode} uses this encoder’s rate control. Lower values generally request higher quality. Values are not equivalent to CRF or CQ.', { mode: rateControl })
+      : t('CPU CRF and NVIDIA VBR-CQ use different rate-control systems. Lower values generally request higher quality within the same encoder; equal numbers across encoders do not imply equal perceptual quality.');
   }
 
   function populateProfileSettings() {
@@ -772,25 +1216,25 @@
     // on profile changes too, so its text cannot outlive the selected encoder.
     if (activeHelp?.help === byId('profile-untested')) closeHelp();
     put('profile-untested-disclosure', vendor ? vendor.hardware === 'AMD'
-      ? 'The app cannot confirm which encoder settings AMD actually used.'
-      : 'The app cannot prove which Intel adapter encoded the file.' : '');
+      ? t('The app cannot confirm which encoder settings AMD actually used.')
+      : t('The app cannot prove which Intel adapter encoded the file.') : '');
     const fixedCandidate = profile?.candidateFixedSettings === true;
-    put('tested-default', fixedCandidate ? 'Candidate settings' : vendor ? 'Starting values' : 'Tested Default');
-    byId('tested-default').setAttribute('aria-label', fixedCandidate ? 'Restore fixed candidate settings' : vendor
-      ? 'Reset current profile to untested starting values' : 'Reset current profile to Tested Default');
-    byId('default-help').setAttribute('aria-label', fixedCandidate ? 'Inspect fixed candidate settings and arguments' : vendor
-      ? 'Inspect untested starting values and arguments' : 'Inspect Tested Default values and arguments');
-    byId('default-args').setAttribute('aria-label', fixedCandidate ? 'Fixed candidate encoder arguments' : vendor ? 'Untested starting value encoder arguments' : 'Tested Default encoder arguments');
-    put('default-help-text', fixedCandidate ? 'This experimental route uses fixed candidate settings, not the production Tested Default. Other settings require a different qualified route.' : vendor
-      ? 'These are untested starting values for this encoder, and remain editable. They are not a claim of optimal quality.'
-      : "The current profile's tested operational starting point remains editable. It is not a claim of universally optimal quality.");
+    put('tested-default', fixedCandidate ? t('Candidate settings') : vendor ? t('Starting values') : t('Tested Default'));
+    byId('tested-default').setAttribute('aria-label', fixedCandidate ? t('Restore fixed candidate settings') : vendor
+      ? t('Reset current profile to untested starting values') : t('Reset current profile to Tested Default'));
+    byId('default-help').setAttribute('aria-label', fixedCandidate ? t('Inspect fixed candidate settings and arguments') : vendor
+      ? t('Inspect untested starting values and arguments') : t('Inspect Tested Default values and arguments'));
+    byId('default-args').setAttribute('aria-label', fixedCandidate ? t('Fixed candidate encoder arguments') : vendor ? t('Untested starting value encoder arguments') : t('Tested Default encoder arguments'));
+    put('default-help-text', fixedCandidate ? t('This experimental route uses fixed candidate settings, not the production Tested Default. Other settings require a different qualified route.') : vendor
+      ? t('These are untested starting values for this encoder, and remain editable. They are not a claim of optimal quality.')
+      : t("The current profile's tested operational starting point remains editable. It is not a claim of universally optimal quality."));
     byId('preset').replaceChildren();
     if (!profile) {
       selectedRecipeId = rememberedSettings[byId('profile').value]?.recipeId || null;
       for (const id of ['quality', 'quality-slider']) byId(id).value = '';
       put('quality-value', '—');
-      put('tested-default-values', 'Unavailable profile');
-      put('profile-description', 'Choose an available profile to review a batch.');
+      put('tested-default-values', t('Unavailable profile'));
+      put('profile-description', t('Choose an available profile to review a batch.'));
       refreshRecipe();
       return;
     }
@@ -815,29 +1259,45 @@
     }
     updateQualityLabels(profile);
     put('quality-value', settings.quality);
-    const depths = profile.supportedBitDepths || profile.bitDepths || [];
-    put('profile-description', `${profile.label} · ${depths.length ? `${depths.join(' / ')}-bit supported` : 'See availability details'} · output: name_${profile.suffix}.mkv`);
-    put('tested-default-values', `Preset ${profile.defaultPreset} · ${profile.quality.mode} ${profile.quality.default}`);
+    updateProfileDescription(profile);
+    put('tested-default-values', t('Preset {preset} · {mode} {quality}', { preset: isolate(profile.defaultPreset), mode: isolate(profile.quality.mode), quality: profile.quality.default }));
     refreshRecipe();
+  }
+
+  function updateProfileDescription(profile) {
+    const depths = profile.supportedBitDepths || profile.bitDepths || [];
+    const support = depths.length ? t('{depths}-bit supported', { depths: isolate(depths.join(' / ')) }) : t('See availability details');
+    const sample = t('Output: {name}', { name: isolate('name_' + profile.suffix + '.mkv') });
+    put('profile-description', [isolate(profile.label), support, sample].join(' · '));
   }
 
   async function loadCapabilities() {
     const result = await api.getCapabilities();
-    if (!result || !Array.isArray(result.profiles)) throw new Error('Encoder capability information is unavailable.');
+    if (!result || !Array.isArray(result.profiles)) throw new Error(t('Encoder capability information is unavailable.'));
     capabilities = result;
+    const capabilityLine = (row, label, body, evidence) => {
+      const copy = document.createElement('span');
+      setLabel(copy, '{profile}: {description}', null, () => ({ profile: t(label), description: body() }));
+      row.append(copy);
+      if (locale) {
+        const detail = technicalDetails();
+        detail.show(evidence);
+        row.append(detail.node);
+      }
+    };
     byId('profile').replaceChildren();
     byId('capability-list').replaceChildren();
     for (const profile of result.profiles) {
       const option = document.createElement('option');
       option.value = profile.id;
-      option.textContent = `${profile.label}${profile.available ? '' : ' — unavailable'}`;
+      setLabel(option, profile.available ? profile.label : '{profile} — {status}', null, () => ({ profile: profile.label, status: t('unavailable') }));
       option.disabled = !profile.available;
       byId('profile').append(option);
       const row = document.createElement('li');
       const depths = profile.supportedBitDepths || [];
-      row.textContent = profile.available
-        ? `${profile.label}: available${depths.length ? ` · ${depths.join(' / ')}-bit` : ''}${profile.reason ? ` · ${profile.reason}` : ''}`
-        : `${profile.label}: ${profile.reason || 'Encoder cannot initialize on this computer.'}`;
+      capabilityLine(row, profile.label, () => profile.available
+        ? [t('available'), depths.length ? t('{depth}-bit', { depth: depths.join(' / ') }) : '', ownedText(profile.reason)].filter(Boolean).join(' · ')
+        : ownedText(profile.reason) || t('Encoder cannot initialize on this computer.'), [profile.reason]);
       if (!profile.available) row.className = 'unavailable';
       byId('capability-list').append(row);
     }
@@ -845,21 +1305,30 @@
       const entries = vendorProfiles().filter(profile => profile.hardware === hardware);
       if (!entries.length) continue;
       const group = document.createElement('optgroup');
-      group.label = `${hardware} — not yet tested on real hardware`;
+      setLabel(group, '{profile} — {status}', 'label', () => ({ profile: hardware, status: t('not yet tested on real hardware') }));
       for (const profile of entries) {
         const option = document.createElement('option');
         option.value = profile.id;
-        option.textContent = `${profile.label} ⚠${profile.available ? '' : ' — unavailable'}`;
+        const label = profile.label + ' ⚠';
+        setLabel(option, profile.available ? label : '{profile} — {status}', null, () => ({ profile: label, status: t('unavailable') }));
         option.disabled = !profile.available;
-        if (!profile.available) option.title = profile.reason;
+        const unavailableReason = ownedText(profile.reason) ? profile.reason : 'Encoder cannot initialize on this computer.';
+        if (!profile.available) setLabel(option, unavailableReason, 'title');
         group.append(option);
         const row = document.createElement('li');
         const depths = profile.supportedBitDepths || [];
         const failures = (profile.checks || []).filter(check => !check.available);
-        row.textContent = `${profile.label} ⚠${profile.device ? ` · ${profile.device.description}` : ''}: `
-          + (profile.available ? `${depths.join(' / ')}-bit${failures.length ? ' only on this computer' : ' supported on this computer'}`
-            + failures.map(check => ` — ${check.bitDepth}-bit: ${check.reason}`).join('') : profile.reason)
-          + (profile.disclosures || []).map(disclosure => ` · ${disclosure.message}`).join('');
+        const disclosures = (profile.disclosures || []).map(disclosure => disclosure.message);
+        capabilityLine(row, profile.device ? label + ' · ' + profile.device.description : label, () => {
+          if (!profile.available) return t(unavailableReason);
+          const support = t(failures.length ? '{depths}-bit only on this computer' : '{depths}-bit supported on this computer',
+            { depths: depths.join(' / ') });
+          const unsupported = failures.map(check => t('{profile}: {description}', {
+            profile: t('{depth}-bit', { depth: check.bitDepth }),
+            description: ownedText(check.reason) || t('Unavailable'),
+          }));
+          return [[support, ...unsupported].join(' — '), ...disclosures.map(ownedText)].filter(Boolean).join(' · ');
+        }, [profile.reason, ...failures.map(check => check.reason), ...disclosures]);
         if (!profile.available) row.className = 'unavailable';
         byId('capability-list').append(row);
       }
@@ -867,7 +1336,9 @@
     }
     for (const recipe of recipes()) {
       const row = document.createElement('li');
-      row.textContent = `${recipe.label}: ${recipe.available ? `available · ${(recipe.supportedBitDepths || []).join(' / ')}-bit` : 'unavailable'}${recipe.reason ? ` · ${recipe.reason}` : ''}${recipe.evidenceNote ? ` ${recipe.evidenceNote}` : ''}`;
+      capabilityLine(row, recipe.label, () => [t(recipe.available ? 'available' : 'unavailable'),
+        recipe.available ? t('{depth}-bit', { depth: (recipe.supportedBitDepths || []).join(' / ') }) : '',
+        ownedText(recipe.reason), ownedText(recipe.evidenceNote)].filter(Boolean).join(' · '), [recipe.reason, recipe.evidenceNote]);
       if (!recipe.available) row.className = 'unavailable';
       byId('capability-list').append(row);
     }
@@ -878,7 +1349,13 @@
         : backend.reason === 'CHOOSE_AND_QUALIFY_CELL' ? 'Hardware discovered; native runtime and exact settings still need qualification.'
         : 'Discovery or qualification is incomplete.';
       const family = /_amf$/.test(backend.encoder) ? 'AMD AMF — Beta' : /_qsv$/.test(backend.encoder) ? 'Intel Quick Sync — Beta' : 'Backend discovery';
-      row.textContent = `${family} · ${backend.encoder}: ${backend.state} · ${explanation} Local hardware execution is not established by discovery. Exact device/runtime/driver/rate-control/depth/transform qualification is required. No automatic fallback.`;
+      const caution = 'Local hardware execution is not established by discovery. Exact device/runtime/driver/rate-control/depth/transform qualification is required. No automatic fallback.';
+      const copy = document.createElement('span');
+      setLabel(copy, '{backend} · {encoder}: {state} · {explanation} {caution}', null, () => ({ backend: t(family), encoder: isolate(backend.encoder), state: t(backend.state), explanation: t(explanation), caution: t(caution) }));
+      row.append(copy);
+      const technical = technicalDetails();
+      technical.show([backend.encoder, backend.state, backend.reason]);
+      if (locale) row.append(technical.node);
       row.className = 'unavailable';
       byId('capability-list').append(row);
     }
@@ -903,12 +1380,12 @@
     const parts = [];
     if (summary.width && summary.height) parts.push(`${summary.width} × ${summary.height}`);
     if (finite(summary.frameRate)) parts.push(`${Number(summary.frameRate.toFixed(3))} fps`);
-    if (summary.bitDepth) parts.push(`${summary.bitDepth}-bit`);
+    if (summary.bitDepth) parts.push(t('{depth}-bit', { depth: summary.bitDepth }));
     if (finite(summary.durationSeconds)) parts.push(duration(summary.durationSeconds));
     const counts = summary.streamCounts || {};
-    if (counts.audio) parts.push(`${counts.audio} audio`);
-    if (counts.subtitle) parts.push(`${counts.subtitle} subtitle${counts.subtitle === 1 ? '' : 's'}`);
-    if (counts.attachment) parts.push(`${counts.attachment} attachment${counts.attachment === 1 ? '' : 's'}`);
+    if (counts.audio) parts.push(t('{count} audio', { count: counts.audio }));
+    if (counts.subtitle) parts.push(t(counts.subtitle === 1 ? '{count} subtitle' : '{count} subtitles', { count: counts.subtitle }));
+    if (counts.attachment) parts.push(t(counts.attachment === 1 ? '{count} attachment' : '{count} attachments', { count: counts.attachment }));
     return parts.join(' · ');
   }
 
@@ -916,7 +1393,7 @@
     // item.summary is the input inspection, not the validated output probe.
     // A requested trim or resize is not authority to invent output metadata.
     const text = mediaSummary(summary);
-    return text ? `Source metadata: ${text}` : '';
+    return text ? t('Source metadata: {metadata}', { metadata: typeof summary === 'string' ? isolate(text) : text }) : '';
   }
 
   function changeSelection(item, checked) {
@@ -933,7 +1410,7 @@
 
   function syncSelection() {
     syncFilesDrawerPresentation();
-    const canSelect = snapshot.phase === 'ready' && !dirty && !pendingCommands && !developerSessionClosed;
+    const canSelect = snapshot.phase === 'ready' && !dirty && !viewPendingCommands() && !developerSessionClosed;
     const eligible = (snapshot.items || []).filter(item => selectableStatuses.has(item.status));
     const eligibleIds = new Set(eligible.map(item => item.id));
     const retainedIds = snapshot.phase === 'ready' ? eligibleIds : new Set((snapshot.items || []).map(item => item.id));
@@ -948,9 +1425,9 @@
       renderAacRangeEdges(entry, showPlannedSubtitles);
       renderChapterRange(entry, showPlannedSubtitles);
     }
-    putStatusChange('selected-count', `${selectedIds.size} selected · ${(snapshot.items || []).length} found`);
+    putStatusChange('selected-count', t('{selected} selected · {total} found', { selected: selectedIds.size, total: (snapshot.items || []).length }));
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
-    putStatusChange('hidden-selected-count', `${hiddenSelected} selected hidden`);
+    putStatusChange('hidden-selected-count', t('{count} selected hidden', { count: hiddenSelected }));
     byId('start-batch').disabled = !canSelect || !selectedIds.size || !snapshot.planId || hasOperationEdits() || remuxTargetChanged();
     byId('select-ready').disabled = !canSelect || !eligible.some(item => item.status === 'ready');
     byId('clear-selection').disabled = !canSelect || !selectedIds.size;
@@ -962,8 +1439,9 @@
     }
     byId('reencode-selected').disabled = !canSelect || remuxTargetChanged() || !reencodeChoices.size;
     const hiddenChoices = (snapshot.items || []).filter(item => reencodeChoices.has(item.id) && outsideFileListView(item)).length;
-    put('reencode-selected-count', `${reencodeChoices.size} chosen for authorization${hiddenChoices ? ` · ${hiddenChoices} hidden` : ''}`);
+    put('reencode-selected-count', [t('{count} chosen for authorization', { count: reencodeChoices.size }), hiddenChoices ? t('{count} hidden', { count: hiddenChoices }) : ''].filter(Boolean).join(' · '));
     renderOperationActions();
+    renderWorkbenchResolution();
     renderSelectedReview(); renderFocusedFile();
   }
 
@@ -1039,50 +1517,61 @@
     }
   }
 
-  function focusFile(id, focusHeading = false) {
+  function focusFile(id, openDetails = false, opener = itemRows.get(id)?.inspect) {
     if (!itemRows.has(id)) return;
     focusedFileId = id;
     renderFocusedFile();
-    setFilesDrawer(false);
-    if (focusHeading) {
-      byId('focused-file-name').focus();
-      byId('file-inspector').scrollIntoView({ block: 'nearest' });
+    if (openDetails) {
+      closeHelp();
+      openWorkbenchDialog(fileDialog, opener, byId('focused-file-name'));
     }
   }
 
   function renderFocusedFile() {
     const previous = itemRows.get(displayedFileId);
     const entry = itemRows.get(focusedFileId);
+    if (fileDetailsLauncher) fileDetailsLauncher.disabled = !itemRows.size;
     if (previous && previous !== entry && previous.body.parentElement !== previous.details) previous.details.append(previous.body);
     if (!entry) {
       focusedFileId = null; displayedFileId = null;
       byId('focused-file-details-slot').replaceChildren();
-      put('focused-file-name', 'Inspect a file');
-      put('focused-file-origin', 'Focus is separate from batch selection.');
-      put('focused-file-state', 'Choose Inspect beside any file.');
-      put('focused-file-summary', 'Review preservation, processing requests and resolved arguments without changing selection.');
-      put('focused-file-settings', isRemux() ? 'Full stream copy. Focus a file to inspect its target, preservation and omission decisions.' : 'Encoder controls apply to the Encode batch; processing overrides below belong to this file.');
+      put('focused-file-name', t('Inspect a file'));
+      put('focused-file-origin', t('Focus is separate from batch selection.'));
+      put('focused-file-state', t('Choose Inspect beside any file.'));
+      put('focused-file-summary', t('Review preservation, processing requests and resolved arguments without changing selection.'));
+      put('focused-file-settings', isRemux() ? t('Full stream copy. Focus a file to inspect its target, preservation and omission decisions.') : t('Encoder controls apply to the Encode batch; processing overrides below belong to this file.'));
+      closeWorkbenchDialog(fileDialog);
     } else {
       displayedFileId = focusedFileId;
       if (entry.body.parentElement !== byId('focused-file-details-slot')) byId('focused-file-details-slot').append(entry.body);
       const item = entry.item, request = draftFiles.get(item.id)?.request;
+      byId('focused-file-name').dir = 'auto';
       put('focused-file-name', item.name);
       put('focused-file-origin', [originLabel(item), generationSummary(item)].filter(Boolean).join(' · '));
-      put('focused-file-state', `${entry.status.textContent}${selectedIds.has(item.id) ? ' · Selected for this batch' : ' · Not selected'}${outsideFileListView(item) ? ' · Outside current file-list view' : ''}`);
-      put('focused-file-summary', item.reason || sourceMediaSummary(item.summary) || 'Inspection details are unavailable.');
-      put('focused-file-settings', request ? `This file · ${processingLabel(request)}. Exact requests remain subject to main validation; see origin and effective details below.` : 'Read-only file details. No processing authority is granted by Inspect.');
+      put('focused-file-state', [entry.status.textContent, t(selectedIds.has(item.id) ? 'Selected for this batch' : 'Not selected'), outsideFileListView(item) ? t('Outside current file-list view') : ''].filter(Boolean).join(' · '));
+      put('focused-file-summary', refusalText(item.reason, item.reasonCode, item.status) || sourceMediaSummary(item.summary) || t('Inspection details are unavailable.'));
+      put('focused-file-settings', request ? t('This file · {processing}. Exact requests remain subject to main validation; see origin and effective details below.', { processing: processingLabel(request) }) : t('Read-only file details. No processing authority is granted by Inspect.'));
+    }
+    const other = entry && !attentionStatuses.has(entry.item.status)
+      ? (snapshot.items || []).find(item => item.id !== focusedFileId && attentionStatuses.has(item.status)) : null;
+    visible('file-readiness-peer', Boolean(other));
+    if (other) {
+      put('file-readiness-peer-name', other.name);
+      const reason = Object.hasOwn(refusalCopy, other.reasonCode) ? t(refusalCopy[other.reasonCode]) : '';
+      put('file-readiness-peer-reason', ownedText(other.reason) || reason || t('Needs attention'));
     }
     byId('focused-file-clear').disabled = !entry;
     for (const [id, row] of itemRows) {
       row.inspect.setAttribute('aria-pressed', String(id === focusedFileId));
       row.row.setAttribute('data-focused', String(id === focusedFileId));
     }
+    renderWorkbenchGeometry();
   }
 
   function renderSelectedReview() {
     const list = byId('selected-review-list');
     const chosen = (snapshot.items || []).filter(item => selectedIds.has(item.id));
-    const key = JSON.stringify(chosen.map(item => [item.id, item.name, item.status, Boolean(outsideFileListView(item)), item.remux?.audioShift]));
+    const key = JSON.stringify([locale?.current(), chosen.map(item => [item.id, item.name, item.status, Boolean(outsideFileListView(item)), item.remux?.audioShift])]);
     // Keep the selected-set controls alive across unrelated progress/default
     // updates, so a keyboard user does not lose focus during inspection.
     if (key !== selectedReviewKey) {
@@ -1091,23 +1580,23 @@
     for (const item of chosen) {
       const row = document.createElement('li');
       const label = document.createElement('span');
-      label.textContent = `${item.name} · ${statusLabels[item.status] || item.status}${outsideFileListView(item) ? ' · Hidden in file-list view' : ''}`;
+      label.textContent = [isolate(item.name), t(statusLabels[item.status] || item.status), outsideFileListView(item) ? t('Hidden in file-list view') : ''].filter(Boolean).join(' · ');
       const audioShift = item.remux?.audioShift;
-      if (audioShift?.approved) label.textContent += ` · Audio ${audioShift.milliseconds} ms earlier (approved for this file)`;
+      if (audioShift?.approved) label.textContent += ' · ' + t('Audio {milliseconds} ms earlier (approved for this file)', { milliseconds: audioShift.milliseconds });
       const inspect = document.createElement('button'); inspect.type = 'button'; inspect.className = 'subtle';
-      inspect.textContent = 'Inspect'; inspect.setAttribute('aria-label', `Inspect selected file ${item.name}`);
-      inspect.addEventListener('click', () => focusFile(item.id, true));
+      inspect.textContent = t('Inspect'); inspect.setAttribute('aria-label', t('Inspect selected file {name}', { name: isolate(item.name) }));
+      inspect.addEventListener('click', () => focusFile(item.id, true, inspect));
       row.append(label, inspect); list.append(row);
     }
-    if (!chosen.length) { const row = document.createElement('li'); row.textContent = 'No files selected for this batch.'; list.append(row); }
+    if (!chosen.length) { const row = document.createElement('li'); row.textContent = t('No files selected for this batch.'); list.append(row); }
     }
-    put('review-selected', `Review selected files (${chosen.length})`);
+    put('review-selected', t('Review selected files ({count})', { count: chosen.length }));
     const state = isBusy() ? 'Frozen current job — settings cannot change queued work.'
       : dirty || hasOperationEdits() || remuxTargetChanged() ? 'Draft changed — prepare again before starting.'
         : snapshot.planId && snapshot.phase === 'ready' ? 'Prepared snapshot — main revalidates selected files at Start.'
           : 'Not prepared — choose folders and review the batch.';
-    put('prepared-readiness', state);
-    put('editing-scope-caption', 'Encoding controls: batch · Processing overrides: this file · App Settings: future batches');
+    put('prepared-readiness', t(state));
+    put('editing-scope-caption', t('Encoding controls: batch · Processing overrides: this file · App Settings: future batches'));
     renderRemuxSummary();
   }
 
@@ -1135,16 +1624,22 @@
     for (const option of byId('remux-target').options) {
       if (!option.dataset.availableLabel) option.dataset.availableLabel = option.textContent;
       option.disabled = !targets.includes(option.value);
-      option.textContent = option.dataset.availableLabel + (option.disabled ? ' — unavailable here' : '');
+      const label = t(option.dataset.availableLabel);
+      option.textContent = option.disabled ? t('{target} — unavailable here', { target: label }) : label;
     }
-    put('remux-target-summary', `Selected: ${byId('remux-target').value} · Saved preference: ${appDefaults?.defaults?.remuxTarget || 'not yet read'} · Full stream copy`);
-    putStatusChange('remux-support-notice', snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.');
+    put('remux-target-summary', t('Selected: {target} · Saved preference: {saved} · Full stream copy', {
+      target: isolate(byId('remux-target').value),
+      saved: appDefaults?.defaults?.remuxTarget ? isolate(appDefaults.defaults.remuxTarget) : t('not yet read'),
+    }));
+    putStatusChange('remux-support-notice', t(snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.'));
     const changed = remuxTargetChanged();
     const notices = [];
     if (!remuxTargetAvailable()) notices.push(targets.length
-      ? `Selected target is unavailable in this app session. Choose ${targets.join(', ')} explicitly; your saved preference has not changed.`
-      : 'Remux targets are unavailable in this app session. Your selected target and saved preference have not changed.');
-    if (changed) notices.push(`Target changed from prepared ${preparedRemuxTarget()}. Prepare a new Remux batch before Start, or restore the prepared target.`);
+      ? t('Selected target is unavailable in this app session. Choose {targets} explicitly; your saved preference has not changed.',
+        { targets: isolate(targets.join(', ')) })
+      : t('Remux targets are unavailable in this app session. Your selected target and saved preference have not changed.'));
+    if (changed) notices.push(t('Target changed from prepared {target}. Prepare a new Remux batch before Start, or restore the prepared target.',
+      { target: isolate(preparedRemuxTarget()) }));
     visible('remux-target-notice', notices.length > 0);
     putStatusChange('remux-target-notice', notices.join(' '));
   }
@@ -1153,27 +1648,111 @@
     return batchOperationEdits.size > 0 || [...itemRows.values()].some(entry => entry.operationEdits.size > 0);
   }
 
+  function encodeFolders() {
+    return { inputFolderId: inputFolder?.id, outputFolderId: outputFolder?.id,
+      ...(aggregateSnapshot && includeSubfolders && inputFolder?.kind !== 'files' ? { includeSubfolders: true } : {}) };
+  }
+
+  function keepsEncodeDraft(view, pair, folders) {
+    const draft = view.operationDraft;
+    return view.phase === 'ready' && draft?.operation === 'encode' && !draft.frozen
+      && pair?.draftId === draft.id && pair.inputFolderId === folders.inputFolderId
+      && pair.outputFolderId === folders.outputFolderId && pair.includeSubfolders === folders.includeSubfolders;
+  }
+
+  function hasCurrentResolutionDraft() {
+    const draft = snapshot.operationDraft;
+    return snapshot.phase === 'ready' && draft?.operation === 'encode' && !draft.frozen
+      && (!dirty || keepsEncodeDraft(snapshot, preparedFolderPair, encodeFolders()));
+  }
+
+  function renderWorkbenchResolution() {
+    const select = byId('workbench-resolution');
+    if (!select) return;
+    const currentDraft = !isRemux() && hasCurrentResolutionDraft();
+    const saved = currentDraft ? snapshot.operationDraft.batchDefaults?.values?.resolution : appDefaults?.defaults?.resolution;
+    select.value = workbenchResolutionChoice ?? (workbenchResolutions.has(saved) ? saved : 'source');
+    select.disabled = isRemux() || isBusy() || cancelPending || viewPendingCommands() > 0 || developerSessionClosed
+      || Boolean(currentDraft && (!editableOperationDraft() || hasOperationEdits() || typeof api.updateBatchOperationDefaults !== 'function'));
+  }
+
+  function outputDimensions(geometry) {
+    const { width, height } = geometry || {};
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
+    return isolate(width + ' × ' + height);
+  }
+
+  function renderWorkbenchGeometry() {
+    const hint = byId('workbench-resolution-geometry');
+    if (!hint || isRemux() || activeWorkspace !== 'encode') { workbenchGeometry = null; return; }
+    const show = value => putStatusChange(hint.id, t(value));
+    if (snapshot.phase !== 'ready' || !snapshot.planId || dirty || viewPendingCommands() || hasOperationEdits()) {
+      workbenchGeometry = null;
+      show('Prepare a file to see its output dimensions.');
+      return;
+    }
+    const fileId = focusedFileId || (selectedIds.size === 1 ? selectedIds.values().next().value : null);
+    const item = (snapshot.items || []).find(row => row.id === fileId);
+    if (!item) {
+      workbenchGeometry = null;
+      show('Inspect a file or select one to see output dimensions.');
+      return;
+    }
+    const source = outputDimensions(item.summary);
+    if (!selectableStatuses.has(item.status) || typeof api.getEncodingDetails !== 'function') {
+      workbenchGeometry = null;
+      putStatusChange(hint.id, source ? t('Source {source} · Output dimensions unavailable.', { source }) : t('Output dimensions unavailable.'));
+      return;
+    }
+    const key = snapshot.planId + ':' + item.id;
+    if (workbenchGeometry?.key !== key) {
+      const observation = { key, output: undefined };
+      workbenchGeometry = observation;
+      void api.getEncodingDetails({ planId: snapshot.planId, fileId: item.id }).then(details => {
+        if (workbenchGeometry !== observation) return;
+        observation.output = outputDimensions(details?.operation?.expectedOutput?.geometry?.output);
+        renderWorkbenchGeometry();
+      }, () => {
+        if (workbenchGeometry !== observation) return;
+        observation.output = null;
+        renderWorkbenchGeometry();
+      });
+    }
+    const output = workbenchGeometry.output;
+    if (output === undefined) show('Checking output dimensions…');
+    else if (output) {
+      const dims = source ? t('Source {source} · Output {output}', { source, output }) : t('Output {output}', { output });
+      const request = draftFiles.get(item.id)?.request || item.operationRequest;
+      const overridden = request?.origins?.resolution === 'file';
+      putStatusChange(hint.id, overridden ? dims + ' · ' + t('File override') : dims);
+    } else putStatusChange(hint.id, source ? t('Source {source} · Output dimensions unavailable.', { source }) : t('Output dimensions unavailable.'));
+  }
+
+  function existingBatchOverrides(defaults) {
+    return Object.fromEntries(Object.keys(defaults.values).filter(key => defaults.origins[key] === 'batch').map(key => [key, defaults.values[key]]));
+  }
+
   function editableOperationDraft() {
     return !developerSessionClosed && discardableOperationDraft() && !dirty && !snapshot.encodingSettingsStale;
   }
 
   function discardableOperationDraft() {
-    return snapshot.phase === 'ready' && !pendingCommands && snapshot.planId
+    return snapshot.phase === 'ready' && !viewPendingCommands() && snapshot.planId
       && snapshot.operationDraft?.operation === 'encode' && !snapshot.operationDraft.frozen;
   }
 
   function operationRequest() {
-    if (!editableOperationDraft()) throw new Error('Review an editable batch before changing processing choices.');
+    if (!editableOperationDraft()) throw new Error(t('Review an editable batch before changing processing choices.'));
     return { planId: snapshot.planId, draftId: snapshot.operationDraft.id, revision: snapshot.operationDraft.revision };
   }
 
   function exactSeconds(value, label) {
-    const text = value.trim();
+    const text = (window.encoderLocale?.normalizeDecimal?.(value) ?? value).trim();
     if (!text) return undefined;
-    if (!/^\d{1,10}(?:\.\d{1,6})?$/.test(text)) throw new Error(`${label}: use nonnegative seconds with up to six decimal places.`);
+    if (!/^\d{1,10}(?:\.\d{1,6})?$/.test(text)) throw new Error(t('{label}: use nonnegative seconds with up to six decimal places.', { label: t(label) }));
     const [whole, part = ''] = text.split('.');
     const us = BigInt(whole) * 1000000n + BigInt(part.padEnd(6, '0'));
-    if (us > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${label} exceeds the exact supported time range.`);
+    if (us > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(t('{label} exceeds the exact supported time range.', { label: t(label) }));
     return Number(us);
   }
 
@@ -1188,12 +1767,18 @@
     const edges = saved || showPlanned && selectableStatuses.has(item.status) ? item.aacRangeEdges : null;
     aacRangeDetail.hidden = !Number.isSafeInteger(edges?.startDifferenceUs) || !Number.isSafeInteger(edges?.endDifferenceUs);
     if (aacRangeDetail.hidden) { aacRangeDetail.textContent = ''; return; }
-    const edge = (value, exact, name) => exact === '0' ? `${name} at the requested time`
-      : `${name} ${value === 0 ? 'less than 0.001' : 'about ' + (Math.abs(value) / 1000).toFixed(3)} ms ${exact.startsWith('-') ? 'earlier' : 'later'} than requested`;
-    const prefix = saved ? 'Copied AAC packet boundaries' : 'Planned AAC packet boundaries';
+    const edge = (value, exact, name) => exact === '0'
+      ? t('{edge} at the requested time', { edge: t(name) })
+      : t('{edge} {amount} ms {direction} than requested', {
+        edge: t(name),
+        amount: value === 0 ? t('less than 0.001') : t('about {amount}', { amount: (Math.abs(value) / 1000).toFixed(3) }),
+        direction: t(exact.startsWith('-') ? 'earlier' : 'later'),
+      });
+    const prefix = t(saved ? 'Copied AAC packet boundaries' : 'Planned AAC packet boundaries');
     const start = edges.start?.numerator, end = edges.end?.numerator;
     if (typeof start !== 'string' || typeof end !== 'string') { aacRangeDetail.hidden = true; aacRangeDetail.textContent = ''; return; }
-    aacRangeDetail.textContent = `${prefix}. ${edge(edges.startDifferenceUs, start, 'Start')}. ${edge(edges.endDifferenceUs, end, 'End')}.`;
+    aacRangeDetail.textContent = [prefix, edge(edges.startDifferenceUs, start, 'Start'),
+      edge(edges.endDifferenceUs, end, 'End')].map(part => part + '.').join(' ');
   }
 
   function renderChapterRange({ item, chapterRangeDetail }, showPlanned) {
@@ -1201,7 +1786,9 @@
     const summary = saved || showPlanned && selectableStatuses.has(item.status) ? item.chapterRangeInfo : null;
     chapterRangeDetail.hidden = !summary || ![summary.kept, summary.clipped, summary.removed]
       .every(count => Number.isSafeInteger(count) && count >= 0 && count <= 32);
-    chapterRangeDetail.textContent = chapterRangeDetail.hidden ? '' : `${saved ? 'Saved chapters' : 'Planned chapters'}. ${summary.kept} kept, ${summary.clipped} clipped at the range edges, ${summary.removed} outside the range.`;
+    chapterRangeDetail.textContent = chapterRangeDetail.hidden ? '' : t('{title}. {kept} kept, {clipped} clipped at the range edges, {removed} outside the range.', {
+      title: t(saved ? 'Saved chapters' : 'Planned chapters'), kept: summary.kept, clipped: summary.clipped, removed: summary.removed,
+    });
   }
 
   function renderSubtitleChanges(entry, showPlanned) {
@@ -1217,8 +1804,8 @@
       }
       return;
     }
-    const label = applied ? 'Clipped subtitle cues' : 'Subtitle cues that will be clipped';
-    const key = JSON.stringify([label,changes]);
+    const label = t(applied ? 'Clipped subtitle cues' : 'Subtitle cues that will be clipped');
+    const key = JSON.stringify([locale?.current(), label, changes]);
     if (key === entry.subtitleKey) {
       subtitleDetails.hidden = subtitleList.children.length === 0;
       return;
@@ -1240,7 +1827,10 @@
       const to = originalTime(cue.original?.endTicks, cue.original?.timestampScaleNs);
       if (from === null || to === null) continue;
       const row = document.createElement('li');
-      row.textContent = `Cue ${cue.ordinal}, ${from}–${to} s in the source → ${secondsText(Number(cue.output.startMs)*1000)}–${secondsText(Number(cue.output.endMs)*1000)} s in the export`;
+      row.textContent = t('Cue {ordinal}, {from}–{to} s in the source → {start}–{end} s in the export', {
+        ordinal: cue.ordinal, from, to, start: secondsText(Number(cue.output.startMs) * 1000),
+        end: secondsText(Number(cue.output.endMs) * 1000),
+      });
       rows.push(row);
     }
     subtitleList.replaceChildren(...rows);
@@ -1253,26 +1843,37 @@
       if (controls.mode.value === 'full') overrides.range = null;
       else if (controls.mode.value === 'range') {
         const startUs = exactSeconds(controls.start.value, 'Start'), endUs = exactSeconds(controls.end.value, 'End');
-        if (startUs === undefined && endUs === undefined) throw new Error('Enter at least one range boundary, or choose Full.');
-        if (startUs !== undefined && endUs !== undefined && endUs <= startUs) throw new Error('Range end must be later than its start.');
+        if (startUs === undefined && endUs === undefined) throw new Error(t('Enter at least one range boundary, or choose Full.'));
+        if (startUs !== undefined && endUs !== undefined && endUs <= startUs) throw new Error(t('Range end must be later than its start.'));
         overrides.range = { ...(startUs === undefined ? {} : { startUs }), ...(endUs === undefined ? {} : { endUs }) };
-      } else throw new Error('Choose Full or one time range.');
+      } else throw new Error(t('Choose Full or one time range.'));
     }
     for (const key of ['resolution', 'audioPolicy']) if (entry.operationEdits.has(key)) overrides[key] = controls[key].value;
     if (entry.operationEdits.has('aacBitrateKbps')) {
       const text = controls.aacBitrateKbps.value.trim();
-      if (text && (!/^\d{1,4}$/.test(text) || Number(text) < 32 || Number(text) > 1536)) throw new Error('AAC bitrate must be a whole number from 32 to 1536 kb/s, or blank for the layout default.');
+      if (text && (!/^\d{1,4}$/.test(text) || Number(text) < 32 || Number(text) > 1536)) throw new Error(t('AAC bitrate must be a whole number from 32 to 1536 kb/s, or blank for the layout default.'));
       overrides.aacBitrateKbps = text ? Number(text) : null;
     }
     if (overrides.audioPolicy && overrides.audioPolicy !== 'precision-aac') overrides.aacBitrateKbps = null;
     return overrides;
   }
 
+  function operationOrigin(value) {
+    const origins = { factory: 'Factory default', app: 'App default', batch: 'Batch override', file: 'File override', 'not-applicable': 'Not applicable' };
+    return Object.hasOwn(origins, value) ? t(origins[value]) : t('unknown origin');
+  }
+
   function processingLabel(request) {
-    if (request.operation === 'remux') return `Current request: Full · ${request.target} · Preserve compatible streams by copy · No transcoding`;
-    const range = request.range === null ? 'Full' : `${secondsText(request.range?.startUs) || 'beginning'} → ${secondsText(request.range?.endUs) || 'end'} seconds`;
+    if (request.operation === 'remux') return t('Current request: {settings}', {
+      settings: [t('Full'), request.target, t('Preserve compatible streams by copy'), t('No transcoding')].join(' · '),
+    });
+    const range = request.range === null ? t('Full') : t('{start} → {end} seconds', {
+      start: secondsText(request.range?.startUs) || t('beginning'), end: secondsText(request.range?.endUs) || t('end'),
+    });
     const origins = request.origins || {};
-    return `Current request: ${range} (${origins.range || 'unknown origin'}) · ${request.resolution === 'source' ? 'Keep source' : `${request.resolution}p`} (${origins.resolution || 'unknown origin'}) · ${operationAudioLabels[request.audioPolicy] || request.audioPolicy} (${origins.audioPolicy || 'unknown origin'})${request.aacBitrateKbps ? ` · AAC ${request.aacBitrateKbps} kb/s` : ''}`;
+    const resolution = request.resolution === 'source' ? t('Keep source') : `${request.resolution}p`;
+    const audio = t(operationAudioLabels[request.audioPolicy] || request.audioPolicy);
+    return t('Current request: {settings}', { settings: `${range} (${operationOrigin(origins.range)}) · ${resolution} (${operationOrigin(origins.resolution)}) · ${audio} (${operationOrigin(origins.audioPolicy)})${request.aacBitrateKbps ? ` · AAC ${request.aacBitrateKbps} kb/s` : ''}` });
   }
 
   function renderOperationActions() {
@@ -1291,14 +1892,15 @@
       controls.aacBitrateKbps.disabled = !available || controls.audioPolicy.value !== 'precision-aac';
       entry.operationApply.disabled = !available || !entry.operationEdits.size;
       entry.operationApplySelected.disabled = !available || !entry.operationEdits.size || !ids.length;
-      entry.operationApplySelected.textContent = `Apply changed fields to selected (${ids.length})`;
+      entry.operationApplySelected.textContent = t('Apply changed fields to selected ({count})', { count: ids.length });
       entry.operationDiscard.disabled = !discardableOperationDraft() || !draftFiles.has(entry.item.id) || !entry.operationEdits.size;
     }
   }
 
   function rangeLimitText(item) {
-    return Number.isSafeInteger(item.rangeLimitUs) && item.rangeLimitUs > 0 ? ` Latest range end: ${secondsText(item.rangeLimitUs)} s.`
-      : ' Range sliders are off: main has not established the exact range limit for this file. The exact fields still work.';
+    return Number.isSafeInteger(item.rangeLimitUs) && item.rangeLimitUs > 0
+      ? t('Latest range end: {time} s.', { time: secondsText(item.rangeLimitUs) })
+      : t('Range sliders are off: main has not established the exact range limit for this file. The exact fields still work.');
   }
 
   // Read-only description of a finished changed-path job, from main's checked
@@ -1315,22 +1917,22 @@
       const video = span(timing.video);
       if (!count(resolved?.startUs) || !count(resolved?.endUs) || !video || !count(timing.video.frames)) return '';
       if (asked.startUs != null && !count(asked.startUs) || asked.endUs != null && !count(asked.endUs)) return '';
-      const start = int(asked.startUs) ? `${secondsText(asked.startUs)} s` : `the file start (${secondsText(resolved.startUs)} s)`;
-      const end = int(asked.endUs) ? `${secondsText(asked.endUs)} s` : `the file end (${secondsText(resolved.endUs)} s)`;
-      parts.push(`Trim asked: ${start} to ${end}. Video kept ${video} (${timing.video.frames} frames).`);
+      const start = int(asked.startUs) ? `${secondsText(asked.startUs)} s` : t('the file start ({time} s)', { time: secondsText(resolved.startUs) });
+      const end = int(asked.endUs) ? `${secondsText(asked.endUs)} s` : t('the file end ({time} s)', { time: secondsText(resolved.endUs) });
+      parts.push(t('Trim asked: {start} to {end}. Video kept {video} ({frames} frames).', { start, end, video, frames: timing.video.frames }));
     }
     for (const audio of timing.audio) {
       if (!count(audio?.inputIndex)) return '';
       const kept = timing.timeline === 'request-relative' ? span(audio) : '';
       const details = [];
-      if (kept) details.push(`kept ${kept}`);
+      if (kept) details.push(t('kept {range}', { range: kept }));
       if (audio.mode === 'precision-aac' && count(audio.encoderDelaySamples) && count(audio.discardPaddingSamples)) {
-        details.push(`AAC start delay ${audio.encoderDelaySamples} samples, end padding ${audio.discardPaddingSamples} samples`);
+        details.push(t('AAC start delay {delay} samples, end padding {padding} samples', { delay: audio.encoderDelaySamples, padding: audio.discardPaddingSamples }));
       }
       if (int(audio.sampleCountDifference) && audio.sampleCountDifference !== 0) {
-        details.push(`${audio.sampleCountDifference > 0 ? '+' : ''}${audio.sampleCountDifference} samples versus the source`);
+        details.push(t('{difference} samples versus the source', { difference: (audio.sampleCountDifference > 0 ? '+' : '') + audio.sampleCountDifference }));
       }
-      if (details.length) parts.push(`Audio ${audio.inputIndex}: ${details.join('; ')}.`);
+      if (details.length) parts.push(t('Audio {track}: {details}.', { track: audio.inputIndex, details: details.join('; ') }));
     }
     return parts.join(' ');
   }
@@ -1350,9 +1952,11 @@
       // A slider visual is bounded; the exact field is NEVER silently clamped or
       // rounded when rendering. Main still validates the submitted interval.
       slider.value = secondsText(Math.min(limit ?? 0, Math.max(0, displayed)));
-      slider.setAttribute('aria-valuetext', `Slider approximation ${slider.value} seconds; exact field ${controls[key].value.trim() || (key === 'start' ? 'beginning' : 'source end')}. Apply changes to use the exact field.`);
-      slider.title = limit === null ? 'Main has not established the exact range limit for this file, so the slider is off. You can still enter exact seconds above; main checks them.'
-        : 'Move this boundary in millisecond steps, or enter exact seconds in the field above. Apply changes to prepare it.';
+      slider.setAttribute('aria-valuetext', t('Slider approximation {seconds} seconds; exact field {value}. Apply changes to use the exact field.', {
+        seconds: slider.value, value: controls[key].value.trim() || t(key === 'start' ? 'beginning' : 'source end'),
+      }));
+      slider.title = t(limit === null ? 'Main has not established the exact range limit for this file, so the slider is off. You can still enter exact seconds above; main checks them.'
+        : 'Move this boundary in millisecond steps, or enter exact seconds in the field above. Apply changes to prepare it.');
     }
   }
 
@@ -1367,9 +1971,16 @@
       for (const [field, id] of Object.entries(batchOperationFields)) byId(id).value = draft.batchDefaults.values[field];
       byId('batch-app-defaults-choice').value = 'keep';
     }
-    const labels = { resolution: 'Resolution', fullAudioPolicy: 'Full audio', rangeAudioPolicy: 'Trimmed audio', hdrPolicy: 'HDR' };
-    put('batch-operation-summary', `Draft revision ${draft.revision} · saved app revision ${draft.batchDefaults.appDefaultsRevision} · `
-      + Object.keys(batchOperationFields).map(field => `${labels[field]}: ${operationAudioLabels[draft.batchDefaults.values[field]] || draft.batchDefaults.values[field]} (${draft.batchDefaults.origins[field]})`).join(' · '));
+    const labels = { resolution: 'Resolution', fullAudioPolicy: 'Full-video audio', rangeAudioPolicy: 'Trimmed audio', hdrPolicy: 'HDR handling' };
+    const values = { ...operationAudioLabels, source: 'Keep source', preserve: 'Preserve qualified HDR', sdr: 'Convert to SDR, where qualified' };
+    const fields = Object.keys(batchOperationFields).map(field => {
+      const value = draft.batchDefaults.values[field];
+      const display = Object.hasOwn(values, value) ? t(values[value]) : value;
+      return t('{field}: {value} ({origin})', { field: t(labels[field]), value: display, origin: operationOrigin(draft.batchDefaults.origins[field]) });
+    });
+    put('batch-operation-summary', t('Draft revision {revision} · saved app revision {savedRevision} · {settings}', {
+      revision: draft.revision, savedRevision: draft.batchDefaults.appDefaultsRevision, settings: fields.join(' · '),
+    }));
   }
 
   function renderFileOperation(entry) {
@@ -1388,37 +1999,38 @@
     }
     entry.operationSummary.textContent = processingLabel(file.request);
     entry.operationDuration.textContent = finite(entry.item.summary?.durationSeconds) && entry.item.summary.durationSeconds > 0
-      ? `Inspected duration: ${duration(entry.item.summary.durationSeconds)}.${rangeLimitText(entry.item)} Main checks exact bounds separately for every file; nothing is silently clamped.`
-      : 'Duration is not available in this preview. You may enter exact seconds; main must establish valid bounds before it can prepare a range.';
+      ? [t('Inspected duration: {duration}.', { duration: duration(entry.item.summary.durationSeconds) }), rangeLimitText(entry.item),
+        t('Main checks exact bounds separately for every file; nothing is silently clamped.')].join(' ')
+      : t('Duration is not available in this preview. You may enter exact seconds; main must establish valid bounds before it can prepare a range.');
   }
 
   async function applyFileOperation(entry, selected) {
     if (!editableOperationDraft() || !entry.operationEdits.size) return;
     try {
       if (batchOperationEdits.size || [...itemRows.values()].some(other => other !== entry && other.operationEdits.size)) {
-        throw new Error('Apply or discard edits in the other file or batch editor first. This action will not silently discard those edits.');
+        throw new Error(t('Apply or discard edits in the other file or batch editor first. This action will not silently discard those edits.'));
       }
       const fileIds = selected ? [...selectedIds].filter(id => draftFiles.has(id)) : [entry.item.id];
-      if (!fileIds.length || !draftFiles.has(entry.item.id)) throw new Error('Select files from this current draft.');
+      if (!fileIds.length || !draftFiles.has(entry.item.id)) throw new Error(t('Select files from this current draft.'));
       const request = { ...operationRequest(), fileIds, overrides: readOperationEdits(entry) };
       entry.operationNotice.textContent = '';
       await command(async () => {
         const next = await api.updateFileOperations(request); applySnapshot(next);
         entry.operationNotice.textContent = next.phase === 'ready'
-          ? 'Changed fields applied. Review each resulting file status; unsupported requests have not been approved for encoding.'
-          : 'Repreparation did not finish ready. Review the current batch error before proceeding.';
+          ? t('Changed fields applied. Review each resulting file status; unsupported requests have not been approved for encoding.')
+          : t('Repreparation did not finish ready. Review the current batch error before proceeding.');
       });
     } catch (error) { entry.operationNotice.textContent = error?.message || String(error); }
   }
 
   function createOperationEditor(item) {
     const editor = document.createElement('details'); editor.className = 'operation-editor'; editor.dataset.testid = 'file-operation-editor';
-    const heading = document.createElement('summary'); heading.textContent = 'File processing / Full or Time Range';
+    const heading = document.createElement('summary'); setLabel(heading, 'File processing / Full or Time Range');
     const summary = document.createElement('p'); summary.className = 'hint'; summary.dataset.testid = 'file-operation-summary';
-    const info = document.createElement('p'); info.className = 'hint'; info.textContent = 'Only fields you edit are applied. Range sliders use millisecond steps; exact fields accept up to six decimal places. Range changes inherit the batch audio default unless audio was explicitly overridden. Apply changes to prepare; unsupported operations remain refused.';
+    const info = document.createElement('p'); info.className = 'hint'; setLabel(info, 'Only fields you edit are applied. Range sliders use millisecond steps; exact fields accept up to six decimal places. Range changes inherit the batch audio default unless audio was explicitly overridden. Apply changes to prepare; unsupported operations remain refused.');
     const durationInfo = document.createElement('p'); durationInfo.className = 'hint';
     const form = document.createElement('form');
-    const fields = document.createElement('fieldset'); const legend = document.createElement('legend'); legend.textContent = 'Requested processing'; fields.append(legend);
+    const fields = document.createElement('fieldset'); const legend = document.createElement('legend'); setLabel(legend, 'Requested processing'); fields.append(legend);
     const grid = document.createElement('div'); grid.className = 'operation-fields';
     const controls = {}, prefix = `operation-${++operationControlId}`;
     info.id = `${prefix}-help`;
@@ -1430,10 +2042,10 @@
     for (const [key, label] of [['mode', 'Interval'], ['start', 'Start seconds (included)'], ['end', 'End seconds (excluded)'],
       ['resolution', 'Resolution'], ['audioPolicy', 'Audio policy'], ['aacBitrateKbps', 'AAC kb/s (blank = layout default)']]) {
       const field = document.createElement('div'); field.className = 'field';
-      const caption = document.createElement('label'); caption.textContent = label; caption.setAttribute('for', `${prefix}-${key}`);
+      const caption = document.createElement('label'); setLabel(caption, label); caption.setAttribute('for', `${prefix}-${key}`);
       const control = document.createElement(options[key] ? 'select' : 'input'); control.id = `${prefix}-${key}`; control.dataset.testid = `file-operation-${key}`;
-      if (options[key]) for (const [value, text] of options[key]) { const option = document.createElement('option'); option.value = value; option.textContent = text; control.append(option); }
-      else { control.type = 'text'; control.inputMode = key === 'aacBitrateKbps' ? 'numeric' : 'decimal'; control.maxLength = 24; control.spellcheck = false; control.placeholder = key === 'start' ? 'Blank = beginning' : key === 'end' ? 'Blank = source end' : ''; }
+      if (options[key]) for (const [value, text] of options[key]) { const option = document.createElement('option'); option.value = value; setLabel(option, text); control.append(option); }
+      else { control.type = 'text'; control.inputMode = key === 'aacBitrateKbps' ? 'numeric' : 'decimal'; control.maxLength = 24; control.spellcheck = false; setLabel(control, key === 'start' ? 'Blank = beginning' : key === 'end' ? 'Blank = source end' : '', 'placeholder'); }
       const edited = () => {
         const entry = itemRows.get(item.id); if (!entry || !editableOperationDraft()) return;
         entry.operationEdits.add(['mode', 'start', 'end'].includes(key) ? 'range' : key);
@@ -1444,7 +2056,7 @@
       if (['start', 'end'].includes(key)) {
         const slider = document.createElement('input'); slider.type = 'range'; slider.min = '0'; slider.max = '1'; slider.step = '0.001';
         slider.dataset.testid = `file-operation-${key}-slider`; slider.className = 'range-boundary';
-        slider.setAttribute('aria-label', `${key === 'start' ? 'Start' : 'End'} boundary for ${item.name}`);
+        setLabel(slider, key === 'start' ? 'Start boundary for {name}' : 'End boundary for {name}', 'aria-label', { name: isolate(item.name) });
         slider.setAttribute('aria-describedby', `${prefix}-help`);
         slider.addEventListener('input', () => {
           const entry = itemRows.get(item.id);
@@ -1457,9 +2069,9 @@
     }
     fields.append(grid);
     const buttons = document.createElement('div'); buttons.className = 'action-row';
-    const apply = document.createElement('button'); apply.type = 'submit'; apply.className = 'subtle'; apply.textContent = 'Apply changes to this file'; apply.dataset.testid = 'file-operation-apply';
+    const apply = document.createElement('button'); apply.type = 'submit'; apply.className = 'subtle'; setLabel(apply, 'Apply changes to this file'); apply.dataset.testid = 'file-operation-apply';
     const selected = document.createElement('button'); selected.type = 'button'; selected.className = 'subtle'; selected.dataset.testid = 'file-operation-selected';
-    const discard = document.createElement('button'); discard.type = 'button'; discard.className = 'subtle'; discard.textContent = 'Discard file edits'; discard.dataset.testid = 'file-operation-discard';
+    const discard = document.createElement('button'); discard.type = 'button'; discard.className = 'subtle'; setLabel(discard, 'Discard file edits'); discard.dataset.testid = 'file-operation-discard';
     form.addEventListener('submit', event => { event.preventDefault(); const entry = itemRows.get(item.id); if (entry) void applyFileOperation(entry, false); });
     selected.addEventListener('click', () => { const entry = itemRows.get(item.id); if (entry) void applyFileOperation(entry, true); });
     discard.addEventListener('click', () => { const entry = itemRows.get(item.id); if (entry && discardableOperationDraft()) { entry.operationKey = null; renderFileOperation(entry); syncSelection(); } });
@@ -1472,70 +2084,81 @@
   }
 
   function matchesFilter(item) {
-    return batchFilter === 'all' || (batchFilter === 'attention' && attentionStatuses.has(item.status))
+    return batchFilter === 'all' || (batchFilter === 'ready' && item.status === 'ready') || (batchFilter === 'attention' && attentionStatuses.has(item.status))
       || (batchFilter === 'skipped' && item.status === 'skipped')
       || (batchFilter === 'generated' && isGenerated(item));
   }
 
   async function authorizeReencode(fileIds) {
-    const next = await api.reencodeOutputs({ planId: snapshot.planId, fileIds });
+    const lane = currentOperation();
+    const planId = snapshot.planId;
+    const next = await api.reencodeOutputs({ planId, fileIds });
     applySnapshot(next);
-    for (const id of fileIds) {
-      reencodeChoices.delete(id);
-      const current = snapshot.items.find(item => item.id === id);
-      if (current?.reencodeAuthorized && current.status === 'ready') selectedIds.add(id);
-    }
-    syncSelection();
+    const accepted = operationSnapshot(next, lane);
+    if (accepted?.planId !== planId) return;
+    editOperationView(lane, view => {
+      for (const id of fileIds) {
+        view.reencodeChoices.delete(id);
+        const current = accepted.items.find(item => item.id === id);
+        if (current?.reencodeAuthorized && current.status === 'ready') view.selectedIds.add(id);
+      }
+    });
+    if (lane === currentOperation()) syncSelection();
   }
 
   function generationSummary(item) {
     const previous = item.origin?.previousGeneration;
     if (!previous) return isGenerated(item)
-      ? 'Generated by FFmpeg Encoder · previous settings unavailable'
+      ? t('Generated by FFmpeg Encoder · previous settings unavailable')
       : item.origin?.kind === 'legacy' || item.status === 'ambiguous'
-        ? 'Historical filename evidence · exact generation details unknown' : '';
+        ? t('Historical filename evidence · exact generation details unknown') : '';
     // Never infer previous settings from suffixes, current controls or codecs
     // found in the stream. Only main's validated descriptive provenance is used.
     if (previous.version === 2 && previous.kind === 'native-encoder') {
-      const backend = previous.backend === 'amf' ? 'AMD AMF' : previous.backend === 'qsv' ? 'Intel Quick Sync' : 'Unknown native backend';
+      const backend = previous.backend === 'amf' ? 'AMD AMF' : previous.backend === 'qsv' ? 'Intel Quick Sync' : t('Unknown native backend');
       const quality = previous.qualityMode === 'CQP'
         ? ['i', 'p', 'b'].filter(key => Object.hasOwn(previous.quality, key)).map(key => `${key.toUpperCase()}${previous.quality[key]}`).join('/') : String(previous.quality);
-      return `${previous.codec} · ${backend} · ${previous.encoder} · preset ${previous.preset} · ${previous.qualityMode} ${quality} · ${previous.bitDepth}-bit · recorded requested settings`;
+      return [t('{profile} · preset {preset} · {mode} {quality}', { profile: [previous.codec, backend, isolate(previous.encoder)].join(' · '), preset: isolate(previous.preset), mode: isolate(previous.qualityMode), quality: isolate(quality) }), t('{depth}-bit', { depth: previous.bitDepth }), t('recorded requested settings')].join(' · ');
     }
     if (previous.version === 4 && previous.kind === 'remux') {
       const targets = { matroska: 'MKV', mp4: 'MP4', mov: 'MOV' }, families = { isobmff: 'MP4/MOV', matroska: 'MKV', mpegts: 'TS' };
       const copied = Array.isArray(previous.streams) ? previous.streams.length : 0, omitted = Array.isArray(previous.omittedStreams) ? previous.omittedStreams.length : 0;
-      return `Remux · ${families[previous.inputFamily] || 'Unknown input'} to ${targets[previous.target] || 'unknown target'} · ${copied} stream${copied === 1 ? '' : 's'} copied${omitted ? ` · ${omitted} omitted` : ''} · no new encoding generation`;
+      return [t('Remux · {source} to {target}', { source: families[previous.inputFamily] || t('Unknown input'), target: targets[previous.target] || t('unknown target') }), copied === 1 ? t('1 stream copied') : t('{count} streams copied', { count: copied }), omitted ? t('{count} omitted', { count: omitted }) : '', t('no new encoding generation')].filter(Boolean).join(' · ');
     }
     const previousRecipe = recipes().find(recipe => recipe.id === previous.recipeId);
-    return `${previous.codec} · ${previous.backend} · ${previous.encoder}${previousRecipe ? ` · ${previousRecipe.label}` : ''} · preset ${previous.preset} · ${previous.qualityMode} ${previous.quality} · ${previous.bitDepth}-bit`;
+    const profile = [previous.codec, previous.backend, isolate(previous.encoder), previousRecipe ? t(previousRecipe.label) : ''].filter(Boolean).join(' · ');
+    return [t('{profile} · preset {preset} · {mode} {quality}', { profile, preset: isolate(previous.preset), mode: isolate(previous.qualityMode), quality: previous.quality }), t('{depth}-bit', { depth: previous.bitDepth })].join(' · ');
   }
 
   function originLabel(item) {
-    if (isGenerated(item)) return item.reencodeAuthorized ? isRemux() ? 'Generated output · Remux source authorized' : 'Generated output · Re-encoding authorized' : 'Generated output · Excluded';
-    if (item.origin?.kind === 'legacy' || item.status === 'ambiguous') return 'Possible previous output';
-    if (item.origin?.kind === 'suspicious') return 'Uncertain provenance';
-    return 'Original';
+    if (isGenerated(item)) return t(item.reencodeAuthorized ? isRemux() ? 'Generated output · Remux source authorized' : 'Generated output · Re-encoding authorized' : 'Generated output · Excluded');
+    if (item.origin?.kind === 'legacy' || item.status === 'ambiguous') return t('Possible previous output');
+    if (item.origin?.kind === 'suspicious') return t('Uncertain provenance');
+    return t('Original');
   }
 
   async function loadEncodingDetails(entry) {
     if (!entry.commandDetails.open || !snapshot.planId || dirty) return;
-    const requestKey = `${snapshot.planId}:${entry.item.id}:${entry.item.status}`;
+    const requestKey = `${snapshot.planId}:${entry.item.id}:${entry.item.status}:${locale?.current() || 'en'}`;
     if (entry.commandKey === requestKey) return;
     entry.commandKey = requestKey;
-    entry.commandNotice.textContent = 'Loading the production plan…';
+    entry.commandNotice.textContent = t('Loading the production plan…');
     entry.commandArgs.textContent = '';
+    entry.commandTechnical.show([]);
     try {
       const details = await api.getEncodingDetails({ planId: snapshot.planId, fileId: entry.item.id });
       if (entry.commandKey !== requestKey || !itemRows.has(entry.item.id)) return;
-      entry.commandHeading.textContent = details.kind === 'actual-invocation' ? 'Executed FFmpeg arguments' : 'Resolved FFmpeg argument template';
-      entry.commandNotice.textContent = `${details.notice} Each JSON string below is one literal argument in order. This is not a shell command.${details.outputPlaceholder ? ` ${details.outputPlaceholder} is replaced by the protected temporary output path at execution.` : ''}`;
-      entry.commandExecutable.textContent = `Executable: ${details.executable}`;
-      entry.commandDestination.textContent = `Published destination: ${details.destination}`;
+      entry.commandHeading.textContent = details.kind === 'actual-invocation' ? t('Executed FFmpeg arguments') : t('Resolved FFmpeg argument template');
+      entry.commandNotice.textContent = [ownedText(details.notice), t('Each JSON string below is one literal argument in order. This is not a shell command.'), details.outputPlaceholder ? t('At execution, the placeholder is replaced by the protected temporary output path.') : ''].filter(Boolean).join(' ');
+      entry.commandTechnical.show([details.notice, details.outputPlaceholder]);
+      entry.commandExecutable.textContent = t('Executable: {path}', { path: isolate(details.executable) });
+      entry.commandDestination.textContent = t('Published destination: {path}', { path: isolate(details.destination) });
+      entry.commandArgs.dir = 'ltr';
       entry.commandArgs.textContent = formatArguments(details.args);
     } catch (error) {
       if (entry.commandKey !== requestKey) return;
-      entry.commandNotice.textContent = `Resolved arguments unavailable: ${error?.message || error}`;
+      entry.commandNotice.textContent = t('Resolved arguments unavailable.');
+      entry.commandTechnical.show([String(error?.message || error || '')]);
       entry.commandExecutable.textContent = '';
       entry.commandDestination.textContent = '';
       entry.commandKey = null;
@@ -1548,13 +2171,23 @@
     entry.remuxDetails.hidden = !details;
     if (!details) { entry.remuxButtons = []; return; }
     const omissionInPlan = details.status === 'qualified' && !['pending', 'unsupported', 'cancelled', 'unprocessed'].includes(entry.item.status);
-    const key = JSON.stringify([snapshot.planId, snapshot.operationDraft?.id, snapshot.operationDraft?.revision, details, omissionInPlan]);
+    const tryMatroska = details.blockers?.some(blocker => blocker.code === mp4AudioClockRefusal) && canTryMatroska();
+    const key = JSON.stringify([locale?.current(), snapshot.planId, snapshot.operationDraft?.id, snapshot.operationDraft?.revision, details, omissionInPlan, tryMatroska]);
     if (key !== entry.remuxKey) {
+      if (fileDialog.open && entry.remuxBody.contains(document.activeElement)) byId('focused-file-name').focus();
       entry.remuxKey = key; entry.remuxBody.replaceChildren(); entry.remuxButtons = [];
       const text = value => typeof value === 'string' ? value : value?.message || value?.reason || value?.label || '';
-      const omissionEffectsPrefix = !remux && !omissionInPlan ? 'These effects apply only if the plan includes the omission. ' : '';
-      const addText = value => { const p = document.createElement('p'); p.className = 'hint'; p.textContent = value; entry.remuxBody.append(p); };
-      addText(`Full · ${details.target} · ${details.status}. ${details.notice || ''}`);
+      const omissionEffectsPrefix = !remux && !omissionInPlan ? t('These effects apply only if the plan includes the omission.') + ' ' : '';
+      const raw = [details.notice];
+      const addText = value => {
+        const p = document.createElement('p'); p.className = 'hint'; p.textContent = value; entry.remuxBody.append(p); return p;
+      };
+      const states = { assessment: 'Reviewing preservation', qualified: 'Preservation qualified', blocked: 'Blocked' };
+      const route = /^This explicit route requires Full, Keep Source, SDR preservation, Matroska, copied audio and (H264 CPU \/ slower \/ CRF24|H265 CPU \/ slow \/ CRF25) with no recipe\. No settings are changed automatically\.$/.exec(details.notice || '');
+      const notice = ownedText(details.notice) || ownedText(details.notice?.replace(/ Stream omission is unavailable in this build\.$/, ''))
+        || (route ? t('This explicit route requires Full, Keep Source, SDR preservation, Matroska, copied audio and {settings} with no recipe. No settings are changed automatically.', { settings: isolate(route[1]) }) : '');
+      const limits = details.notice?.endsWith(' Stream omission is unavailable in this build.') && !ownedText(details.notice) ? t('Stream omission is unavailable in this build.') : '';
+      addText([t('Full'), isolate(details.target), t(states[details.status] || 'Reviewing preservation')].join(' · ') + '. ' + [notice, limits].filter(Boolean).join(' '));
       const streams = document.createElement('ul'); streams.className = 'remux-streams';
       const actions = {
         'preserve-copy': 'Preserve by stream copy',
@@ -1564,8 +2197,10 @@
       };
       for (const stream of details.streams || []) {
         const li = document.createElement('li');
-        li.textContent = `${stream.label || `Stream ${stream.streamIndex}: ${stream.codecType} / ${stream.codecName}`} · ${actions[stream.action] || stream.action}`;
-        const notes = [...(stream.reasons || []), ...(stream.representations || [])].map(text).filter(Boolean);
+        li.textContent = streamName(stream) + ' · ' + (Object.hasOwn(actions, stream.action) ? t(actions[stream.action]) : t('Reviewing preservation'));
+        const evidence = [...(stream.reasons || []), ...(stream.representations || [])].map(text).filter(Boolean);
+        raw.push(stream.label, ...evidence);
+        const notes = evidence.map(ownedText).filter(Boolean);
         if (notes.length) {
           const p = document.createElement('p'); p.className = 'hint';
           const prefix = stream.action === 'explicitly-omitted' || stream.action === 'blocked' ? omissionEffectsPrefix : '';
@@ -1574,14 +2209,24 @@
         streams.append(li);
       }
       entry.remuxBody.append(streams);
-      for (const blocker of details.blockers || []) addText(`${blocker.code}: ${blocker.message}`);
+      for (const blocker of details.blockers || []) {
+        raw.push(blocker.code, blocker.message);
+        addText(refusalText(blocker.message, blocker.code, 'unsupported'));
+      }
       if (remux && details.audioShift) {
         const shift = details.audioShift, fileId = entry.item.id;
-        addText(shift.message);
-        if (shift.approved) addText('Approved for this file. The saved output will report the shift after verification.');
+        raw.push(shift.message);
+        const measured = finite(shift.milliseconds) && shift.milliseconds > 0
+          && shift.message === 'This option moves audio ' + shift.milliseconds + ' ms earlier. The app verifies every sample before saving.';
+        const consequence = addText(measured
+          ? t('This option moves audio {milliseconds} ms earlier. The app verifies every sample before saving.', shift)
+          : ownedText(shift.message) || shift.message);
+        consequence.id = entry.operationControls.mode.id + '-audio-shift';
+        if (shift.approved) addText(t('Approved for this file. The saved output will report the shift after verification.'));
         const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle';
         button.dataset.testid = 'remux-audio-shift';
-        button.textContent = shift.approved ? 'Remove audio shift choice' : `Use audio ${shift.milliseconds} ms earlier`;
+        button.setAttribute('aria-describedby', consequence.id);
+        button.textContent = shift.approved ? t('Remove audio shift choice') : t('Use audio {milliseconds} ms earlier', { milliseconds: shift.milliseconds });
         button.addEventListener('click', async () => {
           const focused = document.activeElement === button && focusedFileId === fileId;
           const navigation = workspaceNavigationRevision, draftId = snapshot.operationDraft?.id;
@@ -1589,45 +2234,56 @@
             const draft = snapshot.operationDraft;
             const current = snapshot.items?.find(item => item.id === fileId)?.remux?.audioShift;
             if (!isRemux() || snapshot.phase !== 'ready' || dirty || remuxTargetChanged() || !draft || draft.frozen
-                || current?.id !== shift.id) throw new Error('Review the current prepared file before changing its audio shift choice.');
+                || current?.id !== shift.id) throw new Error(t('Review the current prepared file before changing its audio shift choice.'));
             const ids = new Set((snapshot.items || []).map(item => item.remux?.audioShift)
               .filter(choice => choice?.approved).map(choice => choice.id));
             if (current.approved) ids.delete(current.id); else ids.add(current.id);
             applySnapshot(await api.setRemuxAudioChoices({ planId: snapshot.planId, draftId: draft.id,
               revision: draft.revision, decisionIds: [...ids] }));
           });
-          if (focused && isRemux() && snapshot.phase === 'ready' && snapshot.operationDraft?.id === draftId
+          if (focused && fileDialog.open && isRemux() && snapshot.phase === 'ready' && snapshot.operationDraft?.id === draftId
               && workspaceNavigationRevision === navigation && focusedFileId === fileId) {
             const active = document.activeElement;
             const replacement = itemRows.get(fileId)?.remuxButtons.find(value => value.dataset.testid === 'remux-audio-shift');
-            if (replacement && !replacement.disabled && (!active || [button, document.body, byId('tab-jobs')].includes(active))) {
+            if (replacement && !replacement.disabled && (!active || [button, document.body, byId('tab-jobs'), byId('focused-file-name')].includes(active))) {
               replacement.focus();
             }
           }
         });
         entry.remuxBody.append(button); entry.remuxButtons.push(button);
       }
-      for (const candidate of details.omissionCandidates || []) {
+      for (const [index, candidate] of (details.omissionCandidates || []).entries()) {
         const approved = (details.omissionDecisionIds || []).includes(candidate.id);
         const row = document.createElement('div'); row.className = 'remux-decision';
         const description = document.createElement('p'); description.className = 'hint';
-        const omissionNotice = !approved ? 'If preparation succeeds, this stream will be omitted from the output. The source is preserved.'
+        const omissionNotice = t(!approved ? 'If preparation succeeds, this stream will be omitted from the output. The source is preserved.'
           : omissionInPlan ? 'The prepared plan omits this stream.'
-          : 'Omission requested. No prepared output is available for this file.';
-        description.textContent = `${candidate.label} · Target: ${candidate.target}. ${omissionEffectsPrefix}${(candidate.reasons || []).map(text).filter(Boolean).join(' ')} ${omissionNotice}`;
+          : 'Omission requested. No prepared output is available for this file.');
+        const originalReasons = (candidate.reasons || []).map(text).filter(Boolean);
+        raw.push(candidate.label, ...originalReasons);
+        const reasons = originalReasons.map(reason => {
+          if (!remux && !omissionInPlan && reason === 'The named timed timecode track and its linked editing/synchronization relationship are omitted from this output by your per-file choice. The original is preserved. Any copied starting-timecode text is not equivalent to the timed track.') {
+            return t('If you approve, the output omits the named timed timecode track and its linked editing or synchronization relationship. The original is preserved. Any copied starting-timecode text is not equivalent to the timed track.');
+          }
+          return ownedText(reason) || reason;
+        });
+        const label = streamName(candidate), target = isolate(candidate.target);
+        description.id = entry.operationControls.mode.id + '-omission-' + index;
+        description.textContent = [t('{stream} · Target: {target}.', { stream: label, target }), omissionEffectsPrefix + reasons.join(' '), omissionNotice].filter(Boolean).join(' ');
         const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle';
         button.dataset.testid = remux ? 'remux-omission' : 'encode-preservation-decision'; button.dataset.decisionId = candidate.id;
-        button.textContent = remux ? approved ? 'Restore preservation of this stream' : 'Omit this stream and prepare again'
-          : approved ? 'Require preservation of the timed track and link' : 'Omit this timed track and link; prepare again';
-        button.setAttribute('aria-label', `${button.textContent}: ${candidate.label} for ${candidate.target}`);
+        button.textContent = remux ? approved ? t('Restore preservation of this stream') : t('Omit this stream and prepare again')
+          : approved ? t('Require preservation of the timed track and link') : t('Omit this timed track and link; prepare again');
+        button.setAttribute('aria-label', t('{action}: {stream} for {target}', { action: button.textContent, stream: label, target }));
+        button.setAttribute('aria-describedby', description.id);
         button.addEventListener('click', async () => {
           const focusReturn = document.activeElement === button ? { fileId: entry.item.id, decisionId: candidate.id,
             target: candidate.target, draftId: snapshot.operationDraft?.id, workspace: activeWorkspace,
             navigationRevision: workspaceNavigationRevision, inInspector: focusedFileId === entry.item.id } : null;
           await command(async () => {
-            if (isRemux() !== remux || snapshot.phase !== 'ready' || dirty || remux && remuxTargetChanged() || snapshot.operationDraft?.frozen) throw new Error('Review the current prepared file before changing a preservation decision.');
+            if (isRemux() !== remux || snapshot.phase !== 'ready' || dirty || remux && remuxTargetChanged() || snapshot.operationDraft?.frozen) throw new Error(t('Review the current prepared file before changing a preservation decision.'));
             const current = snapshot.items?.find(item => item.id === entry.item.id)?.[field];
-            if (!current?.omissionCandidates?.some(value => value.id === candidate.id)) throw new Error('That stream decision is no longer current. Review the file again.');
+            if (!current?.omissionCandidates?.some(value => value.id === candidate.id)) throw new Error(t('That stream decision is no longer current. Review the file again.'));
             // Submit the exact desired set of opaque main-issued IDs. No stream
             // index, source path, fingerprint, FFmpeg option or approval is minted here.
             const decisionIds = new Set((snapshot.items || []).flatMap(item => item[field]?.omissionDecisionIds || []));
@@ -1642,9 +2298,9 @@
           if (!focusReturn || snapshot.phase !== 'ready' || isRemux() !== remux
               || snapshot.operationDraft?.id !== focusReturn.draftId || activeWorkspace !== focusReturn.workspace
               || workspaceNavigationRevision !== focusReturn.navigationRevision
-              || (focusReturn.inInspector && focusedFileId !== focusReturn.fileId)) return;
+              || (focusReturn.inInspector && (!fileDialog.open || focusedFileId !== focusReturn.fileId))) return;
           const active = document.activeElement;
-          if (active && active !== document.body && active !== button && active !== byId('tab-jobs')) return;
+          if (active && ![document.body, button, byId('tab-jobs'), byId('focused-file-name')].includes(active)) return;
           const currentEntry = itemRows.get(focusReturn.fileId);
           if (!currentEntry) return;
           const replacement = currentEntry.item[field]?.target === focusReturn.target
@@ -1655,9 +2311,12 @@
         });
         row.append(description, button); entry.remuxBody.append(row); entry.remuxButtons.push(button);
       }
+      const technical = technicalDetails();
+      technical.show(raw);
+      entry.remuxBody.append(technical.node);
     }
     const editable = snapshot.phase === 'ready' && snapshot.operationDraft && !snapshot.operationDraft.frozen
-      && !dirty && !pendingCommands && (!remux || !remuxTargetChanged());
+      && !dirty && !viewPendingCommands() && (!remux || !remuxTargetChanged());
     for (const button of entry.remuxButtons) button.disabled = !editable;
   }
 
@@ -1682,28 +2341,28 @@
     if (claim?.version !== 1 || claim.method !== method) return '';
     // Match the finite known main descriptions, but render fixed UI text.
     // Never echo a free-form description or turn it into UI authority.
-    const boundaries = 'Only the start and end of the video were decoded; the middle was not decoded.';
+    const boundaries = t('Only the start and end of the video were decoded; the middle was not decoded.');
     if (method === 'packet-identity-v1' && claim.interiorVideoDecoded === false) {
       if (claim.completeAudioDecoded === true
           && claim.statement === 'Output packets identical to source; every header validated; start and end decoded.') {
-        return `Copy verification: The retained compressed streams matched and every video header was checked. ${boundaries} Any retained audio was decoded and compared in full.`;
+        return [t('Copy verification: The retained compressed streams matched and every video header was checked.'), boundaries, t('Any retained audio was decoded and compared in full.')].join(' ');
       }
       if (claim.completeAudioDecoded === false && claim.statement ===
           'Every ordered AVC NAL and raw AAC frame preserved; source clocks kept exactly; every header validated; start and end decoded.') {
-        return `Copy verification: Coded media and source timing were checked, including every video header. ${boundaries} No full audio decode was performed.`;
+        return [t('Copy verification: Coded media and source timing were checked, including every video header.'), boundaries, t('No full audio decode was performed.')].join(' ');
       }
     }
     if (method === 'aac-sample-clock-v1' && claim.interiorVideoDecoded === true && claim.completeAudioDecoded === true
         && claim.statement === 'Verify every AAC unit, decoded sample and adjusted sample clock, plus all video frames and timestamps.') {
-      return 'Copy verification: Every coded AAC unit, decoded audio sample and video frame matched. The audio and video timing was checked.';
+      return t('Copy verification: Every coded AAC unit, decoded audio sample and video frame matched. The audio and video timing was checked.');
     }
     if (method === 'complete-native-v1' && claim.interiorVideoDecoded === false && claim.completeAudioDecoded === true
         && claim.statement === 'Compare every compressed MP3 frame, exact sample clock and all decoded audio.') {
-      return 'Copy verification: Every compressed MP3 frame, exact sample clock and complete decoded audio matched.';
+      return t('Copy verification: Every compressed MP3 frame, exact sample clock and complete decoded audio matched.');
     }
     if (method === 'complete-native-v1' && claim.interiorVideoDecoded === true && claim.completeAudioDecoded === true
         && claim.statement === 'Every retained video frame and audio sample decoded and compared completely.') {
-      return 'Copy verification: Every retained video frame and audio sample were decoded and compared.';
+      return t('Copy verification: Every retained video frame and audio sample were decoded and compared.');
     }
     return '';
   }
@@ -1740,9 +2399,13 @@
   async function dispatchOutputAction(entry, action) {
     const outputId = completedOutputId(entry.item);
     if (!outputId || entry.outputPending || itemRows.get(entry.item.id) !== entry) return;
+    const lane = currentOperation();
     const request = ++entry.outputRequest;
-    const current = () => itemRows.get(entry.item.id) === entry && entry.outputRequest === request
-      && completedOutputId(entry.item) === outputId;
+    const current = () => {
+      const rows = !aggregateSnapshot || lane === displayedOperation ? itemRows : operationViews.get(lane)?.itemRows;
+      return rows?.get(entry.item.id) === entry && entry.outputRequest === request
+        && completedOutputId(entry.item) === outputId;
+    };
     entry.outputPending = true;
     entry.outputFailed = false;
     entry.outputResult = action === 'open' ? 'Requesting the default player…' : 'Requesting the output folder…';
@@ -1752,7 +2415,7 @@
       // not send the displayed output name, destination or any command text.
       const result = await api.openCompletedOutput({ outputId, action });
       if (!current()) return;
-      if (result?.dispatched !== true) throw new Error('The system did not confirm the output action.');
+      if (result?.dispatched !== true) throw new Error(t('The system did not confirm the output action.'));
       entry.outputResult = action === 'open'
         ? 'Open request sent to your default player. Playback has not been verified.'
         : 'Show-in-folder request sent to your file manager.';
@@ -1791,10 +2454,12 @@
     const operation = createOperationEditor(item);
     const remuxDetails = document.createElement('details'); remuxDetails.className = 'remux-preservation';
     remuxDetails.dataset.testid = 'remux-preservation';
-    const remuxHeading = document.createElement('summary'); remuxHeading.textContent = 'Stream preservation and omission decisions';
+    const remuxHeading = document.createElement('summary'); setLabel(remuxHeading, 'Stream preservation and omission decisions');
     const remuxBody = document.createElement('div'); remuxDetails.append(remuxHeading, remuxBody);
     const output = document.createElement('p');
     output.className = 'output-name';
+    const measuredOutput = document.createElement('p');
+    measuredOutput.className = 'file-detail result-file-size';
     const outputControls = document.createElement('div');
     outputControls.className = 'output-access-actions';
     const outputNotice = document.createElement('p');
@@ -1806,6 +2471,7 @@
     summary.setAttribute('data-testid', 'source-media-summary');
     const reason = document.createElement('p');
     reason.className = 'item-reason';
+    const refusal = technicalDetails();
     const sampling = document.createElement('p');
     sampling.className = 'file-detail';
     const timing = document.createElement('p');
@@ -1843,26 +2509,30 @@
     previousDetails.className = 'encoding-details';
     previousDetails.dataset.testid = 'previous-generation-details';
     const previousHeading = document.createElement('summary');
-    previousHeading.textContent = 'Previous generation details';
+    setLabel(previousHeading, 'Previous generation details');
     const previousInfo = document.createElement('p');
     previousInfo.className = 'hint';
     const previousArgs = document.createElement('pre');
     previousArgs.className = 'argument-list';
     previousArgs.tabIndex = 0;
-    previousArgs.setAttribute('aria-label', 'Recorded previous encoder arguments');
+    setLabel(previousArgs, 'Recorded previous encoder arguments', 'aria-label');
     previousDetails.append(previousHeading, previousInfo, previousArgs);
     const action = document.createElement('button');
     action.type = 'button';
     action.dataset.testid = 'treat-as-original';
     action.dataset.fileId = item.id;
     action.className = 'subtle';
-    action.textContent = 'Treat as original';
-    action.title = 'This ambiguous, unmarked legacy file is an original, not a previous output. Applies only to this unchanged file in the current prepared plan.';
-    action.addEventListener('click', () => command(async () => {
-      const next = await api.treatAsOriginal({ planId: snapshot.planId, fileId: item.id });
+    setLabel(action, 'Treat as original');
+    setLabel(action, 'This ambiguous, unmarked legacy file is an original, not a previous output. Applies only to this unchanged file in the current prepared plan.', 'title');
+    action.addEventListener('click', () => command(async lane => {
+      const planId = snapshot.planId;
+      const next = await api.treatAsOriginal({ planId, fileId: item.id });
       applySnapshot(next);
-      if (next.items.find(entry => entry.id === item.id)?.status === 'ready') selectedIds.add(item.id);
-      syncSelection();
+      const accepted = operationSnapshot(next, lane);
+      if (accepted?.planId === planId && accepted.items.find(entry => entry.id === item.id)?.status === 'ready') {
+        editOperationView(lane, view => view.selectedIds.add(item.id));
+      }
+      if (lane === currentOperation()) syncSelection();
     }));
     const reencodeBox = document.createElement('div');
     reencodeBox.className = 'reencode-actions';
@@ -1872,7 +2542,7 @@
     reencodeChoice.dataset.testid = 'choose-reencode';
     reencodeChoice.dataset.fileId = item.id;
     const choiceText = document.createElement('span');
-    choiceText.textContent = 'Choose for re-encoding';
+    choiceText.textContent = t('Choose for re-encoding');
     reencodeChoiceLabel.append(reencodeChoice, choiceText);
     reencodeChoice.addEventListener('change', () => {
       if (reencodeChoice.checked) reencodeChoices.add(item.id);
@@ -1884,7 +2554,7 @@
     reencode.className = 'subtle';
     reencode.dataset.testid = 'reencode-output';
     reencode.dataset.fileId = item.id;
-    reencode.textContent = 'Re-encode this output';
+    reencode.textContent = t('Re-encode this output');
     reencode.setAttribute('aria-describedby', 'reencode-warning');
     reencode.addEventListener('click', () => command(() => authorizeReencode([item.id])));
     reencodeBox.append(reencodeChoiceLabel, reencode);
@@ -1892,7 +2562,7 @@
     commandDetails.className = 'encoding-details';
     commandDetails.dataset.testid = 'encoding-details';
     const commandHeading = document.createElement('summary');
-    commandHeading.textContent = 'Resolved FFmpeg arguments';
+    commandHeading.textContent = t('Resolved FFmpeg arguments');
     const commandNotice = document.createElement('p');
     commandNotice.className = 'hint';
     commandNotice.dataset.testid = 'command-notice';
@@ -1905,22 +2575,24 @@
     commandArgs.className = 'argument-list';
     commandArgs.dataset.testid = 'resolved-args';
     commandArgs.tabIndex = 0;
-    commandArgs.setAttribute('aria-label', 'Resolved FFmpeg arguments, one JSON string per argument');
-    commandDetails.append(commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs);
+    setLabel(commandArgs, 'Resolved FFmpeg arguments, one JSON string per argument', 'aria-label');
+    const commandTechnical = technicalDetails();
+    commandDetails.append(commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs, commandTechnical.node);
     commandDetails.addEventListener('toggle', () => {
       const entry = itemRows.get(item.id);
       if (entry) loadEncodingDetails(entry);
     });
-    body.append(output, outputControls, outputNotice, summary, reason, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
+    body.append(output, measuredOutput, outputControls, outputNotice, summary, reason, refusal.node, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
     details.append(name, body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
     const inspect = document.createElement('button'); inspect.type = 'button'; inspect.className = 'subtle inspect-file';
-    inspect.dataset.testid = 'inspect-file'; inspect.textContent = 'Inspect';
-    inspect.addEventListener('click', () => focusFile(item.id, true));
-    name.addEventListener('click', event => {
-      if (body.parentElement !== details) { event.preventDefault(); focusFile(item.id, true); }
-    });
+    inspect.dataset.testid = 'inspect-file'; inspect.textContent = t('Inspect');
+    for (const opener of [inspect, name]) {
+      opener.setAttribute('aria-haspopup', 'dialog');
+      opener.setAttribute('aria-controls', 'file-details-dialog');
+      opener.addEventListener('click', event => { event.preventDefault(); focusFile(item.id, true, opener); });
+    }
     fileCell.append(details, origin, previous, reencodeBox, inspect);
     const statusCell = document.createElement('td');
     const status = document.createElement('span');
@@ -1928,16 +2600,18 @@
     untested.className = 'untested-mark';
     untested.dataset.testid = 'result-untested';
     untested.textContent = '⚠';
-    untested.title = untestedHardwareNotice;
-    untested.setAttribute('aria-label', untestedHardwareNotice);
+    setLabel(untested, untestedHardwareNotice, 'title');
+    setLabel(untested, untestedHardwareNotice, 'aria-label');
     untested.setAttribute('role', 'img');
     statusCell.append(status, untested);
-    row.append(useCell, fileCell, statusCell);
-    return { row, checkbox, details, body, inspect, name, output, summary, reason, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    const dimensions = document.createElement('td'), length = document.createElement('td'), size = document.createElement('td');
+    dimensions.className = 'library-geometry'; length.className = 'library-duration'; size.className = 'library-size';
+    row.append(useCell, fileCell, dimensions, length, size, statusCell);
+    return { row, checkbox, details, body, inspect, name, dimensions, length, size, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
-      commandDetails, commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs, commandKey: null };
+      commandDetails, commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs, commandTechnical, commandKey: null };
   }
 
   function renderItems() {
@@ -1959,20 +2633,36 @@
       renderFileOperation(entry);
       renderRemuxDecisions(entry);
       renderOutputAccess(entry);
+      const sizes = measuredFileSizes(item);
+      entry.measuredOutput.hidden = !sizes;
+      if (sizes) {
+        entry.measuredOutput.textContent = isComparableFullFile(item)
+          ? t('{original} original → {output} verified output · {change}', {
+            original: resultBytes(sizes.original), output: resultBytes(sizes.output),
+            change: measuredChange(sizes.original, sizes.output).label,
+          }) : t('{output} verified output', { output: resultBytes(sizes.output) });
+      }
       const jobStage = snapshot.progress?.fileId === item.id ? snapshot.progress.stage : null;
       const verificationCoverage = remuxVerificationCoverage(item);
-      const key = JSON.stringify([currentOperation(), item.name, item.outputName, item.status, item.reason, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.outputDisposition, item.timing, verificationCoverage, jobStage]);
+      const tryMatroska = item.reasonCode === mp4AudioClockRefusal && canTryMatroska();
+      const key = JSON.stringify([locale?.current(), currentOperation(), item.name, item.outputName, item.status, item.reason, item.reasonCode, item.nativeReasons, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.outputDisposition, item.timing, verificationCoverage, jobStage, tryMatroska]);
       if (key !== entry.key) {
         entry.key = key;
-        entry.checkbox.setAttribute('aria-label', `${operationName()} ${item.name}`);
+        entry.checkbox.setAttribute('aria-label', t('{operation} {name}', { operation: operationName(), name: isolate(item.name) }));
+        entry.name.dir = 'auto';
         entry.name.textContent = item.name;
+        const meta = item.summary;
+        entry.dimensions.textContent = outputDimensions(meta) || '—';
+        entry.length.textContent = duration(meta?.durationSeconds);
+        entry.size.textContent = finite(meta?.sizeBytes) && meta.sizeBytes > 0 ? resultBytes(meta.sizeBytes) : '—';
         entry.name.title = item.name;
-        entry.inspect.setAttribute('aria-label', `Inspect ${item.name} without changing selection`);
-        entry.output.textContent = `Output: ${item.outputName || 'No output destination'}`;
+        entry.inspect.setAttribute('aria-label', t('Inspect {name} without changing selection', { name: isolate(item.name) }));
+        entry.output.textContent = t('Output: {name}', { name: item.outputName ? isolate(item.outputName) : t('No output destination') });
         entry.summary.textContent = sourceMediaSummary(item.summary);
         entry.summary.hidden = !entry.summary.textContent;
-        entry.reason.textContent = item.reason || '';
-        entry.reason.hidden = !item.reason;
+        entry.reason.textContent = refusalText(item.reason, item.reasonCode, item.status);
+        entry.reason.hidden = !entry.reason.textContent;
+        entry.refusal.show([item.reasonCode, item.reason, item.origin?.reason, item.origin?.descriptionNotice, verificationCoverage ? item.verificationClaim?.statement : '', ...(Array.isArray(item.nativeReasons) ? item.nativeReasons.flatMap(reason => [reason?.code, reason?.message, reason?.reason]) : [])]);
         entry.timing.textContent = item.status === 'success' ? timingText(item.timing) : '';
         entry.timing.hidden = !entry.timing.textContent;
         entry.verificationCoverage.textContent = verificationCoverage;
@@ -1981,64 +2671,78 @@
         // plain text only; media metadata never becomes HTML or IPC authority.
         entry.metadata.textContent = [...(item.summary?.metadataNotices || []), ...(item.hdr?.notice ? [item.hdr.notice] : [])].join(' ');
         entry.metadata.hidden = !entry.metadata.textContent;
-        entry.sampling.textContent = item.summary?.samplingLimit ? `Color inspection limits: ${item.summary.samplingLimit}` : '';
+        entry.sampling.textContent = item.summary?.samplingLimit ? t('Color inspection limits: {description}', { description: t(item.summary.samplingLimit) }) : '';
         entry.sampling.hidden = !entry.sampling.textContent;
         entry.action.hidden = item.status !== 'ambiguous';
         entry.origin.textContent = originLabel(item);
         entry.origin.className = `origin-label${isGenerated(item) ? ' origin-generated' : item.status === 'ambiguous' ? ' origin-legacy' : ''}`;
-        entry.origin.title = [item.origin?.reason, item.origin?.descriptionNotice].filter(Boolean).join(' ');
+        entry.origin.title = [ownedText(item.origin?.reason), ownedText(item.origin?.descriptionNotice)].filter(Boolean).join(' ');
         entry.previous.textContent = generationSummary(item);
         entry.previous.hidden = !entry.previous.textContent;
         const previous = item.origin?.previousGeneration;
         entry.previousDetails.hidden = !previous;
         entry.previousInfo.textContent = previous
-          ? `${generationSummary(item)} · FFmpeg Encoder ${previous.appVersion}${previous.runtimeVersion ? ` · ${previous.runtimeVersion}` : ''} · ${previous.createdAt}. ${previous.version === 4
-            ? 'Recorded copied and omitted streams only. A remux copies coded media, so no encoder settings were recorded.'
+          ? `${generationSummary(item)} · FFmpeg Encoder ${previous.appVersion}${previous.runtimeVersion ? ` · ${previous.runtimeVersion}` : ''} · ${batchResultDate(previous.createdAt)}. ${previous.version === 4
+            ? t('Recorded copied and omitted streams only. A remux copies coded media, so no encoder settings were recorded.')
             : previous.version === 2
-            ? `Planned pipeline ${previous.pipelineId}. Recorded requested encoder settings only; no current device or effective-mode proof, source transform or complete previous invocation.`
-            : 'Recorded encoder arguments are descriptive provenance, not a complete previous invocation.'}` : '';
+            ? t('Planned pipeline {pipeline}. Recorded requested encoder settings only; no current device or effective-mode proof, source transform or complete previous invocation.', { pipeline: isolate(previous.pipelineId) })
+            : t('Recorded encoder arguments are descriptive provenance, not a complete previous invocation.')}` : '';
+        entry.previousArgs.dir = 'ltr';
         entry.previousArgs.textContent = previous && previous.version !== 4 ? formatArguments(previous.encoderArgs) : '';
         entry.previousArgs.hidden = !entry.previousArgs.textContent;
         entry.reencodeBox.hidden = !canAuthorize(item);
-        entry.reencodeChoice.setAttribute('aria-label', `Choose ${item.name} for ${isRemux() ? 'Remux source' : 're-encoding'} authorization`);
-        entry.reencodeChoice.parentElement.querySelector('span').textContent = isRemux() ? 'Choose as a Remux source' : 'Choose for re-encoding';
-        entry.reencode.textContent = isRemux() ? 'Use this generated output as a Remux source' : 'Re-encode this output';
+        entry.reencodeChoice.setAttribute('aria-label', t(isRemux() ? 'Choose {file} for Remux source authorization' : 'Choose {file} for re-encoding authorization', { file: isolate(item.name) }));
+        entry.reencodeChoice.parentElement.querySelector('span').textContent = isRemux() ? t('Choose as a Remux source') : t('Choose for re-encoding');
+        entry.reencode.textContent = isRemux() ? t('Use this generated output as a Remux source') : t('Re-encode this output');
         entry.commandDetails.hidden = !['ready', 'conflict', 'pending', 'running', 'validating', 'success', 'failed', 'cancelled', 'unprocessed'].includes(item.status);
         if (entry.commandDetails.open && !entry.commandDetails.hidden) loadEncodingDetails(entry);
         const knownStatus = Object.hasOwn(statusLabels, item.status) ? item.status : 'pending';
         const savedWarning = item.outcome === 'saved-with-warning';
         const retained = ['retained-completed', 'publication-uncertain'].includes(item.outputDisposition?.kind);
         entry.status.className = `status status-${savedWarning || retained ? 'conflict' : knownStatus}`;
-        entry.status.textContent = savedWarning ? 'Saved with warning' : retained ? 'Completed stage retained'
-          : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus];
-        entry.status.title = item.reason || entry.status.textContent;
+        entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? 'Completed stage retained'
+          : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
+        entry.status.title = entry.reason.textContent || entry.status.textContent;
       }
       entry.row.hidden = !matchesFilter(item);
       if (tbody.children[index] !== entry.row) tbody.insertBefore(entry.row, tbody.children[index] || null);
     }
-    const counts = { all: items.length, attention: items.filter(item => attentionStatuses.has(item.status)).length,
+    const counts = { all: items.length, ready: items.filter(item => item.status === 'ready').length, attention: items.filter(item => attentionStatuses.has(item.status)).length,
       skipped: items.filter(item => item.status === 'skipped').length, generated: items.filter(isGenerated).length };
-    const filterLabels = { all: 'All', attention: 'Needs attention', skipped: 'Skipped', generated: 'Generated outputs' };
-    for (const option of byId('batch-filter').options) option.textContent = `${filterLabels[option.value]} (${counts[option.value]})`;
+    const filterLabels = { all: 'All', ready: 'Ready', attention: 'Needs attention', skipped: 'Skipped', generated: 'Generated outputs' };
+    for (const option of byId('batch-filter').options) option.textContent = t('{label} ({count})', { label: t(filterLabels[option.value]), count: counts[option.value] });
+    visible('library-filters', Boolean(aggregateSnapshot));
+    if (aggregateSnapshot) {
+      for (const [key, label] of Object.entries(filterLabels)) {
+        const filter = byId('library-filter-' + key);
+        filter.textContent = t('{label} ({count})', { label: t(label), count: counts[key] });
+        filter.setAttribute('aria-pressed', String(key === batchFilter));
+        filter.hidden = key === 'generated' && !counts.generated && batchFilter !== key;
+      }
+    }
     byId('batch-filter').value = batchFilter;
-    put('filter-count', `${counts[batchFilter]} of ${items.length} files`);
+    put('filter-count', t('{current} of {total} files', { current: counts[batchFilter], total: items.length }));
     visible('preview-list', !previewCollapsed);
     byId('preview-collapse').setAttribute('aria-expanded', String(!previewCollapsed));
-    put('preview-collapse', previewCollapsed ? 'Expand file list' : 'Collapse file list');
+    put('preview-collapse', previewCollapsed ? t('Expand file list') : t('Collapse file list'));
     visible('filter-empty', !counts[batchFilter]);
     visible('attention-warning', counts.attention > 0);
     const problems = [...attentionStatuses].map(status => {
       const count = items.filter(item => item.status === status).length;
-      return count ? `${count} ${statusLabels[status].toLowerCase()}` : '';
+      const label = t(statusLabels[status]);
+      return count ? t('{count} {status}', {
+        count, status: (locale?.current() ?? 'en') === 'en' ? label.toLowerCase() : label,
+      }) : '';
     }).filter(Boolean);
-    putStatusChange('attention-warning', problems.length ? `Needs attention: ${problems.join(' · ')}. Expand a filename for its reason and available actions.` : '');
+    putStatusChange('attention-warning', problems.length
+      ? t('Needs attention: {files}. Expand a filename for its reason and available actions.', { files: problems.join(' · ') }) : '');
     visible('empty-message', !items.length);
     visible('reencode-toolbar', counts.generated > 0 && snapshot.phase === 'ready' && !dirty);
-    put('reencode-warning', isRemux() ? 'Choose exact generated outputs, then explicitly authorize them as sources for this prepared Remux batch. Remux copies qualified streams without a new lossy encoding generation.' : 'Re-encoding an already compressed video can introduce additional quality loss. Choose individual generated outputs below, then explicitly authorize them for this prepared batch.');
+    put('reencode-warning', isRemux() ? t('Choose exact generated outputs, then explicitly authorize them as sources for this prepared Remux batch. Remux copies qualified streams without a new lossy encoding generation.') : t('Re-encoding an already compressed video can introduce additional quality loss. Choose individual generated outputs below, then explicitly authorize them for this prepared batch.'));
     put('generated-source-permission', isRemux()
-      ? 'Filtering does not authorize files. Remux source permission applies only to unchanged files in this preparation.'
-      : 'Filtering does not authorize files. Re-encoding permission applies only to unchanged files in this preparation.');
-    put('reencode-selected', isRemux() ? 'Use chosen outputs as Remux sources' : 'Re-encode chosen outputs');
+      ? t('Filtering does not authorize files. Remux source permission applies only to unchanged files in this preparation.')
+      : t('Filtering does not authorize files. Re-encoding permission applies only to unchanged files in this preparation.'));
+    put('reencode-selected', isRemux() ? t('Use chosen outputs as Remux sources') : t('Re-encode chosen outputs'));
     syncSelection();
   }
 
@@ -2050,6 +2754,13 @@
     return { ...counts, blocked, failed: Math.max(0, (counts.failed || 0) - blocked) };
   }
 
+  function filePosition(view, item) {
+    if (!item) return null;
+    const ids = view.phase === 'running' && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
+    const index = ids.indexOf(item.id);
+    return index >= 0 ? { index: index + 1, total: ids.length } : null;
+  }
+
   function renderJobAnnouncement(error, reviewActivity, counts) {
     // One persistent live region receives only authoritative semantic changes.
     // Neither visual progress nor the visibility of the Jobs/Cancel panels
@@ -2059,15 +2770,15 @@
     let keyPhase = phase, label = '', item = null, detail = '';
     if (cancelPending || phase === 'cancelling') {
       keyPhase = 'cancelling';
-      label = 'Cancelling. Waiting for the operation and cleanup to settle.';
+      label = t('Cancelling. Waiting for the operation and cleanup to settle.');
     } else if (terminalPhases.has(phase)) {
       const unconfirmed = cancelSettlementFailure && cancelSettlementFailure.batchId === batchId;
       // The existing assertive error owns the failure explanation. Never
       // announce a successful settlement from a snapshot kept after failed IPC.
       if (!unconfirmed && !(phase === 'failed' && error)) {
-        label = { completed: 'Batch finished.', failed: 'Batch stopped.', cancelled: 'Operation cancelled.' }[phase];
+        label = t({ completed: 'Batch finished.', failed: 'Batch stopped.', cancelled: 'Operation cancelled.' }[phase]);
         detail = Object.entries(resultLabels).filter(([key]) => counts?.[key] > 0)
-          .map(([key, result]) => `${counts[key]} ${result}`).join(', ');
+          .map(([key, result]) => t(`{n} ${result}`, { n: counts[key] })).join(', ');
       }
     } else if (phase === 'running') {
       const reported = items.find(entry => entry.id === progress?.fileId);
@@ -2082,22 +2793,21 @@
       } else if (reported && ['success', 'failed', 'skipped', 'cancelled', 'unprocessed'].includes(reported.status)) {
         item = reported;
         const disposition = item.outputDisposition;
-        label = disposition?.published === true ? item.outcome === 'saved-with-warning' ? 'Saved with warning' : 'Saved'
-          : disposition?.kind === 'publication-uncertain' ? 'Publication could not be confirmed'
-            : disposition?.kind === 'retained-completed' ? 'Completed stage retained; not saved'
+        label = disposition?.published === true ? item.outcome === 'saved-with-warning' ? t('Saved with warning') : t('Saved')
+          : disposition?.kind === 'publication-uncertain' ? t('Publication could not be confirmed')
+            : disposition?.kind === 'retained-completed' ? t('Completed stage retained; not saved')
               : statusLabels[item.status];
-      } else label = `${operationName()} batch is running`;
+      } else label = t('{operation} is running', { operation: operationName() });
     } else if (phase === 'preparing') {
       item = items.find(entry => entry.id === preparation?.fileId);
-      label = 'Inspecting files';
-    } else if (phase === 'checking') label = 'Checking the bundled encoders on this computer.';
-    else if (phase === 'native-checking') label = 'Checking the selected native backend. Cancellation remains available in Current Jobs.';
-    else if (snapshot.revision < 0) label = 'Checking available encoders…';
+      label = t('Inspecting files');
+    } else if (phase === 'checking') label = t('Checking the bundled encoders on this computer.');
+    else if (phase === 'native-checking') label = t('Checking the selected native backend. Cancellation remains available in Current Jobs.');
+    else if (snapshot.revision < 0) label = t('Checking available encoders…');
     else label = reviewActivity;
-    if (item) {
-      label += `. File ${items.indexOf(item) + 1} of ${items.length}: ${item.name}`;
-    }
-    const text = [label, detail].filter(Boolean).join(' ');
+    const position = filePosition(snapshot, item);
+    if (position) label = t(label) + '. ' + t('File {index} of {total}', position) + ': ' + isolate(item.name);
+    const text = [t(label), detail].filter(Boolean).join(' ');
     // Some settled snapshots clear batch/plan identities while the Cancel
     // reply is still pending; that is still the one waiting announcement.
     const scope = keyPhase === 'cancelling' ? null : [batchId, planId];
@@ -2107,6 +2817,177 @@
     if (text || byId('current-job-announcement').textContent) put('current-job-announcement', text);
   }
 
+  const sizeUnits = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const hasSize = value => Number.isSafeInteger(value) && value > 0;
+  function resultBytes(value) {
+    if (!Number.isSafeInteger(value) || value < 0) return '—';
+    let level = 0;
+    while (level < sizeUnits.length - 1 && value >= 1000 ** (level + 1)) level++;
+    let amount = Number((value / 1000 ** level).toFixed(level ? 2 : 0));
+    if (amount >= 1000 && level < sizeUnits.length - 1) {
+      level++;
+      amount = Number((value / 1000 ** level).toFixed(2));
+    }
+    return `${amount} ${sizeUnits[level]}`;
+  }
+
+  function measuredFileSizes(item) {
+    const original = item.summary?.sizeBytes, output = item.outputDisposition?.bytes;
+    return item.status === 'success' && item.outputDisposition?.published === true && hasSize(original) && hasSize(output)
+      ? { original, output }
+      : null;
+  }
+
+  function isComparableFullFile(item) {
+    return isRemux() || snapshot.operationDraft?.files?.find(file => file.fileId === item.id)?.request?.range === null;
+  }
+
+  function measuredChange(original, output) {
+    const delta = original - output, percent = Math.abs(delta) / original * 100;
+    const percentage = percent > 0 && percent < 0.05 ? '<0.1%' : `${Number(percent.toFixed(1))}%`;
+    return delta === 0 ? { kind: 'same', label: t('Same size · 0 B (0%)') }
+      : delta > 0 ? { kind: 'saved', label: t('{size} saved · {percent} smaller', { size: resultBytes(delta), percent: percentage }) }
+        : { kind: 'grew', label: t('{size} larger · {percent} growth', { size: resultBytes(-delta), percent: percentage }) };
+  }
+
+  function renderSettledSizes(terminal) {
+    const records = (snapshot.items || []).filter(isComparableFullFile).map(measuredFileSizes).filter(Boolean);
+    const original = records.reduce((sum, row) => sum + row.original, 0), output = records.reduce((sum, row) => sum + row.output, 0);
+    const available = terminal && hasSize(original) && hasSize(output);
+    visible('result-size-summary', available);
+    if (!available) return;
+    put('result-original-size', resultBytes(original));
+    put('result-output-size', resultBytes(output));
+    const change = measuredChange(original, output);
+    put('result-size-change', change.label);
+    byId('result-size-change').dataset.sizeDirection = change.kind;
+    put('result-size-basis', records.length === 1
+      ? t('1 comparable full file. Skipped, failed, trimmed, and unmeasured results are excluded.')
+      : t('{count} comparable full files. Skipped, failed, trimmed, and unmeasured results are excluded.', { count: records.length }));
+  }
+
+  function estimatedOutputBytes(progress) {
+    if (progress.stage !== 'encoding' || !hasSize(progress.bytes)
+      || !finite(progress.seconds) || progress.seconds < 2
+      || !finite(progress.duration) || progress.duration < progress.seconds) return null;
+    const estimate = Math.round(progress.bytes * progress.duration / progress.seconds);
+    return hasSize(estimate) ? estimate : null;
+  }
+
+  const operationCards = new Map();
+
+  function laneBusy(lane) {
+    return Boolean(aggregateSnapshot?.activeOperations?.includes(lane));
+  }
+
+  function liveMeasurements(view, lane, progress, processing = false) {
+    const active = view.phase === 'running' && !processing;
+    const estimating = active && (progress.stage === 'encoding' || !progress.stage && lane === 'encode');
+    const estimate = estimatedOutputBytes(progress);
+    const remaining = progress.etaSeconds;
+    const durationUnknown = finite(progress.seconds) && progress.seconds >= 2
+      && (!finite(progress.duration) || progress.duration <= 0);
+    const speed = active && finite(progress.speed) && progress.speed > 0
+      ? `${progress.speed.toFixed(2)}×` : active ? t('Calculating…') : '—';
+    return {
+      speed,
+      estimate: !active ? '—' : lane === 'remux' ? t('Unavailable')
+        : estimate !== null ? '≈' + bytes(estimate) : estimating ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
+      elapsed: duration(view.elapsedSeconds),
+      eta: active && finite(remaining) && remaining >= 0
+        ? remaining > 0 && remaining < 1 ? t('<1 s') : duration(remaining) : active ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
+      mediaTime: active ? duration(progress.seconds) : '—',
+      size: active ? bytes(progress.bytes) : '—',
+      fps: active && finite(progress.fps) ? progress.fps.toFixed(1) : '—',
+    };
+  }
+
+  function laneMetricText(lane) {
+    const view = aggregateSnapshot.workspaces[lane];
+    if (view.phase !== 'running') return t(phaseLabels[view.phase] || 'Current operation');
+    const progress = view.progress || {};
+    const { speed, elapsed } = liveMeasurements(view, lane, progress, processingStages.has(progress.stage));
+    return [t('Speed {value}', { value: speed }), t('Batch elapsed {value}', { value: elapsed })].join(' · ');
+  }
+
+  function renderOtherOperations() {
+    const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
+    visible('peer-operation-bar', Boolean(peer));
+    if (peer) {
+      const view = aggregateSnapshot.workspaces[peer];
+      const file = view.items?.find(item => item.id === view.progress?.fileId)?.name || '';
+      put('peer-operation-name', [laneName(peer), file ? isolate(file) : ''].filter(Boolean).join(' · '));
+      put('peer-operation-metrics', laneMetricText(peer));
+      put('view-peer-operation', t('View {operation}', { operation: laneName(peer) }));
+      put('cancel-peer-operation', t('Cancel {operation}', { operation: laneName(peer) }));
+      byId('cancel-peer-operation').disabled = !view.batchId || view.phase === 'cancelling' || Boolean(operationViews.get(peer)?.cancelPending);
+    }
+    visible('operation-overview', Boolean(aggregateSnapshot));
+    if (!aggregateSnapshot) return;
+    for (const lane of laneKeys) {
+      let card = operationCards.get(lane);
+      if (!card) {
+        const node = document.createElement('section');
+        node.className = 'operation-card';
+        const title = document.createElement('h3'), status = document.createElement('p');
+        status.className = 'hint';
+        const facts = document.createElement('dl'), progress = document.createElement('progress');
+        facts.className = 'operation-card-metrics';
+        progress.max = 100;
+        const labels = { speed: 'Speed', estimate: 'Expected final size', elapsed: 'Batch elapsed',
+          eta: 'Est. time left', mediaTime: 'Media time', size: 'Size so far', fps: 'FPS' };
+        const metrics = new Map();
+        for (const [key, label] of Object.entries(labels)) {
+          const fact = document.createElement('div'), term = document.createElement('dt'), value = document.createElement('dd');
+          fact.append(term, value);
+          facts.append(fact);
+          metrics.set(key, { term, value, label });
+        }
+        const actions = document.createElement('div');
+        actions.className = 'action-row';
+        const open = document.createElement('button'), cancel = document.createElement('button');
+        open.type = cancel.type = 'button';
+        open.className = 'subtle'; cancel.className = 'danger';
+        open.addEventListener('click', () => activateWorkspace(lane, true));
+        cancel.addEventListener('click', () => cancelOperation(lane));
+        actions.append(open, cancel); node.append(title, status, facts, progress, actions);
+        byId('operation-overview-list').append(node);
+        card = { title, status, open, cancel, facts, metrics, progress }; operationCards.set(lane, card);
+      }
+      const view = aggregateSnapshot.workspaces[lane];
+      const active = laneBusy(lane);
+      const progress = view.progress || {};
+      const moving = view.phase === 'running' && !processingStages.has(progress.stage);
+      const focused = view.items?.find(item => item.id === progress.fileId)
+        || view.items?.find(item => ['running', 'validating', 'pending'].includes(item.status));
+      const position = filePosition(view, focused);
+      const measuredPercent = moving && finite(progress.percent);
+      const stage = view.phase === 'running'
+        ? jobStageLabels[progress.stage] || (lane === 'remux' ? 'Remuxing' : 'Encoding') : phaseLabels[view.phase];
+      card.title.dir = 'auto';
+      card.title.textContent = active && focused ? focused.name : laneName(lane);
+      card.status.textContent = [
+        active && focused ? laneName(lane) : '', t(stage || 'Current operation'),
+        measuredPercent ? Math.min(100, Math.max(0, progress.percent)).toFixed(1) + '%' : '',
+        position ? t('File {index} of {total}', position) : '',
+      ].filter(Boolean).join(' · ');
+      card.facts.hidden = view.phase !== 'running';
+      card.progress.hidden = !active;
+      card.progress.setAttribute('aria-label', card.status.textContent);
+      if (measuredPercent) card.progress.value = Math.min(100, Math.max(0, progress.percent));
+      else card.progress.removeAttribute('value');
+      const values = liveMeasurements(view, lane, progress, !moving);
+      for (const [key, metric] of card.metrics) {
+        metric.term.textContent = t(metric.label);
+        metric.value.textContent = values[key];
+      }
+      card.open.textContent = t('View {operation}', { operation: laneName(lane) });
+      card.cancel.textContent = t('Cancel {operation}', { operation: laneName(lane) });
+      card.cancel.hidden = !laneBusy(lane);
+      card.cancel.disabled = !view.batchId || view.phase === 'cancelling' || (lane === displayedOperation ? cancelPending : Boolean(operationViews.get(lane)?.cancelPending));
+    }
+  }
+
   function renderTelemetry() {
     const preparing = snapshot.phase === 'preparing' || (snapshot.phase === 'cancelling' && snapshot.preparation);
     const preparation = snapshot.preparation || {};
@@ -2114,9 +2995,11 @@
     const items = snapshot.items || [];
     const item = items.find(entry => entry.id === progress.fileId)
       || items.find(entry => ['running', 'validating'].includes(entry.status))
-      || (snapshot.phase === 'preparing' ? items.find(entry => entry.status === 'pending') : null);
-    put('current-file', item?.name || (snapshot.phase === 'checking' ? 'Testing available encoders…' : snapshot.phase === 'preparing' ? 'Inspecting input media…' : 'Waiting for the current operation to settle…'));
-    put('monitor-count', item ? `File ${items.indexOf(item) + 1} of ${items.length}` : '');
+      || (['preparing', 'running'].includes(snapshot.phase) ? items.find(entry => entry.status === 'pending') : null);
+    byId('current-file').dir = 'auto';
+    put('current-file', item?.name || (snapshot.phase === 'checking' ? t('Testing available encoders…') : snapshot.phase === 'preparing' ? t('Inspecting input media…') : t('Waiting for the current operation to settle…')));
+    const position = filePosition(snapshot, item);
+    put('monitor-count', position ? t('File {index} of {total}', position) : '');
     // Post-encode work is indeterminate. Never keep a stale encoding percent,
     // speed or ETA visible as though probing/publication were still an encode.
     const processing = cancelPending || snapshot.phase === 'cancelling' || (!preparing && processingStages.has(progress.stage));
@@ -2125,30 +3008,34 @@
     else byId('encode-progress').removeAttribute('value');
     if (hasPercent) byId('active-job-progress').value = Math.min(100, Math.max(0, progress.percent));
     else byId('active-job-progress').removeAttribute('value');
-    const activeStage = currentJobLabel();
+    const activeStage = t(currentJobLabel());
     for (const progressId of ['encode-progress', 'active-job-progress']) {
-      byId(progressId).setAttribute('aria-label', `${activeStage} progress`);
-      byId(progressId).setAttribute('aria-valuetext', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : `${activeStage}; progress is indeterminate`);
+      byId(progressId).setAttribute('aria-label', t('{stage} progress', { stage: activeStage }));
+      byId(progressId).setAttribute('aria-valuetext', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : t('{stage}; progress is indeterminate', { stage: activeStage }));
     }
-    put('active-job-summary', [activeStage, item?.name, hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : '',
-      preparing && preparation.total ? `${preparation.resolved} of ${preparation.total} files inspected · ${preparation.reused || 0} reused` : ''].filter(Boolean).join(' · '));
-    put('percent', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : processing ? 'Processing' : 'In progress');
-    put('progress-label', snapshot.phase === 'preparing' ? 'Inspecting media' : snapshot.phase === 'checking' ? 'Checking encoders' : processing ? activeStage : isRemux() ? 'Remux progress' : 'Encoding progress');
-    put('monitor-heading', preparing ? '03 / Inspecting recordings' : isRemux() ? '03 / Remux monitor' : '03 / Encoding monitor');
+    put('active-job-summary', [activeStage, item?.name ? isolate(item.name) : '', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : '',
+      preparing && preparation.total ? t('{resolved} of {total} files inspected · {reused} reused', { resolved: preparation.resolved, total: preparation.total, reused: preparation.reused || 0 }) : ''].filter(Boolean).join(' · '));
+    put('percent', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : processing ? t('Processing') : t('In progress'));
+    put('progress-label', snapshot.phase === 'preparing' ? t('Inspecting media') : snapshot.phase === 'checking' ? t('Checking encoders') : processing ? activeStage : isRemux() ? t('Remux progress') : t('Encoding progress'));
+    put('monitor-heading', preparing ? t('Inspecting recordings') : isRemux() ? t('Remux monitor') : t('Encoding monitor'));
     visible('inspection-details', preparing);
-    visible('encoding-telemetry', !preparing && !processing);
-    put('progress-note', cancelPending || snapshot.phase === 'cancelling' ? 'Cancellation is awaiting process and cleanup settlement. No reliable progress or ETA is available.' : preparing ? 'Progress counts resolved files. Individual inspection times vary with the recording.'
-      : processing ? `${jobStageLabels[progress.stage]}. The job remains active until protected checks, publication and cleanup settle. There is no reliable percentage or ETA for this stage.`
-        : `A file is complete after the ${isRemux() ? 'remuxed' : 'encoded'} output has been verified and saved.`);
+    visible('encoding-telemetry', !preparing && (!processing || Boolean(aggregateSnapshot)));
+    put('progress-note', cancelPending || snapshot.phase === 'cancelling' ? t('Cancellation is awaiting process and cleanup settlement. No reliable progress or ETA is available.') : preparing ? t('Progress counts resolved files. Individual inspection times vary with the recording.')
+      : processing ? t('{stage}. The job remains active until protected checks, publication and cleanup settle. There is no reliable percentage or ETA for this stage.', { stage: activeStage })
+        : t(isRemux() ? 'A file is complete after the remuxed output has been verified and saved.' : 'A file is complete after the encoded output has been verified and saved.'));
     const stages = { identity: 'Checking file identity', metadata: 'Reading duration, video properties and streams', frames: 'Checking sampled SDR/HDR metadata', reused: 'Reusing validated inspection' };
-    put('inspection-stage', `${stages[preparation.stage] || 'Preparing inspection'}${preparation.window ? ` · ${preparation.window}` : ''}`);
+    const windows = { start: 'Start of file', middle: 'Middle of file', end: 'End of file', 'start and middle': 'Start and middle of file' };
+    put('inspection-stage', [t(stages[preparation.stage] || 'Preparing inspection'), diagnosticLabel(windows, preparation.window)].filter(Boolean).join(' · '));
     visible('inspection-notice', Boolean(preparation.notice));
-    put('inspection-notice', preparation.notice || '');
+    put('inspection-notice', t(preparation.notice || ''));
     put('encoded-time', processing ? '—' : duration(progress.seconds));
-    put('speed', !processing && finite(progress.speed) ? `${progress.speed.toFixed(2)}×` : '—');
+    put('encoded-time-label', isRemux() ? t('Copied media') : t('Encoded'));
+    const readings = liveMeasurements(snapshot, currentOperation(), progress, processing);
+    put('speed', aggregateSnapshot ? readings.speed : !processing && finite(progress.speed) ? `${progress.speed.toFixed(2)}×` : '—');
     put('fps', !processing && finite(progress.fps) ? progress.fps.toFixed(1) : '—');
     put('output-size', processing ? '—' : bytes(progress.bytes));
-    put('eta', processing ? '—' : duration(progress.etaSeconds));
+    put('estimated-output-size', aggregateSnapshot ? readings.estimate : processing ? '—' : bytes(estimatedOutputBytes(progress)));
+    put('eta', aggregateSnapshot ? readings.eta : processing ? '—' : duration(progress.etaSeconds));
     renderElapsed();
   }
 
@@ -2166,34 +3053,43 @@
     const busy = isBusy();
     const terminal = terminalPhases.has(phase);
     const ready = phase === 'ready' && !dirty;
-    const readyActivity = `Review the effective settings and select the files to ${isRemux() ? 'remux' : 'encode'}.`;
-    const setupActivity = dirty && editing && capabilities ? 'Choose your settings, then review the batch.' : '';
-    const showResults = terminal;
+    const readyActivity = t(isRemux() ? 'Review the effective settings and select the files to remux.' : 'Review the effective settings and select the files to encode.');
+    const setupActivity = dirty && editing && capabilities ? t('Choose your settings, then review the batch.') : '';
+    const foreground = Boolean(aggregateSnapshot) && activeWorkspace === currentOperation();
+    const showResults = terminal && (!foreground || !editing);
     const error = uiError || (!editing ? snapshot.error : '') || '';
     visible('error-banner', Boolean(error));
     if (byId('error-banner').textContent !== error) put('error-banner', error);
-    put('phase-badge', currentJobLabel());
+    put('phase-badge', t(currentJobLabel()));
+    put('compact-encode-settings', settingsValid(false) ? describeSettings(currentSettings()) : '');
     let activity = '';
-    if (cancelPending) activity = 'Waiting for cancellation and cleanup to settle. Setup remains locked until the cancellation request finishes.';
-    else if (phase === 'native-checking') activity = 'Checking the selected native backend. Cancellation remains available in Current Jobs.';
-    else if (phase === 'checking') activity = 'Checking the bundled encoders on this computer. This can take a moment.';
+    if (cancelPending) activity = t('Waiting for cancellation and cleanup to settle. Setup remains locked until the cancellation request finishes.');
+    else if (phase === 'native-checking') activity = t('Checking the selected native backend. Cancellation remains available in Current Jobs.');
+    else if (phase === 'checking') activity = t('Checking the bundled encoders on this computer. This can take a moment.');
     else if (phase === 'preparing') {
       const p = snapshot.preparation;
-      activity = p ? `Checking ${p.total} recordings · ${p.resolved} resolved · ${p.reused} reused · ${p.active} inspecting` : 'Preparing inspection and checking output names…';
+      activity = p ? t('Checking {total} recordings · {resolved} resolved · {reused} reused · {active} inspecting', p) : t('Preparing inspection and checking output names…');
     }
-    else if (phase === 'cancelling') activity = 'Waiting for the active process to exit and temporary files to be cleaned up.';
+    else if (phase === 'cancelling') activity = t('Waiting for the active process to exit and temporary files to be cleaned up.');
     else if (phase === 'running') activity = processingStages.has(snapshot.progress?.stage)
-      ? `${currentJobLabel()}. The job is still active; cancellation and Jobs remain available.`
-      : `${isRemux() ? 'Remuxing' : 'Encoding'} locally. Each completed output is verified before it is saved.`;
-    else if (pendingCommands) activity = 'Working…';
+      ? t('{stage}. The job is still active; cancellation and Jobs remain available.', { stage: t(currentJobLabel()) })
+      : t(isRemux() ? 'Remuxing locally. Each completed output is verified before it is saved.' : 'Encoding locally. Each completed output is verified before it is saved.');
+    else if (viewPendingCommands()) activity = t('Working…');
     else activity = ready ? readyActivity : setupActivity;
     put('activity-message', developerPreview ? `${developerSessionClosed ? (ordinaryRecovery ? 'This session is closed. New ordinary session discards this batch and output access after cleanup; close and relaunch if cleanup fails.' : developerSessionChoices?.replaceClosed ? 'This session is closed. Choose an explicit session below after cleanup; no work is replayed.' : developerPreview.relaunchNotice) : developerPreview.notice} ${activity}` : activity);
     visible('diagnostic-warning', Boolean(snapshot.diagnosticWarning)); put('diagnostic-warning', snapshot.diagnosticWarning || '');
-    visible('setup-panel', true);
-    visible('location-panel', activeWorkspace === 'encode' || activeWorkspace === 'remux');
+    const hideSetup = foreground && (busy || showResults);
+    visible('setup-panel', !hideSetup);
+    visible('remux-setup-panel', !hideSetup);
+    visible('location-panel', laneKeys.includes(activeWorkspace) && !hideSetup);
+    const runSlot = byId(`${foreground ? currentOperation() : 'jobs'}-run-slot`);
+    for (const id of ['monitor-panel', 'results-panel']) {
+      const panel = byId(id);
+      if (panel.parentElement !== runSlot) runSlot.append(panel);
+    }
     // Move the existing rows instead of rendering a second queue. Expanded
     // details, ID-bound actions and focus stay attached to the same DOM nodes.
-    const batchWorkspace = busy || terminal ? 'jobs' : currentOperation();
+    const batchWorkspace = foreground || !busy && !terminal ? currentOperation() : 'jobs';
     const batchSlot = byId(`${batchWorkspace}-batch-slot`);
     if (byId('batch-panel').parentElement !== batchSlot) {
       const movingFocus = byId('batch-panel').contains(document.activeElement);
@@ -2202,30 +3098,48 @@
       // keyboard focus inside a newly hidden workspace while that call settles.
       if (movingFocus && activeWorkspace !== batchWorkspace) byId(`tab-${batchWorkspace}`).focus();
     }
-    // The same inspector follows the existing queue panel into Current Jobs;
-    // no cloned controls or second execution snapshot is introduced.
-    const inspector = byId('file-inspector');
-    if (inspector.parentElement !== batchSlot) {
-      const movingFocus = inspector.contains(document.activeElement);
-      batchSlot.append(inspector);
-      if (movingFocus && activeWorkspace !== batchWorkspace) byId(`tab-${batchWorkspace}`).focus();
+    const hasFiles = Boolean(snapshot.items?.length);
+    const regularWorkspace = Boolean(aggregateSnapshot);
+    document.documentElement.dataset.workbench = regularWorkspace ? 'regular' : 'legacy';
+    const editingSources = regularWorkspace && laneKeys.includes(activeWorkspace) && !hideSetup;
+    const welcomesInput = editingSources && !inputFolder?.id && !hasFiles;
+    visible('source-heading-bar', editingSources);
+    visible('source-welcome', welcomesInput);
+    visible('workbench-footer', editingSources && !busy);
+    if (regularWorkspace) {
+      const actions = byId('source-picker-actions');
+      if (actions.parentElement !== byId('source-heading-actions')) byId('source-heading-actions').append(actions);
+      visible('source-heading-actions', !welcomesInput);
+      put('source-workspace-title', t(isRemux() ? 'Remux files' : 'Encode files'));
+      put('workbench-footer-status', t(currentJobLabel()));
+      visible('location-panel', editingSources && !welcomesInput);
+      visible('setup-panel', !hideSetup && !welcomesInput);
+      visible('remux-setup-panel', !hideSetup && !welcomesInput);
+      byId('welcome-folder').disabled = busy || viewPendingCommands() > 0;
+      byId('welcome-files').disabled = busy || viewPendingCommands() > 0 || typeof api.chooseInputFiles !== 'function';
     }
-    visible('batch-panel', (ready || busy || showResults) && (snapshot.items || []).length > 0);
-    visible('monitor-panel', busy && !checking);
+    // A stale plan remains visible for discard/reprepare. A zero-file
+    // preparation gets its own empty result rather than hiding its explanation.
+    const stalePreviewVisible = Boolean(aggregateSnapshot && snapshot.planId && hasFiles);
+    visible('batch-panel', ready && (hasFiles || Boolean(aggregateSnapshot)) || (busy || showResults) && hasFiles || stalePreviewVisible);
+    visible('monitor-panel', busy && !checking && (!aggregateSnapshot || activeWorkspace !== 'jobs'));
     visible('results-panel', showResults);
-    visible('jobs-empty', (!busy && !terminal) || checking);
-    put('jobs-empty-message', phase === 'native-checking' ? 'The selected native backend is being checked with generated data. File encoding remains unavailable for this backend.'
-      : phase === 'checking' ? 'The bundled encoders are being checked. The current operation remains visible below.'
-      : ready ? `This ${operationName()} batch is prepared but has not started. Review its files and start the selected items in ${operationName()}.` : 'No batch is running. Choose folders and prepare an Encode or Remux batch.');
-    put('jobs-open-encode', `Go to ${operationName()}`);
+    visible('jobs-empty', ((!busy && !terminal) || checking) && !aggregateSnapshot?.activeOperations?.length);
+    put('jobs-empty-message', phase === 'native-checking' ? t('The selected native backend is being checked with generated data. File encoding remains unavailable for this backend.')
+      : phase === 'checking' ? t('The bundled encoders are being checked. The current operation remains visible below.')
+      : ready ? t('This {operation} batch is prepared but has not started. Review its files and start the selected items in {operation}.', { operation: operationName() }) : t('No batch is running. Choose folders and prepare an Encode or Remux batch.'));
+    put('jobs-open-encode', t('Go to {operation}', { operation: operationName() }));
     visible('preview-actions', ready);
     visible('cancel-bar', busy || cancelPending);
-    put('cancel-explanation', checking ? 'Cancel this capability check.' : 'Cancellation stops this operation and the remaining queue.');
+    put('cancel-explanation', checking ? t('Cancel this capability check.') : t('Cancellation stops this operation and the remaining queue.'));
     byId('cancel-batch').disabled = !snapshot.batchId || cancelPending || phase === 'cancelling';
-    put('cancel-batch', phase === 'cancelling' || cancelPending ? 'Cancelling…' : phase === 'preparing' ? 'Cancel inspection' : checking ? 'Cancel check' : 'Cancel batch');
-    const locked = busy || cancelPending || pendingCommands > 0 || developerSessionClosed;
-    if (developerSessionChoices) for (const {button, kind} of developerSessionChoices.buttons) button.disabled = busy || pendingCommands > 0 || cancelPending || developerSessionChoices.pending || (developerSessionChoices.selected === kind && !(developerSessionChoices.replaceClosed && developerSessionClosed));
-    if (ordinaryRecovery) ordinaryRecovery.disabled = !developerSessionClosed || busy || pendingCommands > 0 || cancelPending || ordinaryRecovery.restarting === true;
+    put('cancel-batch', phase === 'cancelling' || cancelPending ? t('Cancelling…') : phase === 'preparing' ? t('Cancel inspection') : checking ? t('Cancel check')
+      : aggregateSnapshot ? t('Cancel {operation}', { operation: laneName(displayedOperation) }) : t('Cancel batch'));
+    renderOtherOperations();
+    if (savedBatchResult) renderSavedBatchNewAction();
+    const locked = busy || cancelPending || viewPendingCommands() > 0 || developerSessionClosed;
+    if (developerSessionChoices) for (const {button, kind} of developerSessionChoices.buttons) button.disabled = busy || viewPendingCommands() > 0 || cancelPending || developerSessionChoices.pending || (developerSessionChoices.selected === kind && !(developerSessionChoices.replaceClosed && developerSessionClosed));
+    if (ordinaryRecovery) ordinaryRecovery.disabled = !developerSessionClosed || busy || viewPendingCommands() > 0 || cancelPending || ordinaryRecovery.restarting === true;
     byId('native-settings-fields').disabled = Boolean(developerPreview) || locked || !nativeState || Boolean(nativeState.ownerBlock);
     byId('native-refresh').disabled = Boolean(developerPreview) || locked || typeof api?.refreshNativeBackends !== 'function' || Boolean(nativeState?.ownerBlock);
     const native = nativeProfile(), availability = nativeState?.native.profiles.find(profile => profile.profileId === native?.id);
@@ -2240,42 +3154,62 @@
     const candidate = profileRecipe();
     const activeRecipe = selectedRecipe();
     visible('archive-quality-row', Boolean(candidate || selectedRecipeId));
-    put('archive-quality', candidate ? `Apply ${candidate.label}` : 'Archive Quality unavailable');
+    put('archive-quality', candidate ? t('Apply {recipe}', { recipe: t(candidate.label) }) : t('Archive Quality unavailable'));
     byId('archive-quality').disabled = locked || !selectedProfile()?.available || !candidate?.available;
     byId('clear-recipe').disabled = locked;
     visible('clear-recipe', Boolean(selectedRecipeId));
     visible('active-recipe', Boolean(selectedRecipeId));
     const modifiedRecipe = activeRecipe && (byId('preset').value !== activeRecipe.preset || byId('quality').valueAsNumber !== activeRecipe.quality);
-    put('active-recipe', selectedRecipeId ? `${activeRecipe?.label || selectedRecipeId} active${modifiedRecipe ? ' · modified preset/quality' : ''}. Compound encoder options remain active; inspect Current encoding recipe for every option.` : '');
+    put('active-recipe', selectedRecipeId ? [t('{recipe} active', { recipe: t(activeRecipe?.label || selectedRecipeId) }), modifiedRecipe ? t('modified preset/quality') : ''].filter(Boolean).join(' · ') + '. ' + t('Compound encoder options remain active; inspect Current encoding recipe for every option.') : '');
     const unavailableRecipe = Boolean((selectedRecipeId && !activeRecipe?.available) || (candidate && !candidate.available));
     visible('recipe-unavailable', unavailableRecipe);
-    put('recipe-unavailable', unavailableRecipe ? `${activeRecipe?.label || candidate?.label || selectedRecipeId}: ${activeRecipe?.reason || candidate?.reason || 'Recipe unavailable on this computer.'}${selectedRecipeId ? ' Select Use standard options or Tested Default to review a batch without this recipe.' : ' Standard settings and Tested Default remain available.'}` : '');
+    const recipeRefusal = activeRecipe?.reason || candidate?.reason;
+    put('recipe-unavailable', unavailableRecipe ? [t(activeRecipe?.label || candidate?.label || selectedRecipeId), ownedText(recipeRefusal) || t('Recipe unavailable on this computer.'), t(selectedRecipeId ? 'Select Use standard options or Tested Default to review a batch without this recipe.' : 'Standard settings and Tested Default remain available.')].filter(Boolean).join(' · ') : '');
     for (const id of ['forget-preferences', 'clear-inspection-cache']) byId(id).disabled = locked || !capabilities;
     byId('prepare-batch').disabled = locked || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false || !settingsValid();
     byId('new-batch').disabled = locked || !terminal;
-    put('input-path', inputFolder?.path || 'No folder selected');
-    put('choose-input', inputFolder ? 'Change input folder' : 'Choose input folder');
-    put('choose-output', outputFolder ? 'Change output folder' : 'Choose output folder');
-    put('output-path', outputFolder?.path || 'No folder selected');
+    const accessibleOutputs = (snapshot.items || []).filter(completedOutputId);
+    visible('result-open-output', showResults && accessibleOutputs.length > 0);
+    put('result-open-output', accessibleOutputs.length === 1 ? t('Open output') : t('View verified outputs'));
+    const sourceFiles = inputFolder?.kind === 'files';
+    const filePickerAvailable = Boolean(aggregateSnapshot) && typeof api.chooseInputFiles === 'function';
+    visible('add-input-files', filePickerAvailable);
+    byId('add-input-files').disabled = locked;
+    visible('source-scope-row', filePickerAvailable && Boolean(inputFolder?.id) && !sourceFiles);
+    byId('include-subfolders').checked = includeSubfolders;
+    byId('include-subfolders').disabled = locked || hasOperationEdits();
+    put('input-path', sourceFiles && Number.isSafeInteger(inputFolder.count)
+      ? t(inputFolder.count === 1 ? '1 file selected · {location}' : '{count} files selected · {location}', {
+        count: inputFolder.count, location: isolate(inputFolder.path),
+      })
+      : inputFolder?.path || t('No files or folder selected'));
+    put('choose-input', t(sourceFiles ? 'Choose input folder' : inputFolder ? 'Change input folder' : 'Add folder'));
+    put('choose-output', outputFolder ? t('Change output folder') : t('Choose output folder'));
+    put('output-path', outputFolder?.path || t('No folder selected'));
     for (const [role, folder] of [['input', inputFolder], ['output', outputFolder]]) {
       const unavailable = Boolean(folder && (!folder.id || folder.available === false));
       visible(`${role}-unavailable`, unavailable);
-      put(`${role}-unavailable`, unavailable ? `${folder.reason || 'Remembered folder is unavailable.'} Choose a folder to continue.` : '');
+      put(`${role}-unavailable`, unavailable
+        ? ownedText(folder.reason) || t('This remembered folder is unavailable. Choose a folder to continue.') : '');
     }
     const profileUnavailable = Boolean(capabilities && !selectedProfile()?.available);
     visible('profile-unavailable', profileUnavailable);
     put('profile-unavailable', profileUnavailable ? profiles().length
-      ? `Selected profile is unavailable: ${selectedProfile()?.reason || 'This profile cannot initialize on this computer.'} Choose an available profile to review an Encode batch.`
-      : 'No encoding profile is available. See encoder availability for the reported reasons. Remux preparation checks its own qualification.' : '');
+      ? [t('Selected profile is unavailable.'), ownedText(selectedProfile()?.reason), t('Choose an available profile to review an Encode batch.')].filter(Boolean).join(' ')
+      : t('No encoding profile is available. See encoder availability for the reported reasons. Remux preparation checks its own qualification.') : '');
     renderPreferencesNotice();
-    const settingsSummary = isRemux() ? `Full stream copy · ${preparedRemuxTarget() || 'target pending inspection'} · No transcoding` : describeSettings(snapshot.settings);
-    put('effective-settings', settingsSummary ? `Effective settings: ${settingsSummary}` : '');
+    const settingsSummary = isRemux() ? t('Full stream copy · {target} · No transcoding', { target: preparedRemuxTarget() || t('Target pending inspection') }) : describeSettings(snapshot.settings);
+    put('effective-settings', settingsSummary ? t('Effective settings: {settings}', { settings: settingsSummary }) : '');
     put('monitor-settings', settingsSummary);
     const hasEligible = (snapshot.items || []).some(item => selectableStatuses.has(item.status));
     put('preview-message', ready && !hasEligible
-      ? `Nothing to ${isRemux() ? 'remux' : 'encode'} in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.`
-      : showResults ? 'Completed batch. Each file result and any skipped or unsupported reason is shown below.'
-        : `Select files to ${isRemux() ? 'remux' : 'encode'}. Existing outputs stay unchanged. For conflicting output names, select one input per destination.`);
+      ? t(isRemux()
+        ? 'Nothing to remux in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.'
+        : 'Nothing to encode in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.')
+      : showResults ? t('Completed batch. Each file result and any skipped or unsupported reason is shown below.')
+        : t(isRemux()
+          ? 'Select files to remux. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'
+          : 'Select files to encode. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'));
     renderItems(); renderTelemetry();
     // A focused details body may live in the inspector, outside the table.
     // Lock identity-bound actions by their retained references, never subtree.
@@ -2287,23 +3221,207 @@
     if (byId('provenance-notice')) {
       const show = recovery && (recovery.matching || recovery.absent || recovery.unrelated || recovery.uncertain || recovery.warnings?.length);
       visible('provenance-notice', Boolean(show));
-      put('provenance-notice', show ? `Previous output bookkeeping: ${recovery.matching} matching · ${recovery.absent} absent · ${recovery.unrelated} unrelated · ${recovery.uncertain} uncertain. No files were changed.${recovery.warnings?.length ? ' ' + recovery.warnings[0] : ''}` : '');
+      const bookkeeping = show ? t('Previous output bookkeeping: {matching} matching · {absent} absent · {unrelated} unrelated · {uncertain} uncertain. No files were changed.', recovery) : '';
+      put('provenance-notice', show ? [bookkeeping, t(recovery.warnings?.[0] || '')].filter(Boolean).join(' ') : '');
     }
     // Main already freezes whole-operation wall time at settlement. Do not
     // extrapolate terminal results or substitute the last file's media time/ETA.
     put('result-elapsed', showResults && finite(snapshot.elapsedSeconds) && snapshot.elapsedSeconds >= 0 ? duration(snapshot.elapsedSeconds) : '—');
-    put('result-elapsed-label', phase === 'completed' ? 'Batch elapsed' : 'Operation elapsed');
-    put('result-elapsed-note', cancelPending ? 'The terminal snapshot is retained while cancellation and cleanup settlement are still being awaited.' : cancelSettlementFailure ? 'The cancellation request failed to confirm settlement. Cleanup completion is unverified; the retained terminal time is not proof of cleanup success.' : showResults ? (phase === 'completed'
-      ? 'Wall-clock time from Start through all selected files, validation and cleanup. Excludes batch preparation; not encode-only time.'
-      : 'Wall-clock time until this operation stopped and cleanup finished. May include preparation if stopped before Start; not encode-only time.') : '');
+    put('result-elapsed-label', phase === 'completed' ? t('Batch elapsed') : t('Operation elapsed'));
+    put('result-elapsed-note', cancelPending ? t('The terminal snapshot is retained while cancellation and cleanup settlement are still being awaited.') : cancelSettlementFailure ? t('The cancellation request failed to confirm settlement. Cleanup completion is unverified; the retained terminal time is not proof of cleanup success.') : showResults ? (phase === 'completed'
+      ? t('Wall-clock time from Start through all selected files, validation and cleanup. Excludes batch preparation; not encode-only time.')
+      : t('Wall-clock time until this operation stopped and cleanup finished. May include preparation if stopped before Start; not encode-only time.')) : '');
     const counts = showResults ? resultCounts() : null;
+    renderSettledSizes(showResults);
     if (showResults) {
+      put('results-heading', phase === 'completed' ? t('Batch complete') : t('Batch results'));
       for (const key of Object.keys(resultLabels)) put(`count-${key}`, counts[key] || 0);
-      put('result-phase', phaseLabels[phase]);
-      put('result-message', phase === 'completed' ? 'The batch has finished. Review individual results above; skipped and unsupported files are listed with their reasons.' : phase === 'cancelled' ? 'The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.' : snapshot.error || 'The batch stopped. Review the file results before preparing a new batch.');
+      put('result-phase', t(phaseLabels[phase]));
+      put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
     renderJobAnnouncement(error, ready && !snapshot.encodingSettingsStale ? readyActivity : setupActivity, counts);
   }
+
+  let savedBatchResult = null, savedBatchesBusy = false, savedBatchRequest = 0, savedBatchReturnControl = null;
+
+  const batchResultPhases = {
+    completed: 'Batch complete', cancelled: 'Batch cancelled', failed: 'Batch stopped',
+    interrupted: 'Batch interrupted', incomplete: 'Result incomplete',
+  };
+
+  function batchResultDate(at) {
+    const date = new Date(at);
+    return (Number.isFinite(at) || typeof at === 'string') && Number.isFinite(date.getTime()) ? date.toLocaleString(locale?.current()) : t('Time unavailable');
+  }
+
+  function batchResultTitle(result) {
+    return t(batchResultPhases[result.phase] || 'Batch results');
+  }
+
+  function batchResultCounts(counts) {
+    return [
+      t('{n} saved', { n: counts.success }), t('{n} failed', { n: counts.failed }),
+      t('{n} blocked', { n: counts.blocked }), t('{n} skipped', { n: counts.skipped }),
+      t('{n} cancelled', { n: counts.cancelled }), t('{n} unprocessed', { n: counts.unprocessed }),
+    ].join(' · ');
+  }
+
+  async function loadSavedBatches() {
+    const available = Boolean(aggregateSnapshot) && typeof api.getBatchResultHistory === 'function';
+    visible('saved-batches', available);
+    if (!available || savedBatchesBusy) return;
+    savedBatchesBusy = true;
+    byId('saved-batches-refresh').disabled = true;
+    put('saved-batches-status', t('Loading saved batches…'));
+    try {
+      const result = await api.getBatchResultHistory();
+      if (!Array.isArray(result?.records) || result.status?.available === false) throw new Error(t('Saved batch results could not be read.'));
+      byId('saved-batches-list').replaceChildren();
+      for (const batch of result.records) {
+        const row = document.createElement('li');
+        const detail = document.createElement('span');
+        detail.textContent = [laneName(batch.operation), batchResultTitle(batch), batchResultDate(batch.at)].join(' · ');
+        const open = document.createElement('button');
+        open.type = 'button'; open.className = 'subtle'; open.textContent = t('View batch result');
+        open.addEventListener('click', () => openSavedBatch(batch.batchId, open));
+        row.append(detail, open);
+        byId('saved-batches-list').append(row);
+      }
+      put('saved-batches-status', result.status?.incomplete ? t('Some saved history could not be read.')
+        : result.records.length ? '' : t('No completed batches have been saved yet.'));
+    } catch {
+      put('saved-batches-status', t('Saved batch results could not be read.'));
+    } finally {
+      savedBatchesBusy = false;
+      byId('saved-batches-refresh').disabled = false;
+    }
+  }
+
+  async function openSavedBatch(batchId, control) {
+    const request = ++savedBatchRequest;
+    savedBatchReturnControl = control;
+    visible('saved-batches-list', false);
+    visible('saved-batch-detail', true);
+    visible('saved-batch-metrics', false);
+    visible('saved-batch-new', false);
+    byId('saved-batch-files').replaceChildren();
+    for (const id of ['saved-batch-basis', 'saved-batch-output-notice', 'saved-batch-action-status']) put(id, '');
+    put('saved-batch-heading', t('Batch results'));
+    put('saved-batch-description', t('Loading batch result…'));
+    byId('saved-batch-heading').focus();
+    try {
+      const { result } = await api.getBatchResult({ batchId });
+      if (request !== savedBatchRequest) return;
+      if (!result || result.batchId !== batchId) throw new Error(t('This saved batch result could not be read.'));
+      savedBatchResult = result;
+      renderSavedBatchResult();
+    } catch {
+      if (request === savedBatchRequest) put('saved-batch-description', t('This saved batch result could not be read.'));
+    }
+  }
+
+  async function openSavedBatchOutput(outputId, control) {
+    const owner = savedBatchRequest;
+    control.disabled = true;
+    try {
+      const result = await api.openCompletedOutput({ outputId, action: 'open' });
+      if (result?.dispatched !== true) throw new Error(t('Output action was not confirmed.'));
+      if (owner === savedBatchRequest) put('saved-batch-action-status', t('Open request sent to your default player.'));
+    } catch {
+      if (owner === savedBatchRequest) put('saved-batch-action-status', t('This output could not be opened. It may have moved or changed.'));
+    } finally {
+      control.disabled = false;
+    }
+  }
+
+  function renderSavedBatchResult() {
+    const result = savedBatchResult;
+    if (!result) return;
+    put('saved-batch-heading', batchResultTitle(result));
+    put('saved-batch-description', [laneName(result.operation), batchResultDate(result.at),
+      result.counts ? t('{n} selected at Start', { n: result.selectedCount }) : ''].filter(Boolean).join(' · '));
+    visible('saved-batch-new', true);
+    renderSavedBatchNewAction();
+    if (!Array.isArray(result.rows)) {
+      put('saved-batch-basis', t(result.phase === 'interrupted'
+        ? 'The earlier app session ended during this batch. Final results could not be confirmed.'
+        : 'This batch ended without a complete saved result.'));
+      return;
+    }
+    const comparable = result.rows.filter(row => row.status === 'success' && row.scope === 'full'
+      && hasSize(row.originalBytes) && hasSize(row.outputBytes));
+    const before = comparable.reduce((total, row) => total + row.originalBytes, 0);
+    const after = comparable.reduce((total, row) => total + row.outputBytes, 0);
+    visible('saved-batch-metrics', true);
+    put('saved-batch-time', duration(result.elapsedSeconds));
+    put('saved-batch-original', hasSize(before) ? resultBytes(before) : '—');
+    put('saved-batch-output', hasSize(after) ? resultBytes(after) : '—');
+    put('saved-batch-change', hasSize(before) && hasSize(after) ? measuredChange(before, after).label : '—');
+    put('saved-batch-basis', [batchResultCounts(result.counts),
+      t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: comparable.length })].join(' · '));
+    put('saved-batch-output-notice', result.rows.some(row => row.outputName && !row.outputAccess)
+      ? t('Open output is available only while this app session holds the verified file access.') : '');
+    const states = { success: 'Saved', failed: 'Failed', blocked: 'Blocked before Start', skipped: 'Skipped',
+      cancelled: 'Cancelled', unprocessed: 'Unprocessed' };
+    const rows = [];
+    for (const file of result.rows) {
+      const row = document.createElement('li'), detail = document.createElement('div');
+      const source = document.createElement('bdi');
+      source.textContent = file.name;
+      const status = document.createElement('p');
+      status.className = 'hint';
+      status.textContent = [t(states[file.status] || 'Unprocessed'), file.scope === 'trim' ? t('Trimmed') : ''].filter(Boolean).join(' · ');
+      detail.append(source, status);
+      if (file.outputName) {
+        const name = document.createElement('p'), output = document.createElement('bdi');
+        name.className = 'hint';
+        output.textContent = file.outputName;
+        name.append(output); detail.append(name);
+      }
+      if (hasSize(file.outputBytes)) {
+        const bytes = document.createElement('p');
+        bytes.className = 'hint';
+        bytes.textContent = file.scope === 'full' && hasSize(file.originalBytes)
+          ? t('{original} original → {output} verified output · {change}', { original: resultBytes(file.originalBytes),
+            output: resultBytes(file.outputBytes), change: measuredChange(file.originalBytes, file.outputBytes).label })
+          : t('{output} verified output', { output: resultBytes(file.outputBytes) });
+        detail.append(bytes);
+      }
+      row.append(detail);
+      if (file.outputAccess?.outputId) {
+        const open = document.createElement('button');
+        open.type = 'button'; open.className = 'subtle'; open.textContent = t('Open output');
+        open.addEventListener('click', () => openSavedBatchOutput(file.outputAccess.outputId, open));
+        row.append(open);
+      }
+      rows.push(row);
+    }
+    byId('saved-batch-files').replaceChildren(...rows);
+  }
+
+  function renderSavedBatchNewAction() {
+    const lane = savedBatchResult?.operation;
+    const busy = laneBusy(lane);
+    byId('saved-batch-new').disabled = busy;
+    byId('saved-batch-new').textContent = busy
+      ? t('{operation} is running', { operation: laneName(lane) }) : t('Choose files for another batch');
+  }
+
+  byId('saved-batches-refresh').addEventListener('click', loadSavedBatches);
+  byId('saved-batch-back').addEventListener('click', () => {
+    savedBatchRequest++;
+    savedBatchResult = null;
+    visible('saved-batch-detail', false);
+    visible('saved-batches-list', true);
+    (savedBatchReturnControl?.isConnected === false ? byId('saved-batches-refresh') : savedBatchReturnControl)?.focus();
+    savedBatchReturnControl = null;
+  });
+  byId('saved-batch-new').addEventListener('click', () => {
+    const lane = savedBatchResult?.operation;
+    if (!lane || laneBusy(lane)) return;
+    showOperation(lane);
+    return chooseOperationSource(typeof api.chooseInputFiles === 'function' ? 'files' : 'input', true);
+  });
 
   const workspaceTabList = byId('workspace-tabs');
   workspaceTabList.addEventListener('focusout', event => {
@@ -2311,31 +3429,42 @@
     // selected tab should be reachable when tabbing back from either side.
     if (!workspaceTabList.contains(event.relatedTarget)) setWorkspaceTabStop(activeWorkspace);
   });
-  for (const [index, name] of workspaceNames.entries()) {
+  for (const [index, name] of primaryWorkspaces.entries()) {
     const tab = byId(`tab-${name}`);
     tab.addEventListener('click', () => activateWorkspace(name));
     tab.addEventListener('keydown', event => {
-      const positions = { ArrowRight: (index + 1) % workspaceNames.length, ArrowLeft: (index + workspaceNames.length - 1) % workspaceNames.length,
-        Home: 0, End: workspaceNames.length - 1 };
+      const count = primaryWorkspaces.length;
+      const rtl = document.querySelector('html')?.getAttribute('dir') === 'rtl';
+      const direction = rtl ? -1 : 1;
+      const positions = { ArrowRight: (index + count + direction) % count, ArrowLeft: (index + count - direction) % count,
+        Home: 0, End: count - 1 };
       if (Object.hasOwn(positions, event.key)) {
         event.preventDefault();
         workspaceNavigationRevision++;
-        const next = workspaceNames[positions[event.key]];
+        const next = primaryWorkspaces[positions[event.key]];
         setWorkspaceTabStop(next);
         byId(`tab-${next}`).focus();
       } else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activateWorkspace(name); }
     });
   }
+  for (const name of ['history', 'settings', 'help']) byId(`tab-${name}`).addEventListener('click', () => activateWorkspace(name, true));
+  byId('activity-current').addEventListener('click', () => activateWorkspace('jobs', true));
+  byId('open-about').addEventListener('click', () => showAbout(byId('app-menu-trigger')));
+  byId('help-open-about').addEventListener('click', () => showAbout(byId('help-open-about'), 'help'));
+  byId('help-open-history').addEventListener('click', () => activateWorkspace('history', true));
+  byId('about-back').addEventListener('click', () => { activateWorkspace(aboutReturnWorkspace); aboutReturnControl?.focus(); });
+  byId('app-menu').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !byId('app-menu').open) return;
+    event.preventDefault(); closeAppMenu(); byId('app-menu-trigger').focus();
+  });
+  document.addEventListener('pointerdown', event => {
+    if (byId('app-menu').open && !byId('app-menu').contains(event.target)) closeAppMenu();
+  });
+
   for (const name of ['encode', 'remux']) filesDrawerTrigger(name).addEventListener('click', () => {
     if (activeWorkspace === name && editorOwnsFileList(name)) setFilesDrawer(!filesDrawerExpanded());
   });
-  byId('focused-file-clear').addEventListener('click', () => {
-    const previous = itemRows.get(focusedFileId); focusedFileId = null; renderFocusedFile();
-    const rowVisible = previous && !previous.row.hidden && !previewCollapsed
-      && (typeof previous.inspect.getClientRects !== 'function' || previous.inspect.getClientRects().length > 0);
-    if (rowVisible) previous.inspect.focus();
-    else byId('focused-file-name').focus();
-  });
+  byId('focused-file-clear').addEventListener('click', () => { focusedFileId = null; renderFocusedFile(); });
   byId('review-selected').addEventListener('click', () => {
     const review = byId('selected-review'); review.open = !review.open;
     syncReviewDisclosure();
@@ -2367,29 +3496,29 @@
     event.preventDefault();
     if (!editableOperationDraft() || !batchOperationEdits.size) return;
     if ([...itemRows.values()].some(entry => entry.operationEdits.size)) {
-      put('batch-operation-notice', 'Apply or discard file edits before changing batch defaults. The unsubmitted file edits remain intact.'); return;
+      put('batch-operation-notice', t('Apply or discard file edits before changing batch defaults. The unsubmitted file edits remain intact.')); return;
     }
     const request = operationRequest(), defaults = snapshot.operationDraft.batchDefaults;
     // Main's batch setter replaces the complete override snapshot. Reconstruct
     // only existing batch-origin values, then patch changed visible fields; do
     // not accidentally convert inherited app defaults into permanent overrides.
-    const overrides = Object.fromEntries(Object.keys(defaults.values).filter(key => defaults.origins[key] === 'batch').map(key => [key, defaults.values[key]]));
+    const overrides = existingBatchOverrides(defaults);
     for (const field of batchOperationEdits) overrides[field] = byId(batchOperationFields[field]).value;
     void command(async () => {
       const next = await api.updateBatchOperationDefaults({ ...request, overrides }); applySnapshot(next);
-      put('batch-operation-notice', next.phase === 'ready' ? 'Batch defaults applied. Review the newly prepared statuses; qualification refusals remain blocked.'
-        : 'Repreparation did not finish ready. Review the current batch error before proceeding.');
+      put('batch-operation-notice', next.phase === 'ready' ? t('Batch defaults applied. Review the newly prepared statuses; qualification refusals remain blocked.')
+        : t('Repreparation did not finish ready. Review the current batch error before proceeding.'));
     });
   });
   byId('batch-app-defaults-apply').addEventListener('click', () => {
     if (!editableOperationDraft() || hasOperationEdits()) return;
     const choice = byId('batch-app-defaults-choice').value;
-    if (!['keep', 'reset'].includes(choice)) { setError(new Error('Choose whether to keep or reset file overrides.')); return; }
+    if (!['keep', 'reset'].includes(choice)) { setError(new Error(t('Choose whether to keep or reset file overrides.'))); return; }
     const request = { ...operationRequest(), resetFileOverrides: choice === 'reset' };
     void command(async () => {
       const next = await api.applyAppDefaultsToBatch(request); applySnapshot(next);
-      put('batch-operation-notice', next.phase !== 'ready' ? 'Repreparation did not finish ready. Review the current batch error before proceeding.'
-        : choice === 'reset' ? 'Saved App Settings applied; file overrides and ranges were reset. Review all statuses.' : 'Saved App Settings applied; existing file overrides and ranges were kept. Review all statuses.');
+      put('batch-operation-notice', next.phase !== 'ready' ? t('Repreparation did not finish ready. Review the current batch error before proceeding.')
+        : choice === 'reset' ? t('Saved App Settings applied; file overrides and ranges were reset. Review all statuses.') : t('Saved App Settings applied; existing file overrides and ranges were kept. Review all statuses.'));
     });
   });
   for (const id of Object.values(defaultFields)) byId(id).addEventListener('change', () => { defaultsDirty = true; renderDefaultActions(); });
@@ -2406,6 +3535,24 @@
   });
   byId('history-export').addEventListener('click', () => { void previewHistoryExport(); });
   byId('history-select-export').addEventListener('click', () => { byId('history-export-text').focus(); byId('history-export-text').select(); });
+
+  byId('workbench-resolution')?.addEventListener('change', event => {
+    const { value, disabled } = event.target;
+    if (disabled || !workbenchResolutions.has(value)) { renderWorkbenchResolution(); return; }
+    if (!hasCurrentResolutionDraft()) {
+      workbenchResolutionChoice = value;
+      renderWorkbenchResolution();
+      return;
+    }
+    const defaults = snapshot.operationDraft.batchDefaults;
+    if (defaults.values.resolution === value) return;
+    const request = { ...operationRequest(), overrides: { ...existingBatchOverrides(defaults), resolution: value } };
+    workbenchResolutionChoice = value;
+    return command(async () => {
+      try { applySnapshot(await api.updateBatchOperationDefaults(request)); }
+      finally { workbenchResolutionChoice = null; }
+    });
+  });
 
   byId('profile').addEventListener('change', () => {
     drainPendingSave(); populateProfileSettings(); invalidatePreview(true); rememberCurrentSettings();
@@ -2426,12 +3573,12 @@
     const result = await api.resetProfile({ profileId: byId('profile').value });
     applyPreferences(result, selectedProfile()?.candidateFixedSettings === true ? 'Fixed candidate settings restored.' : selectedVendorProfile()
       ? 'Untested starting values applied to the current profile. You can edit these values.'
-      : 'Tested Default applied to the current profile. You can edit these values.');
+      : 'Tested Default applied to the current profile. You can edit these values.', { restoreFolders: !aggregateSnapshot });
     invalidatePreview(true);
   }));
   byId('archive-quality').addEventListener('click', () => command(async () => {
     const recipe = profileRecipe();
-    if (!recipe?.available || !selectedProfile()?.available) throw new Error(recipe?.reason || 'Archive Quality is unavailable on this computer.');
+    if (!recipe?.available || !selectedProfile()?.available) throw new Error(recipe?.reason || t('Archive Quality is unavailable on this computer.'));
     await flushSettings();
     selectedRecipeId = recipe.id;
     byId('preset').value = recipe.preset;
@@ -2467,6 +3614,11 @@
     if (result?.cleared && result.notice) preferencesNotice += ` ${result.notice}`;
     renderPreferencesNotice();
   }));
+  for (const key of ['all', 'ready', 'attention', 'skipped', 'generated']) {
+    byId('library-filter-' + key).addEventListener('click', () => {
+      batchFilter = key; previewCollapsed = false; filesDrawerOpen = true; renderItems();
+    });
+  }
   byId('batch-filter').addEventListener('change', () => {
     batchFilter = byId('batch-filter').value;
     previewCollapsed = false;
@@ -2474,150 +3626,270 @@
   });
   byId('preview-collapse').addEventListener('click', () => { previewCollapsed = !previewCollapsed; renderItems(); });
   byId('reencode-selected').addEventListener('click', () => command(() => authorizeReencode([...reencodeChoices])));
-  byId('choose-input').addEventListener('click', () => command(async () => {
-    if (hasOperationEdits()) throw new Error('Apply or discard processing edits before choosing another source folder.');
-    await settleWorkspaceSettings();
-    const selected = await api.chooseInputFolder();
-    if (selected) { inputFolder = selected; invalidatePreview(); }
-  }));
-  byId('choose-output').addEventListener('click', () => command(async () => {
-    if (hasOperationEdits()) throw new Error('Apply or discard processing edits before choosing another output folder.');
-    await settleWorkspaceSettings();
-    const selected = await api.chooseOutputFolder();
-    if (selected) { outputFolder = selected; invalidatePreview(); }
-  }));
-  byId('prepare-batch').addEventListener('click', () => command(async () => {
-    if (!settingsValid() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error('Choose both folders and valid encoding settings.');
-    if (hasOperationEdits()) throw new Error('Apply or discard pending processing edits before preparing encoder settings.');
+  function chooseOperationSource(role, afterCompletion = false) {
+    return command(async lane => {
+      const error = role === 'output'
+        ? 'Apply or discard processing edits before choosing another output folder.'
+        : 'Apply or discard processing edits before choosing another source folder.';
+      if (hasOperationEdits()) throw new Error(t(error));
+      const method = role === 'files' ? 'chooseInputFiles' : role === 'input' ? 'chooseInputFolder' : 'chooseOutputFolder';
+      const navigation = workspaceNavigationRevision;
+      await settleWorkspaceSettings();
+      const folder = aggregateSnapshot ? await api[method]({ operation: lane }) : await api[method]();
+      if (!folder) return false;
+      editOperationView(lane, view => {
+        view[role === 'output' ? 'outputFolder' : 'inputFolder'] = folder;
+        if (role !== 'output') view.includeSubfolders = false;
+        view.preparedFolderPair = null;
+        view.selectedIds.clear();
+        view.reencodeChoices.clear();
+        view.editing = true;
+        view.dirty = true;
+        view.uiError = '';
+      });
+      if (afterCompletion && workspaceNavigationRevision === navigation) activateWorkspace(lane, true);
+      render();
+      return true;
+    });
+  }
+
+  byId('welcome-folder').addEventListener('click', () => chooseOperationSource('input'));
+  byId('welcome-files').addEventListener('click', () => chooseOperationSource('files'));
+  byId('workbench-open-activity').addEventListener('click', () => activateWorkspace('jobs', true));
+  byId('choose-input').addEventListener('click', () => chooseOperationSource('input'));
+  byId('add-input-files').addEventListener('click', () => chooseOperationSource('files'));
+  byId('choose-output').addEventListener('click', () => chooseOperationSource('output'));
+  byId('include-subfolders').addEventListener('change', () => {
+    includeSubfolders = byId('include-subfolders').checked;
+    invalidatePreview();
+  });
+  byId('prepare-batch').addEventListener('click', () => command(async lane => {
+    if (!settingsValid() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders and valid encoding settings.'));
+    if (hasOperationEdits()) throw new Error(t('Apply or discard pending processing edits before preparing encoder settings.'));
+    const folders = encodeFolders();
+    const resolution = workbenchResolutionChoice;
+    const settings = currentSettings();
+    const expected = preparedFolderPair;
     rememberCurrentSettings();
     await flushSettings();
-    const draft = snapshot.operationDraft;
-    const keepDraft = snapshot.phase === 'ready' && draft?.operation === 'encode' && !draft.frozen
-      && preparedFolderPair?.draftId === draft.id && preparedFolderPair.inputFolderId === inputFolder.id
-      && preparedFolderPair.outputFolderId === outputFolder.id;
+    // Autosave can rotate the originating plan ID while preserving its draft.
+    const latest = operationSnapshot(aggregateSnapshot ?? snapshot, lane);
+    const draft = latest.operationDraft;
+    const keepDraft = keepsEncodeDraft(latest, expected, folders);
     const next = keepDraft
-      ? await api.reprepareEncodingSettings({ planId: snapshot.planId, draftId: draft.id, revision: draft.revision, settings: currentSettings() })
-      : await api.prepareBatch({ inputFolderId: inputFolder.id, outputFolderId: outputFolder.id, settings: currentSettings() });
-    if (!keepDraft) preparedFolderPair = next?.phase === 'ready' && next.operationDraft?.id
-      ? { inputFolderId: inputFolder.id, outputFolderId: outputFolder.id, draftId: next.operationDraft.id } : null;
+      ? await api.reprepareEncodingSettings({ planId: latest.planId, draftId: draft.id, revision: draft.revision, settings })
+      : await api.prepareBatch({ ...folders, settings, ...(resolution !== null ? { batchOverrides: { resolution } } : {}) });
+    const accepted = operationSnapshot(next, lane);
+    if (!keepDraft && accepted?.operationDraft?.batchDefaults?.values?.resolution === resolution) workbenchResolutionChoice = null;
+    if (!keepDraft) editOperationView(lane, view => {
+      view.preparedFolderPair = accepted?.phase === 'ready' && accepted.operationDraft?.id
+        ? { ...folders, draftId: accepted.operationDraft.id } : null;
+    });
     applySnapshot(next);
-    if (snapshot.phase === 'ready') byId('batch-heading').scrollIntoView({ block: 'start' });
+    if (activeWorkspace === 'encode' && snapshot.phase === 'ready') {
+      byId('batch-heading').scrollIntoView({ block: 'start', container: 'nearest' });
+    }
   }));
   byId('remux-target').addEventListener('change', () => { remuxTargetChosen = true; render(); });
-  byId('prepare-remux').addEventListener('click', () => command(async () => {
-    if (!inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error('Choose both folders before preparing Remux.');
-    if (hasOperationEdits()) throw new Error('Apply or discard processing edits before preparing a new Remux batch.');
+  byId('prepare-remux').addEventListener('click', () => command(async lane => {
+    if (!inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders before preparing Remux.'));
+    if (hasOperationEdits()) throw new Error(t('Apply or discard processing edits before preparing a new Remux batch.'));
     const target = byId('remux-target').value;
-    if (remuxPreviewBlocked() || !remuxTargetAvailable(target)) throw new Error('Choose a currently available Remux target.');
+    const folders = { inputFolderId: inputFolder.id, outputFolderId: outputFolder.id,
+      ...(aggregateSnapshot && includeSubfolders && inputFolder.kind !== 'files' ? { includeSubfolders: true } : {}) };
+    if (remuxPreviewBlocked() || !remuxTargetAvailable(target)) throw new Error(t('Choose a currently available Remux target.'));
     drainPendingSave(); await saveChain;
-    if (remuxPreviewBlocked() || !remuxTargetAvailable(target) || byId('remux-target').value !== target) throw new Error('Remux target availability or selection changed. Review it before preparing.');
-    const next = await api.prepareRemuxBatch({ inputFolderId: inputFolder.id, outputFolderId: outputFolder.id, target });
-    preparedFolderPair = next?.phase === 'ready' && next.operationDraft?.id
-      ? { inputFolderId: inputFolder.id, outputFolderId: outputFolder.id, draftId: next.operationDraft.id } : null;
+    if (byId('remux-target').value !== target || (!aggregateSnapshot || displayedOperation === lane)
+      && (remuxPreviewBlocked() || !remuxTargetAvailable(target))) throw new Error(t('Remux target availability or selection changed. Review it before preparing.'));
+    const next = await api.prepareRemuxBatch({ ...folders, target });
+    const accepted = operationSnapshot(next, lane);
+    editOperationView(lane, view => {
+      view.preparedFolderPair = accepted?.phase === 'ready' && accepted.operationDraft?.id
+        ? { ...folders, draftId: accepted.operationDraft.id } : null;
+    });
     applySnapshot(next);
-    if (snapshot.phase === 'ready') byId('batch-heading').scrollIntoView({ block: 'start' });
+    if (activeWorkspace === 'remux' && snapshot.phase === 'ready') byId('batch-heading').scrollIntoView({ block: 'start', container: 'nearest' });
   }));
-  byId('start-batch').addEventListener('click', () => command(async () => {
-    if (dirty || !selectedIds.size || hasOperationEdits() || remuxTargetChanged()) throw new Error('Review the batch, prepare the current target, apply or discard processing edits, and select at least one ready file.');
+  byId('start-batch').addEventListener('click', () => command(async lane => {
+    if (dirty || !selectedIds.size || hasOperationEdits() || remuxTargetChanged()) throw new Error(t('Review the batch, prepare the current target, apply or discard processing edits, and select at least one ready file.'));
+    const navigation = workspaceNavigationRevision;
     applySnapshot(await api.startBatch({ planId: snapshot.planId, fileIds: [...selectedIds] }));
-    activateWorkspace('jobs');
-    byId('monitor-heading').scrollIntoView({ block: 'start' });
+    if (workspaceNavigationRevision === navigation) {
+      activateWorkspace(aggregateSnapshot ? lane : 'jobs');
+      if (aggregateSnapshot) byId('monitor-heading').focus();
+      else byId('tab-jobs').focus();
+    }
   }));
   byId('select-ready').addEventListener('click', () => {
     selectedIds = new Set((snapshot.items || []).filter(item => item.status === 'ready').map(item => item.id)); syncSelection();
   });
   byId('clear-selection').addEventListener('click', () => { selectedIds.clear(); syncSelection(); });
-  byId('cancel-batch').addEventListener('click', async () => {
-    if (!snapshot.batchId || cancelPending) return;
-    cancelPending = true; uiError = ''; render();
-    try { const next = await api.cancelBatch({ batchId: snapshot.batchId }); cancelSettlementFailure = null; applySnapshot(next); }
-    catch (error) { cancelSettlementFailure = { batchId: snapshot.batchId, planId: snapshot.planId }; setError(error); }
-    finally { cancelPending = false; render(); }
+  async function cancelOperation(lane) {
+    const view = aggregateSnapshot ? aggregateSnapshot.workspaces[lane] : snapshot;
+    const pending = !aggregateSnapshot || lane === displayedOperation ? cancelPending : operationViews.get(lane)?.cancelPending;
+    if (!view?.batchId || pending) return;
+    editOperationView(lane, current => { current.cancelPending = true; current.uiError = ''; });
+    render();
+    try {
+      const next = await api.cancelBatch({ batchId: view.batchId });
+      editOperationView(lane, current => { current.cancelSettlementFailure = null; });
+      applySnapshot(next);
+    } catch (error) {
+      editOperationView(lane, current => {
+        current.cancelSettlementFailure = { batchId: view.batchId, planId: view.planId };
+        current.uiError = error?.message || String(error);
+      });
+    } finally {
+      editOperationView(lane, current => { current.cancelPending = false; });
+      render();
+    }
+  }
+
+  byId('cancel-batch').addEventListener('click', () => cancelOperation(currentOperation()));
+  byId('view-peer-operation').addEventListener('click', () => {
+    const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
+    if (peer) activateWorkspace(peer, true);
+  });
+  byId('cancel-peer-operation').addEventListener('click', () => {
+    const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
+    if (peer) return cancelOperation(peer);
+  });
+  byId('result-open-output').addEventListener('click', () => {
+    const outputs = [...itemRows.values()].filter(entry => completedOutputId(entry.item));
+    if (outputs.length === 1) return dispatchOutputAction(outputs[0], 'open');
+    if (outputs.length > 1) {
+      batchFilter = 'all';
+      previewCollapsed = false;
+      renderItems();
+      byId('batch-viewport').focus();
+    }
   });
   byId('new-batch').addEventListener('click', () => {
     if (isBusy() || cancelPending) return;
+    if (aggregateSnapshot) {
+      return chooseOperationSource(typeof api.chooseInputFiles === 'function' ? 'files' : 'input', true);
+    }
     preparedFolderPair = null;
     editing = true; dirty = true; selectedIds.clear(); reencodeChoices.clear(); uiError = ''; render();
     activateWorkspace(currentOperation(), true);
     if (!capabilities) command(loadCapabilities);
-    byId(isRemux() ? 'remux-heading' : 'setup-heading').scrollIntoView({ block: 'start' });
+    byId(isRemux() ? 'remux-heading' : 'setup-heading').scrollIntoView({ block: 'start', container: 'nearest' });
   });
 
-  // One in-flow explanation area sits below every encoder control. An open
-  // explanation must never cover the next control or its help affordance.
-  // Keep the existing disclosures as triggers and move their real content,
-  // retaining IDs/accessible descriptions without duplicated recipe text.
+  // The existing Info controls share one anchored card and their real content.
   const helpDisplay = byId('control-help-display');
+  const helpAction = byId('control-help-action');
   let activeHelp = null;
   let helpCloseTimer = null;
   let restoringHelpFocus = false;
-  function closeHelp() {
+
+  function refreshHelpHeading() {
+    if (activeHelp) put('control-help-title', activeHelp.summary.getAttribute('aria-label') || t('Encoder control explanation'));
+  }
+
+  function positionHelp() {
+    if (!activeHelp || !helpDisplay.style || typeof activeHelp.summary.getBoundingClientRect !== 'function') return;
+    const anchor = activeHelp.summary.getBoundingClientRect();
+    const { width, height } = helpDisplay.getBoundingClientRect();
+    const gap = 8, gutter = 12;
+    const rtl = document.documentElement.dir === 'rtl';
+    const left = rtl ? anchor.left : anchor.right - width;
+    const top = anchor.bottom + gap + height <= window.innerHeight - gutter ? anchor.bottom + gap : anchor.top - height - gap;
+    helpDisplay.style.left = Math.max(gutter, Math.min(left, window.innerWidth - width - gutter)) + 'px';
+    helpDisplay.style.top = Math.max(gutter, Math.min(top, window.innerHeight - height - gutter)) + 'px';
+  }
+
+  function closeHelp(restore = false) {
     clearTimeout(helpCloseTimer);
     if (!activeHelp) return;
-    // Closing by outside interaction or another help trigger must clear the
-    // old pin too, so the next deliberate click pins instead of toggling stale state.
+    const { help, summary, panel } = activeHelp;
     activeHelp.pinned = false;
-    activeHelp.help.open = false;
-    activeHelp.summary.setAttribute('aria-expanded', 'false');
-    activeHelp.panel.hidden = true;
     activeHelp = null;
+    help.open = false;
+    summary.setAttribute('aria-expanded', 'false');
+    panel.hidden = true;
+    restoringHelpFocus = true;
+    if (typeof helpDisplay.hidePopover === 'function') helpDisplay.hidePopover();
     helpDisplay.hidden = true;
+    if (restore) focusAvailable(summary);
+    restoringHelpFocus = false;
   }
+
   function showHelp(entry) {
     clearTimeout(helpCloseTimer);
-    if (activeHelp !== entry) closeHelp();
-    activeHelp = entry;
-    entry.help.open = true;
-    entry.summary.setAttribute('aria-expanded', 'true');
-    entry.panel.hidden = false;
-    helpDisplay.hidden = false;
+    if (activeHelp !== entry) {
+      closeHelp();
+      const owner = advancedDialog.open && advancedDialog.contains(entry.summary) ? advancedDialog : document.body;
+      if (helpDisplay.parentElement !== owner) owner.append(helpDisplay);
+      activeHelp = entry;
+      entry.help.open = true;
+      entry.summary.setAttribute('aria-expanded', 'true');
+      entry.panel.hidden = false;
+      helpAction.hidden = !entry.target;
+      refreshHelpHeading();
+      helpDisplay.hidden = false;
+      if (typeof helpDisplay.showPopover === 'function') helpDisplay.showPopover();
+    }
+    helpAction.disabled = !entry.target || entry.target.disabled;
+    positionHelp();
   }
+
   function scheduleHelpClose(entry) {
     clearTimeout(helpCloseTimer);
     helpCloseTimer = setTimeout(() => {
       if (activeHelp === entry && !entry.pinned && !entry.pointerInside
-        && document.activeElement !== entry.summary && !entry.panel.contains(document.activeElement)) closeHelp();
+          && document.activeElement !== entry.summary && !helpDisplay.contains(document.activeElement)) closeHelp();
     }, 400);
   }
+
   for (const help of document.querySelectorAll('.control-help')) {
     const summary = help.querySelector('summary');
     const panel = help.querySelector('.help-panel');
     panel.tabIndex = 0;
-    panel.id = `${help.id}-content`;
+    panel.id = help.id + '-content';
     panel.hidden = true;
-    helpDisplay.append(panel);
-    summary.setAttribute('aria-controls', panel.id);
+    helpDisplay.insertBefore(panel, helpAction);
+    summary.setAttribute('aria-controls', 'control-help-display');
+    summary.setAttribute('aria-haspopup', 'dialog');
     summary.setAttribute('aria-expanded', 'false');
-    const entry = { help, summary, panel, pinned: false, pointerInside: false };
-    for (const target of [summary, panel]) {
-      target.addEventListener('pointerenter', () => { entry.pointerInside = true; showHelp(entry); });
-      target.addEventListener('pointerleave', () => { entry.pointerInside = false; scheduleHelpClose(entry); });
-      target.addEventListener('focusin', () => { if (!restoringHelpFocus) showHelp(entry); });
-      target.addEventListener('focusout', () => scheduleHelpClose(entry));
-    }
+    const targetId = help.getAttribute('data-help-target');
+    const entry = { help, summary, panel, target: targetId ? byId(targetId) : null, pinned: false, pointerInside: false };
+    summary.addEventListener('pointerenter', () => { entry.pointerInside = true; showHelp(entry); });
+    summary.addEventListener('pointerleave', () => { entry.pointerInside = false; scheduleHelpClose(entry); });
+    summary.addEventListener('focusin', () => { if (!restoringHelpFocus) showHelp(entry); });
+    summary.addEventListener('focusout', () => scheduleHelpClose(entry));
     summary.addEventListener('click', event => {
       event.preventDefault();
-      entry.pinned = !entry.pinned;
-      if (entry.pinned) showHelp(entry);
-      else closeHelp();
+      if (activeHelp === entry && entry.pinned) closeHelp(true);
+      else { showHelp(entry); entry.pinned = true; }
     });
     summary.addEventListener('keydown', event => {
       if (event.key === 'ArrowDown') { event.preventDefault(); showHelp(entry); panel.focus(); }
     });
   }
+
+  helpDisplay.addEventListener('pointerenter', () => clearTimeout(helpCloseTimer));
+  helpDisplay.addEventListener('pointerleave', () => { if (activeHelp) scheduleHelpClose(activeHelp); });
+  helpDisplay.addEventListener('focusout', () => { if (activeHelp) scheduleHelpClose(activeHelp); });
+  byId('close-control-help').addEventListener('click', () => closeHelp(true));
+  helpAction.addEventListener('click', () => {
+    const target = activeHelp?.target;
+    closeHelp();
+    if (!focusAvailable(target)) return;
+    if (typeof target.showPicker === 'function') {
+      try { target.showPicker(); } catch { /* Key navigation remains available on the focused control. */ }
+    } else if (target.tagName.toLowerCase() === 'button') target.click();
+  });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !activeHelp) return;
     event.preventDefault();
-    const previous = activeHelp;
-    previous.pinned = false;
-    closeHelp();
-    restoringHelpFocus = true;
-    previous.summary.focus();
-    restoringHelpFocus = false;
+    closeHelp(true);
   });
   document.addEventListener('pointerdown', event => {
-    if (activeHelp && !activeHelp.help.contains(event.target) && !activeHelp.panel.contains(event.target)) closeHelp();
+    if (activeHelp && !activeHelp.help.contains(event.target) && !helpDisplay.contains(event.target)) closeHelp();
   });
+  window.addEventListener('resize', positionHelp);
+  document.addEventListener('scroll', positionHelp, { capture: true, passive: true });
   const elapsedTimer = setInterval(renderElapsed, 1000);
   byId('native-settings-details').addEventListener('toggle', () => {
     if (byId('native-settings-details').open) void command(loadNativeState);
@@ -2629,10 +3901,11 @@
   byId('native-settings-fields').addEventListener('change', render);
   byId('native-refresh').addEventListener('click', () => command(async () => showNativeState(await api.refreshNativeBackends())));
   byId('native-qualify').addEventListener('click', () => command(checkNativeSettings));
+  bindWorkbenchDialogs();
   window.addEventListener('beforeunload', () => { drainPendingSave(); clearInterval(elapsedTimer); clearTimeout(recipeTimer); unsubscribe?.(); }, { once: true });
   if (!api) {
-    setError(new Error('The application bridge is unavailable. Close and reopen FFmpeg Encoder.'));
-    put('activity-message', 'Unable to connect to the application.');
+    setError(new Error(t('The application bridge is unavailable. Close and reopen FFmpeg Encoder.')));
+    put('activity-message', t('Unable to connect to the application.'));
     return;
   }
   let waitingForDefaults = true, startupReady = null;
@@ -2645,6 +3918,51 @@
     waitingForDefaults = false;
     applySnapshot(startupReady);
   });
+  if (locale && typeof api.getLanguage === 'function' && typeof api.saveLanguage === 'function') {
+    const field = byId('app-language');
+    let previousLanguage = locale.current();
+    locale.bindSelect(field);
+    locale.subscribe(status => {
+      if (status.language === previousLanguage) return;
+      previousLanguage = status.language;
+      refreshLabels();
+      refreshHelpHeading();
+      const profile = selectedProfile();
+      if (profile) {
+        updateQualityLabels(profile);
+        updateProfileDescription(profile);
+      }
+      if (appearanceSaving) put('appearance-status', t('Saving your theme…'));
+      else if (byId('appearance-error').hidden) renderAppearanceStatus();
+      if (!defaultsLoading && !defaultsNeedsReload) renderDefaultsStatus();
+      refreshRecipe();
+      if (historyLoaded) renderHistoryRows();
+      if (historyPageStatus && !historyLoading) renderHistoryPageStatus();
+      if (historyRecord) renderHistoryRecord(historyRecord);
+      if (historyExportNotice) renderHistoryExportNotice();
+      if (savedBatchResult) renderSavedBatchResult();
+      render();
+    });
+    field.addEventListener('change', () => { put('language-status', ''); });
+    field.disabled = false;
+    void locale.connect({
+      load: api.getLanguage,
+      save: async language => {
+        try {
+          const next = await api.saveLanguage({ language });
+          if (locale.current() === language) {
+            put('language-status', next?.persistence?.persisted
+              ? t('The application language is saved on this device.')
+              : t('A saved language preference could not be confirmed.'));
+          }
+          return next;
+        } catch (error) {
+          if (locale.current() === language) put('language-status', t('A saved language preference could not be confirmed.'));
+          throw error;
+        }
+      }
+    });
+  }
   void loadAppearance();
   command(async () => {
     const initial = await api.getSnapshot();
@@ -2658,14 +3976,14 @@
     if (!state?.enabled) return;
     if (state.recoveryOnly === true) {
       const group = document.createElement('section');
-      const notice = document.createElement('p'); notice.textContent = 'New ordinary session discards this batch and completed-output access. No work is replayed.';
-      const button = document.createElement('button'); button.textContent = 'New ordinary session'; button.disabled = true;
+      const notice = document.createElement('p'); notice.textContent = t('New ordinary session discards this batch and completed-output access. No work is replayed.');
+      const button = document.createElement('button'); button.textContent = t('New ordinary session'); button.disabled = true;
       ordinaryRecovery = button;
       button.addEventListener('click', async () => {
         if (button.disabled) return;
         button.disabled = true; button.restarting = true;
         try { await api.selectWorkbenchSession('restart-ordinary'); }
-        catch (error) { notice.textContent = `${error.message} Close and relaunch if cleanup cannot complete.`; button.restarting = false; }
+        catch (error) { notice.textContent = [t(error.message), t('Close and relaunch if cleanup cannot complete.')].join(' '); button.restarting = false; }
       });
       group.appendChild(notice); group.appendChild(button); document.body.appendChild(group);
       render(); return;

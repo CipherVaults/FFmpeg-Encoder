@@ -15,12 +15,20 @@ const COLOUR=[{1:'bt709',4:'bt470m',5:'bt470bg',6:'smpte170m',7:'smpte240m',8:'f
 const fail=(r,text)=>{throw new ToolError(r.code,`${r.container} ${r.field}: ${text}`);};
 function language(value){try{const s=value||'und';if(!/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(s)||s.length>255)throw Error();return Intl.getCanonicalLocales(s)[0].toLowerCase();}catch{throw new ToolError('REMUX_NATIVE_LANGUAGE','Native language is malformed or unsupported.');}}
 function groupPartition(tracks){return tracks.map(t=>{const peers=tracks.filter(p=>p.kind===t.kind&&p.group!==0&&p.group===t.group);return{index:t.index,members:peers.length>1?peers.map(p=>p.index).sort((a,b)=>a-b):[]};});}
-async function observeNativeInventory({file,probe,family,target,identity,maxRecords,timeoutMs,signal,selectedIndexes=probe.streams.map(s=>s.index),sourceEnvelope,retainIsoPayloadExtents=false}){
+async function observeNativeInventory({file,probe,family,target,identity,maxRecords,timeoutMs,signal,selectedIndexes=probe.streams.map(s=>s.index),sourceEnvelope,retainIsoPayloadExtents=false,resolveTimecodeObservation}){
   const rich=sourceEnvelope===WINDOWS_RICH_MATROSKA;
   const windowsTimed=rich||sourceEnvelope===WINDOWS_TIMED_MATROSKA;
   if(windowsTimed&&(family!=='matroska'||target!=='matroska'))throw new ToolError('REMUX_NATIVE_CHAPTER_COPY','Exact Windows timed copy requires Matroska on both sides.');
   if(rich)assertWindowsRichMatroskaProbe(probe);
   const kind=rich?'rich':windowsTimed?assertWindowsTimedMatroskaProbe(probe):null;
+  let quicktimeResolve = false;
+  if(resolveTimecodeObservation){
+    const current=require('./remux-resolve-consent.cjs').requireResolveRemuxConsent(resolveTimecodeObservation,probe,target);
+    const same=require('./source-identity.cjs').sameIdentity(identity,resolveTimecodeObservation.identity);
+    if(family!=='isobmff'||!same||file!==identity.canonicalPath)
+      throw new ToolError('REMUX_RESOLVE_TIMECODE_EVIDENCE','The native inventory requires the genuine held Resolve source.');
+    quicktimeResolve=current.videoClock.rate===24;
+  }
   if(family==='mpegts')return {version:1,family,fields:[],encountered:[],coverage:'PAT/PMT/PCR/PES/ADTS/AVC transport preparation'};
   return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,withMetadata:async meta=>{
     const records=[],tracks=[],typeRows=INVENTORY.filter(r=>r.container===family),known=new Set(typeRows.map(r=>family==='matroska'?r.element:r.atom).filter(Boolean)),byType=new Map();
@@ -83,6 +91,9 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
       if(['covered','descriptive'].includes(r.treatment)){records.push({id:r.id,treatment:r.treatment,instances:matches.length,check:r.check});continue;}
       const values=[];
       for(const n of matches){const t=context(n),stream=t?.stream;let value;
+        // The held QuickTime route separately verified these exact neutral legacy fields.
+        if(quicktimeResolve && ['handler','iso-sample-entry'].includes(r.check)
+          && await require('./remux-resolve-timecode.cjs').isBoundQuicktimeNativeEntry(meta,n,stream)) continue;
         if(r.check==='absent'){if(n.parent?.type==='tref')continue;fail(r,'presence is not supported for this target. '+r.reason);}
         else if(r.check==='uint-zero'||r.check==='bytes-zero'||r.check==='vmhd-mode'||r.check==='vmhd-opcolor'){
           const version=r.versionShift?Number(await integer(n,0,1)):0,at=r.offset+(version===1?r.versionShift||0:0);

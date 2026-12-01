@@ -481,7 +481,8 @@ function buildRemuxQualificationArgs(options) {
     const video = assessment.expectedOutput.streams.find(stream => stream.inputIndex === timecode.videoIndex);
     for (const key of timecode.trackLabels) args.push(`-metadata:s:${video.outputIndex}`, `${key}=`);
     for (const key of timecode.containerLabels) args.push('-metadata', `${key}=`);
-    args.push('-video_track_timescale', '15360', '-movie_timescale', '15360', '-use_editlist', '1');
+    const scale = String(requireResolveRemuxConsent(privateState.resolveTimecodeObservation, probe, assessment.target).videoClock.scale);
+    args.push('-video_track_timescale', scale, '-movie_timescale', scale, '-use_editlist', '1');
   }
   if (mkvAacClock) args.push('-bsf:a:0', CLOCK_FILTER, '-video_track_timescale', '1000', '-movie_timescale', '48000', '-use_editlist', '1');
   // A copied old encode description must not be advertised as a new remux's
@@ -520,6 +521,9 @@ function getRemuxResolveTimecode(assessment) {
 }
 
 function remuxVerificationDescription(method, inputFamily = null) {
+  if (method === require('./remux-obs-copy.cjs').OBS_METHOD && inputFamily === 'matroska') return freeze({ version: 1, method,
+    statement: 'Verify every coded packet and its original timeline, native HEVC and AAC configuration, and all decoded audio samples.',
+    interiorVideoDecoded: false, completeAudioDecoded: true });
   if (method === RESOLVE_TIMECODE_METHOD && inputFamily === 'isobmff') return freeze({ version: 1, method,
     statement: 'Verify each retained packet and native edit, every decoded frame and audio sample, and exact first-frame seek results.',
     interiorVideoDecoded: true, completeAudioDecoded: true });

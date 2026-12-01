@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
-const renderer = fs.readFileSync(path.join(root, 'ui/renderer.js'), 'utf8');
+const renderer = fs.readFileSync(path.join(root, 'ui/renderer.js'), 'utf8').replace(/\r\n/g, '\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
 
@@ -22,6 +22,18 @@ function dom() {
     constructor(tag) { this.tagName = tag.toLowerCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.events = new Map(); this.hidden = false; this.disabled = false; this.checked = false; this._value = undefined; this._text = ''; }
     set id(value) { this._id = value; ids.set(value, this); }
     get id() { return this._id || ''; }
+    get isConnected() { return document.contains(this); }
+    get ownerDocument() { return document; }
+    get dir() { return this.getAttribute('dir'); }
+    set dir(value) { this.setAttribute('dir', value); }
+    get lang() { return this.getAttribute('lang'); }
+    set lang(value) { this.setAttribute('lang', value); }
+    hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
+    closest(selector) { return selector.split(',').some(item => this.matches(item.trim())) ? this : this.parentElement?.closest(selector); }
+    get label() { return this.getAttribute('label') || ''; }
+    set label(value) { this.setAttribute('label', value); }
+    get title() { return this.getAttribute('title') || ''; }
+    set title(value) { this.setAttribute('title', value); }
     set textContent(value) { this._text = String(value); this.replaceChildren(); }
     get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
     set value(value) { this._value = String(value); }
@@ -54,6 +66,7 @@ function dom() {
     contains(element) { return element === this || this.children.some(child => child.contains(element)); }
     matches(selector) {
       if (selector.startsWith('.')) return (this.className || '').split(/\s+/).includes(selector.slice(1));
+      if (/^\[[\w-]+\]$/.test(selector)) return this.hasAttribute(selector.slice(1, -1));
       const match = /^(\w+)?\[([\w-]+)="([^"]+)"\]$/.exec(selector);
       if (match) {
         const attribute = match[2] === 'type' ? this.type : match[2].startsWith('data-')
@@ -85,6 +98,19 @@ function dom() {
     } else stack.at(-1)._text += token;
   }
   assert.equal(stack.length, 1);
+  document.documentElement = document.querySelector('html');
+  document.createTreeWalker = root => {
+    const all = [];
+    const visit = element => {
+      if (element._text) all.push({
+        get nodeValue() { return element._text; }, set nodeValue(value) { element._text = value; },
+        get isConnected() { return element.isConnected; }, parentElement: element,
+      });
+      for (const child of element.children) visit(child);
+    };
+    visit(root);
+    return { nextNode: () => all.shift() };
+  };
   document.body = document.querySelector('body');
   document.activeElement = document.body;
   return { document, byId: id => ids.get(id) };
@@ -93,7 +119,7 @@ function dom() {
 const defaults = () => ({ schema: 1, revision: 4, defaults: { fullAudioPolicy: 'copy', rangeAudioPolicy: 'precision-aac', resolution: 'source', hdrPolicy: 'preserve', remuxTarget: 'matroska', previewExpanded: false }, persistence: { state: 'ready', persisted: true, resetRequired: false }, notices: [] });
 const profile = { id: 'h265-cpu', label: 'H.265 CPU', available: true, presets: ['slow', 'medium'], defaultPreset: 'slow', quality: { mode: 'CRF', min: 0, max: 51, default: 25 }, suffix: 'H265-CPU', supportedBitDepths: [8, 10] };
 
-async function harness(overrides = {}, { narrow = false, rendererSource = renderer } = {}) {
+async function harness(overrides = {}, { narrow = false, rendererSource = renderer, language } = {}) {
   const view = dom();
   const calls = [];
   let update;
@@ -112,16 +138,25 @@ async function harness(overrides = {}, { narrow = false, rendererSource = render
     cancelBatch: async () => ({ revision: 99, phase: 'cancelled', items: [], counts: {} }),
     ...overrides,
   };
+  if (language) {
+    const persisted = value => ({ schema: 1, language: value, persistence: { persisted: true } });
+    methods.getLanguage = async () => persisted(language);
+    methods.saveLanguage = async request => persisted(request.language);
+  }
   const api = { onUpdate: callback => { update = callback; return () => {}; } };
   for (const [name, method] of Object.entries(methods)) api[name] = async (...args) => { calls.push({ name, args: plain(args) }); return method(...args); };
   const timers = new Map(); let timerId = 0;
   let layoutListener;
   const mediaQuery = { matches: narrow, addEventListener: (_name, listener) => { layoutListener = listener; } };
   const window = { encoder: api, addEventListener() {}, matchMedia: () => mediaQuery };
+  if (language) {
+    delete require.cache[require.resolve('../ui/locale.js')];
+    window.encoderLocale = require('../ui/locale.js');
+  }
   vm.runInNewContext(rendererSource, { window, document: view.document, performance: { now: () => 100 }, setTimeout: (callback, delay) => { const id = ++timerId; timers.set(id, { callback, delay }); return id; }, clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {} }, { filename: 'ui/renderer.js' });
   await settle();
   assert.equal(view.byId('error-banner').textContent, '');
-  return { ...view, calls, resolveRecipes: async () => { for (const [id, timer] of [...timers]) if (timer.delay === 80) { timers.delete(id); await timer.callback(); } await settle(); }, update: value => update(value), setNarrow: value => { mediaQuery.matches = value; layoutListener?.(); } };
+  return { ...view, calls, locale: window.encoderLocale, resolveRecipes: async () => { for (const [id, timer] of [...timers]) if (timer.delay === 80) { timers.delete(id); await timer.callback(); } await settle(); }, update: value => update(value), setNarrow: value => { mediaQuery.matches = value; layoutListener?.(); } };
 }
 
 const { createHash } = require('node:crypto');
@@ -135,12 +170,12 @@ const disclosure = {
   Intel: 'The app cannot prove which Intel adapter encoded the file.',
 };
 const preferences = profileId => ({ settingsByProfile: {}, inputFolder: null, outputFolder: null, profileId, notices: [] });
-function vendorView() {
+function vendorView(extraUnavailable) {
   // The production projection supplies fixed failure/disclosure text. This is
   // pure injected evidence: no discovery, helper, FFmpeg or native app runs.
   return projectVendorCapabilities({ profiles: VENDOR_PROFILES.map(profile => ({ id: profile.id,
     checks: [8, 10].map(bitDepth => ({ bitDepth,
-      available: profile.id !== 'h264-intel' && !(profile.id === 'h265-amd' && bitDepth === 10),
+      available: !['h264-intel', extraUnavailable].includes(profile.id) && !(profile.id === 'h265-amd' && bitDepth === 10),
       reasonCode: 'VENDOR_CHECK_FAILED', device: { description: `${profile.hardware} fixture adapter` },
       disclosures: [{ code: 'VENDOR_PARAMS_ADJUSTED' }, { code: 'VENDOR_MULTIPLE_ADAPTERS' }],
     })),
@@ -357,6 +392,41 @@ async function checkInertText(rendererSource = renderer) {
   assert.equal(h.byId('error-banner').textContent, '');
 }
 test('vendor labels, adapter names, reasons, disclosures and recipes stay inert text', () => checkInertText());
+test('localized vendor options distinguish fixed reasons from verbatim technical evidence', async () => {
+  const raw = 'fixture <device> args=-vendor_key=5  status=0x001';
+  const rows = vendorView('av1-intel').map(row => row.id === 'h264-intel' ? { ...row, reason: raw } : row);
+  const h = await vendorHarness({ vendorProfiles: rows }, { language: 'ar' });
+  const catalog = require('../ui/locale-catalog.js').messages;
+  const reason = VENDOR_MESSAGES.VENDOR_CHECK_FAILED;
+  const copy = 'Encoder cannot initialize on this computer.';
+  const options = h.byId('profile').options;
+  const known = options.find(option => option.value === 'av1-intel');
+  const unknown = options.find(option => option.value === 'h264-intel');
+  const amd = h.byId('capability-list').children.find(row => row.children[0]?.textContent.includes('H265 · AMD ⚠ · AMD fixture adapter'));
+  const intel = h.byId('capability-list').children.find(row => row.className === 'unavailable'
+    && row.querySelector('pre')?.textContent.split('\n').includes(raw));
+  assert.equal(known?.disabled, true);
+  assert.equal(unknown?.disabled, true);
+  assert.ok(amd);
+  assert.ok(intel);
+  const evidence = intel.querySelector('pre');
+  assert.equal(evidence.dir, 'ltr');
+  assert.equal(evidence.getAttribute('data-i18n-raw'), '');
+  assert.equal(evidence.textContent.split('\n')[0], raw);
+  for (const { code } of h.locale.languages) {
+    await h.locale.setLanguage(code);
+    assert.equal(known.title, catalog[code][reason], code);
+    assert.equal(unknown.title, catalog[code][copy], code);
+    assert.ok(amd.children[0].textContent.includes(catalog[code][reason]), code);
+    assert.ok(amd.children[0].textContent.includes(catalog[code][VENDOR_MESSAGES.VENDOR_PARAMS_ADJUSTED]), code);
+    assert.ok(amd.children[0].textContent.includes(catalog[code][VENDOR_MESSAGES.VENDOR_MULTIPLE_ADAPTERS]), code);
+    assert.ok(intel.children[0].textContent.includes(catalog[code][copy]), code);
+    assert.ok(!intel.children[0].textContent.includes(raw), code);
+    assert.equal(evidence.textContent.split('\n')[0], raw, code);
+  }
+  assert.equal(h.calls.some(call => call.name === 'startBatch'), false);
+});
+
 test('vendor rendering has no innerHTML path and keeps warning tokens and Beta labels', async () => {
   assert.doesNotMatch(renderer, /\.innerHTML\b/);
   const h = await vendorHarness();
@@ -374,18 +444,18 @@ test('vendor rendering has no innerHTML path and keeps warning tokens and Beta l
 // and after bind the passing controls to the unchanged on-disk implementation.
 const mutations = [
   ['absent vendor groups', 'if (!entries.length) continue;', '', checkAbsentGroups],
-  ['disabled vendor option', 'option.disabled = !profile.available;\n        if (!profile.available) option.title', 'option.disabled = false;\n        if (!profile.available) option.title', checkOptions],
-  ['disabled option reason', 'if (!profile.available) option.title = profile.reason;', '', checkOptions],
+  ['disabled vendor option', 'option.disabled = !profile.available;\n        const unavailableReason', 'option.disabled = false;\n        const unavailableReason', checkOptions],
+  ['disabled option reason', "if (!profile.available) setLabel(option, unavailableReason, 'title');", '', checkOptions],
   ['vendor-only profile mark', "visible('profile-untested', Boolean(vendor));", "visible('profile-untested', true);", checkMark],
   // Replace only the vendor-vs-ordinary branch. Leave the outer fixed
   // Candidate settings choice intact and require the label check to kill it.
-  ['vendor-only starting values', "vendor ? 'Starting values' : 'Tested Default'", "'Starting values'", checkMark,
+  ['vendor-only starting values', "vendor ? t('Starting values') : t('Tested Default')", "t('Starting values')", checkMark,
     { name: 'AssertionError', operator: 'strictEqual', actual: 'Starting values', expected: 'Tested Default' }],
   ['vendor-specific disclosure', "vendor ? vendor.hardware === 'AMD'", 'vendor ? true', checkMark],
   ['close obsolete vendor help', "if (activeHelp?.help === byId('profile-untested')) closeHelp();", '', checkOpenHelp],
   ['untested-only result mark', "entry.untested.hidden = item.hardwareTier !== 'untested';", 'entry.untested.hidden = false;', checkResults],
-  ['text-only vendor option', "option.textContent = `${profile.label} ⚠${profile.available ? '' : ' — unavailable'}`;", "option.innerHTML = `${profile.label} ⚠${profile.available ? '' : ' — unavailable'}`;", checkInertText],
-  ['text-only vendor capability', 'row.textContent = `${profile.label} ⚠', 'row.innerHTML = `${profile.label} ⚠', checkInertText],
+  ['text-only vendor option', "setLabel(option, profile.available ? label : '{profile} — {status}', null, () => ({ profile: label, status: t('unavailable') }));", "option.innerHTML = '';", checkInertText],
+  ['text-only vendor capability', "setLabel(copy, '{profile}: {description}', null, () => ({ profile: t(label), description: body() }));", "copy.innerHTML = '';", checkInertText],
 ];
 for (const [name, before, after, check, refusal = { name: 'AssertionError' }] of mutations) test(`guard removal in memory fails: ${name}; original bytes pass with unchanged hashes`, async () => {
   const files = ['ui/renderer.js', 'ui/index.html', 'ui/styles.css', 'tests/ui-vendor.test.cjs'];

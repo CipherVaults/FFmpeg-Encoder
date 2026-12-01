@@ -2,22 +2,23 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { PROFILES, ARCHIVE_RECIPE, selectVideo, classifyColor, buildEncodeArgs } = require('./media.cjs');
+const { PROFILES, ARCHIVE_RECIPE, ARCHIVE_RECIPES, selectVideo, classifyColor, buildEncodeArgs } = require('./media.cjs');
 const { runTool, ToolError, boundedToolStderr } = require('./process-runner.cjs');
+const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 
 const EXPECTED_CODEC = { H264: 'h264', H265: 'hevc', AV1: 'av1' };
 const TEST_BITS = [8, 10];
 const RECIPE_TEST_FRAMES = 96;
 const CAPABILITY_STDERR_LIMIT = 64 * 1024;
 
-function unexpectedRecipeWarnings(stderr) {
+function unexpectedRecipeWarnings(stderr, encoder) {
   // The preservation builder deliberately sets global stream copy before the
   // selected video encoder. FFmpeg reports that exact override even though the
   // intended encoder wins. Exempt only this known diagnostic; an ignored recipe
   // option, a different encoder, or any additional warning still rejects it.
-  const expectedOverride = /^\[vost#0:0 @ [0-9a-f]+\] Multiple -codec\/-c\/-acodec\/-vcodec\/-scodec\/-dcodec options specified for stream 0, only the last option '-codec:v:0 hevc_nvenc' will be used\.$/i;
+  const expectedOverride = /^\[vost#0:0 @ [0-9a-f]+\] Multiple -codec\/-c\/-acodec\/-vcodec\/-scodec\/-dcodec options specified for stream 0, only the last option '-codec:v:0 ([a-z0-9_]+)' will be used\.$/i;
   return (stderr || '').split(/\r?\n/).map(line => line.trim())
-    .filter(line => line && !expectedOverride.test(line)).join('\n');
+    .filter(line => line && expectedOverride.exec(line)?.[1] !== encoder).join('\n');
 }
 
 function parseProbe(result) {
@@ -65,7 +66,8 @@ function verifyVideo(data, { bitDepth, codec, countFrames = false, expectedFrame
  * All temporary media lives in a unique owned directory. Cleanup names only the
  * files this invocation reserved; it never recursively removes a directory.
  */
-async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtimeIdentity, run = runTool }, versions) {
+async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtimeIdentity,
+  includeAdditionalArchiveRecipes = false, run = runTool }, versions) {
   if (signal?.aborted) throw new ToolError('CANCELLED', 'Capability inspection cancelled.');
   for (const [name, executable] of Object.entries({ ffmpeg, ffprobe })) {
     try {
@@ -126,14 +128,18 @@ async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtime
 
     const profiles = [];
     const recipes = [];
-    const recipeBase = PROFILES.find(profile => profile.id === ARCHIVE_RECIPE.profileId);
-    // Recipe presence is not availability. Exercise its complete canonical
-    // settings on this device at each supported source depth, without fallback.
-    const candidates = [...PROFILES, { ...recipeBase, id: ARCHIVE_RECIPE.id, profileId: recipeBase.id,
-      recipeId: ARCHIVE_RECIPE.id, defaultPreset: ARCHIVE_RECIPE.preset,
-      quality: { ...recipeBase.quality, default: ARCHIVE_RECIPE.quality } }];
+    // Only the configured regular Windows application probes the additional recipes.
+    const archiveRecipes = includeAdditionalArchiveRecipes === true && runtimeIdentity === REGULAR_WINDOWS_PAIR
+      ? ARCHIVE_RECIPES : [ARCHIVE_RECIPE];
+    const candidates = [...PROFILES, ...archiveRecipes.map(recipe => {
+      const profile = PROFILES.find(profile => profile.id === recipe.profileId);
+      return { ...profile, id: recipe.id, archiveRecipe: recipe, profileId: profile.id,
+        recipeId: recipe.id, defaultPreset: recipe.preset,
+        quality: { ...profile.quality, default: recipe.quality } };
+    })];
     for (const profile of candidates) {
       const checks = [];
+      const verifyHevcStructure = profile.recipeId === ARCHIVE_RECIPE.id;
       for (const bitDepth of TEST_BITS) {
         const expectedFrames = profile.recipeId ? RECIPE_TEST_FRAMES : 2;
         const { input, probe } = fixtures.get(`${bitDepth}-${expectedFrames}`);
@@ -142,14 +148,14 @@ async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtime
           ...(profile.recipeId ? { recipeId: profile.recipeId } : {}) };
         try {
           const encoded = await execute(ffmpeg, buildEncodeArgs({ input, output, settings, probe, runtimeIdentity }));
-          if (profile.recipeId && (encoded.stderrCapture?.truncated || unexpectedRecipeWarnings(encoded.stderr))) {
+          if (profile.recipeId && (encoded.stderrCapture?.truncated || unexpectedRecipeWarnings(encoded.stderr, profile.encoder))) {
             // A retained tail containing only the known override cannot prove
             // an earlier ignored-option warning was absent.
             throw new ToolError('RECIPE_OPTIONS_UNVERIFIED', 'The recipe warning check was not complete and clean; its settings are not accepted silently.', boundedToolStderr(encoded, CAPABILITY_STDERR_LIMIT));
           }
           const inspected = await execute(ffprobe, [
             '-v', 'error', '-protocol_whitelist', 'file,pipe', '-count_frames',
-            ...(profile.recipeId ? ['-show_frames', '-show_entries', 'frame=pict_type'] : []),
+            ...(verifyHevcStructure ? ['-show_frames', '-show_entries', 'frame=pict_type'] : []),
             '-show_streams', '-show_format', '-of', 'json', output,
           ]);
           const decodedProbe = parseProbe(inspected);
@@ -157,7 +163,7 @@ async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtime
             bitDepth, codec: EXPECTED_CODEC[profile.codec], countFrames: true, expectedFrames,
           }, inspected);
           let longestBRun = 0;
-          if (profile.recipeId) {
+          if (verifyHevcStructure) {
             // A two-frame sample cannot demonstrate four consecutive B frames.
             // This observable check is separate from option acceptance; it does
             // not claim to verify the complete reference-picture graph.
@@ -187,7 +193,7 @@ async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtime
             throw new ToolError('CAPABILITY_DECODE_FAILED', `The sample did not decode exactly ${expectedFrames} complete frames.`, boundedToolStderr(decoded, CAPABILITY_STDERR_LIMIT));
           }
           checks.push({ bitDepth, available: true, reason: null, codec: stream.codec_name, pixelFormat: stream.pix_fmt, frames: expectedFrames,
-            ...(profile.recipeId ? { longestBRun } : {}) });
+            ...(verifyHevcStructure ? { longestBRun } : {}) });
         } catch (error) {
           if (signal?.aborted || ['CANCELLED', 'SPAWN_FAILED', 'MISSING_BINARY'].includes(error.code)) throw error;
           checks.push({ bitDepth, available: false, reason: failureReason(error), code: error.code || 'CAPABILITY_FAILED',
@@ -202,7 +208,7 @@ async function checkCapabilitiesRun({ ffmpeg, ffprobe, stateDir, signal, runtime
         reason: failed.length ? failed.map((check) => `${check.bitDepth}-bit SDR: ${check.reason}`).join('\n') : null,
         checks,
       };
-      if (profile.recipeId) recipes.push({ ...ARCHIVE_RECIPE, ...availability });
+      if (profile.archiveRecipe) recipes.push({ ...profile.archiveRecipe, ...availability });
       else profiles.push({ ...profile, ...availability });
     }
     result = { profiles, recipes, versions };

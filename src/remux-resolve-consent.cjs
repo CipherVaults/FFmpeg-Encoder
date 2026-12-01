@@ -3,7 +3,7 @@
 const { ToolError } = require('./process-runner.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { describeResolveRemuxPreservationSource } = require('./encode-preservation.cjs');
-const { observeResolveRemuxSource, requireResolveRemuxSource } = require('./remux-resolve-timecode.cjs');
+const { describeQuicktime24, observeResolveRemuxSource, requireResolveRemuxSource } = require('./remux-resolve-timecode.cjs');
 
 const RESOLVE_TIMECODE_ENVELOPE = 'resolve-isom-hevc-aac-omit-linked-timecode-windows-v1';
 const RESOLVE_TIMECODE_METHOD = 'resolve-iso-copy-v1';
@@ -12,7 +12,7 @@ const RESOLVE_TIMECODE_NOTICE = 'The MP4 copy omits the timed timecode track, it
 
 async function observeResolveRemuxConsent({ file, identity, probe, signal, target, runtimeIdentity }) {
   if (runtimeIdentity !== REGULAR_WINDOWS_PAIR || target !== 'mp4'
-      || !describeResolveRemuxPreservationSource(probe)) return null;
+      || !(describeResolveRemuxPreservationSource(probe) || describeQuicktime24(probe))) return null;
   const witness = await observeResolveRemuxSource({ file, identity, probe, signal });
   return Object.freeze({ witness, identity: Object.freeze(structuredClone(identity)), runtimeIdentity });
 }

@@ -5,6 +5,7 @@ const { VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock
 const { isDeepStrictEqual } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe, normalizeMp3RemuxProbe } = require('./inspection.cjs');
+const { OBS_METHOD, assertObsProbe } = require('./remux-obs-copy.cjs');
 const { getRemuxAssessmentSource, getRemuxMkvAacClock, getRemuxResolveTimecode, remuxVerificationDescription } = require('./remux-contract.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { RESOLVE_TIMECODE_METHOD, RESOLVE_TIMECODE_NOTICE } = require('./remux-resolve-consent.cjs');
@@ -351,14 +352,15 @@ function createRemuxValidator({ requireQualification } = {}) {
       output = normalizeProbe(dataCopy(options.outputProbe));
       const evidence = dataCopy(options.essenceEvidence);
       const evidenceFields = ['version', 'runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId', 'outputEvidenceFingerprint', 'complete', 'streams'];
-      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy', 'resolveCopy'], 'Complete remux essence evidence', evidenceFields);
+      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy', 'resolveCopy', 'obsCopy'], 'Complete remux essence evidence', evidenceFields);
       verificationMethod = evidence.verificationMethod ?? 'complete-native-v1';
-      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
+      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
       check((verificationMethod === RESOLVE_TIMECODE_METHOD) === Boolean(getRemuxResolveTimecode(assessment))
         && (verificationMethod === RESOLVE_TIMECODE_METHOD) === own(evidence, 'resolveCopy'),
       'The genuine linked-timecode assessment must use its matching complete verifier.');
+      check((verificationMethod === OBS_METHOD) === own(evidence, 'obsCopy'), 'OBS evidence must use its matching exact verifier.');
       check(verificationMethod === AAC_CLOCK_METHOD || !own(evidence, 'mkvAacCopy'), 'AAC sample-clock evidence cannot select a different verifier.');
-      check(!['packet-identity-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
+      check(!['packet-identity-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
         'Fast verification must disclose complete header checks and the absence of interior video decoding.');
       check(evidence.version === VERSION && evidence.complete === true && ['runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId'].every(key => evidence[key] === plan[key])
         && evidence.outputEvidenceFingerprint === hash(output) && (!own(evidence, 'outputFileSha256') || HASH.test(evidence.outputFileSha256)),
@@ -432,6 +434,19 @@ function createRemuxValidator({ requireQualification } = {}) {
           && Number.isSafeInteger(copy.seekChecks) && copy.seekChecks >= 1,
         'The Resolve verifier did not cover the complete packet map, decoded media and first-frame seeks.');
         warnings.push({ code: 'REMUX_LINKED_TIMECODE_OMITTED', message: RESOLVE_TIMECODE_NOTICE });
+      } else if (verificationMethod === OBS_METHOD) {
+        assertObsProbe(source);
+        const copy = evidence.obsCopy;
+        record(copy, ['sourceSha256', 'outputSha256', 'videoPackets', 'audioPackets', 'sampleFrames',
+          'videoTimelineSha256', 'audioTimelineSha256', 'pcmSha256'], 'Complete OBS stream-copy evidence');
+        check(assessment.target === 'matroska' && plan.runtimeIdentity === REGULAR_WINDOWS_PAIR
+          && expected.streams.length === 2 && expected.omittedStreams.length === 0 && evidence.streams.length === 0
+          && copy.outputSha256 === evidence.outputFileSha256
+          && ['sourceSha256', 'videoTimelineSha256', 'audioTimelineSha256', 'pcmSha256'].every(key => HASH.test(copy[key]))
+          && Number.isSafeInteger(copy.videoPackets) && copy.videoPackets > 1
+          && Number.isSafeInteger(copy.audioPackets) && copy.audioPackets > 3
+          && copy.sampleFrames === copy.audioPackets * 1024 - 2112,
+        'The complete OBS packet clocks, codec configuration or AAC samples were not verified.');
       } else if (verificationMethod === AAC_CLOCK_METHOD) {
         const clock = getRemuxMkvAacClock(assessment);
         const copy = evidence.mkvAacCopy;
@@ -489,7 +504,7 @@ function createRemuxValidator({ requireQualification } = {}) {
       }
     } catch (error) { errors.push(error.message || 'Remux validation failed.'); }
     return freeze({ valid: errors.length === 0, errors, warnings, version: VERSION, operation: 'remux', target: plan.target, verificationMethod,
-      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
+      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
       qualificationEvidenceId: plan.qualificationEvidenceId,
       contentClaim: verificationMethod === 'packet-identity-v1' && assessment.inputFamily === 'mpegts'
         ? 'Complete ordered AVC NAL/raw AAC frame identity, exact source clocks, complete header checks and bounded video boundary decoding.'

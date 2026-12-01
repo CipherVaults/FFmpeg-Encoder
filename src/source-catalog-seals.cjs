@@ -15,7 +15,8 @@ function verifySourceCatalogSeals(pins, root = path.resolve(__dirname, '..')) {
     const selectedRoot = path.resolve(root);
     if (!equalPath(fs.realpathSync(selectedRoot), selectedRoot)) return false;
     for (const [relative, digest] of Object.entries(pins)) {
-      if (!/^(src\/[a-z0-9-]+\.cjs|ui\/(renderer\.js|index\.html|styles\.css)|resources\/candidate-binary-manifest\.json|main\.js|preload\.js|package\.json)$/.test(relative)
+      const reviewedLocale = relative === 'ui/locale.js' || relative === 'ui/locale-catalog.js';
+      if ((!reviewedLocale && !/^(src\/[a-z0-9-]+\.cjs|ui\/(renderer\.js|index\.html|styles\.css)|resources\/candidate-binary-manifest\.json|main\.js|preload\.js|package\.json)$/.test(relative))
           || !/^[a-f0-9]{64}$/.test(digest)) return false;
       const segments = path.resolve(selectedRoot, relative).split(path.sep);
       let current = path.parse(selectedRoot).root;

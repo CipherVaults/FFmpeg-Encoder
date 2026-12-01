@@ -6,6 +6,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { EncoderService } = require('../src/encoder-service.cjs');
+const { DiagnosticJournal } = require('../src/diagnostics.cjs');
+const { BatchResultHistory } = require('../src/batch-result-history.cjs');
 const { PROFILES, ARCHIVE_RECIPE } = require('../src/media.cjs');
 const { classifyMarker, createOutputId } = require('../src/provenance.cjs');
 
@@ -13,6 +15,14 @@ const artifactParent = path.resolve(__dirname, '..', 'artifacts', 'service-tests
 const defaultSettings = { profileId: 'h265-cpu', preset: 'slow', quality: 25 };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const failure = (code, message) => Object.assign(new Error(message), { code });
+test('workspace preparation recognizes ordinary profiles after capability discovery', async t => {
+  const { service } = await harness(t);
+  const request = { settings: defaultSettings };
+  assert.equal(service.workspaceCanPrepare(request), false);
+  await service.getCapabilities();
+  assert.equal(service.workspaceCanPrepare(request), true);
+  assert.equal(service.workspaceCanPrepare({ settings: { profileId: 'unknown' } }), false);
+});
 const generatedInspection = outputId => ({ ...inspection(), probe: { ...inspection().probe,
   format: { tags: { FFMPEG_ENCODER_PROVENANCE: '1', FFMPEG_ENCODER_OUTPUT_ID: outputId } } } });
 
@@ -36,7 +46,7 @@ function inspection() {
   };
 }
 
-async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, runtimeIdentity, ordinaryJobGuard } = {}) {
+async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, runtimeIdentity, ordinaryJobGuard, workspaceStorage, batchResults = null } = {}) {
   await fs.mkdir(artifactParent, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifactParent, 'run-'));
   const input = path.join(root, 'input');
@@ -61,7 +71,7 @@ async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, ver
   let active = 0;
   let maximumActive = 0;
   const service = new EncoderService({
-    ordinaryJobGuard, ffmpeg: 'injected-ffmpeg', ffprobe: 'injected-ffprobe', stateDir, inspectionWorkers: 1, runtimeIdentity,
+    ordinaryJobGuard, workspaceStorage, batchResults, ffmpeg: 'injected-ffmpeg', ffprobe: 'injected-ffprobe', stateDir, inspectionWorkers: 1, runtimeIdentity,
     storageEligibility: { check: async () => ({ eligible, reason: eligible ? null : 'Injected unsupported storage.' }) },
     capabilities: async () => ({
       profiles: PROFILES.map((profile) => ({ ...profile, available: true, supportedBitDepths: [8, 10] })),
@@ -114,6 +124,59 @@ async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, ver
     },
   };
 }
+
+test('native multi-select prepares exactly the picked files and a cancelled picker cannot expand them', async t => {
+  const h = await harness(t);
+  const selected = await h.service.registerInputFiles([path.join(h.input, 'b.mp4')]);
+  assert.equal(selected.kind, 'files');
+  assert.equal(selected.count, 1);
+  const request = { ...h.request, inputFolderId: selected.id };
+  await assert.rejects(h.service.registerInputFiles([]), { code: 'INVALID_INPUT_SELECTION' });
+  const prepared = await h.service.prepareBatch(request);
+  assert.deepEqual(prepared.items.map(item => [item.name, item.status]), [['b.mp4', 'ready']]);
+  assert.equal((await h.finish(prepared)).phase, 'completed');
+  assert.deepEqual(await fs.readdir(h.output), ['b_H265-CPU.mkv']);
+});
+
+test('explicit mixed file selection keeps every picked row and grants Start only to supported inputs', async t => {
+  const names = ['a.mp4', 'picked-photo.png', 'unpicked.mp4'];
+  const h = await harness(t, { names });
+  const selected = await h.service.registerInputFiles(names.slice(0, 2).map(name => path.join(h.input, name)));
+  assert.equal(selected.count, 2);
+  const prepared = await h.service.prepareBatch({ ...h.request, inputFolderId: selected.id });
+  const rows = plan => plan.items.map(item => [item.name, item.status, item.outputName]);
+  const expected = [['a.mp4', 'ready', 'a_H265-CPU.mkv'], ['picked-photo.png', 'unsupported', '']];
+  assert.deepEqual(rows(prepared), expected);
+  assert.equal(prepared.preparation.total, selected.count);
+  assert.equal(prepared.preparation.resolved, selected.count);
+  assert.deepEqual(h.inspections.map(file => path.basename(file)), ['a.mp4']);
+  const edited = await h.service.reprepareEncodingSettings({ planId: prepared.planId, draftId: prepared.operationDraft.id,
+    revision: prepared.operationDraft.revision, settings: { ...defaultSettings, quality: 26 } });
+  assert.deepEqual(rows(edited), expected);
+  assert.throws(() => h.service.startBatch({ planId: edited.planId, fileIds: [edited.items[1].id] }), { code: 'INVALID_SELECTION' });
+  assert.equal(h.calls.length, 0);
+  assert.equal((await h.finish(edited)).phase, 'completed');
+  assert.deepEqual(h.calls.map(call => path.basename(call.file)), ['a.mp4']);
+  assert.deepEqual(await fs.readdir(h.output), ['a_H265-CPU.mkv']);
+});
+test('recursive preparation is opt-in and keeps distinct source names when outputs conflict', async t => {
+  const h = await harness(t, { names: ['a.mp4'] });
+  for (const dir of ['nested', '.ffmpeg-encoder-Ab3x90']) {
+    await fs.mkdir(path.join(h.input, dir));
+    await fs.writeFile(path.join(h.input, dir, 'a.mp4'), 'Another owned source: ' + dir);
+  }
+  for (const role of ['input', 'output']) {
+    await assert.rejects(h.service.registerFolder(path.join(h.input, '.ffmpeg-encoder-Ab3x90'), role), { code: 'INVALID_INPUT_SELECTION' });
+  }
+  assert.deepEqual((await h.prepare()).items.map(item => item.name), ['a.mp4']);
+  const nested = await h.service.prepareBatch({ ...h.request, includeSubfolders: true });
+  assert.deepEqual(nested.items.map(item => [item.name, item.outputName, item.status]), [
+    ['a.mp4', 'a_H265-CPU.mkv', 'conflict'],
+    [path.join('nested', 'a.mp4'), 'a_H265-CPU.mkv', 'conflict'],
+  ]);
+  await assert.rejects(h.service.prepareBatch({ ...h.request, includeSubfolders: 'yes' }), { code: 'INVALID_INPUT_SELECTION' });
+  await assert.rejects(h.service.registerInputFiles([path.join(h.input, '.ffmpeg-encoder-Ab3x90', 'a.mp4')]), { code: 'INVALID_INPUT_SELECTION' });
+});
 
 test('Remux cache miss skips eligibility but a candidate and Encode preserve it', async t => {
   const h = await harness(t, { names: ['a.mp4'] }), file = path.join(h.input, 'a.mp4');
@@ -450,6 +513,28 @@ test('two selected jobs run sequentially, publish validated outputs, and leave a
   assert.equal(log.phase, 'completed');
 });
 
+test('saved batch history retains immutable accepted source sizes after the source grant and app session end', async t => {
+  const names = ['a.mp4', 'longer-source.mp4'];
+  const h = await harness(t, { names, batchResults: true });
+  const acceptedSizes = await Promise.all(names.map(async name => (await fs.stat(path.join(h.input, name))).size));
+  const ready = await h.prepare();
+  assert.deepEqual(ready.items.map(item => item.summary.sizeBytes), acceptedSizes);
+  const result = await h.finish(ready);
+  const saved = { request: { batchId: result.batchId }, sizes: result.items.map(item => [
+    item.summary.sizeBytes, item.outputDisposition.bytes,
+  ]) };
+  assert.deepEqual(saved.sizes, acceptedSizes.map(size => [size, size]));
+  await fs.writeFile(path.join(h.input, names[0]), 'A completely different source size after publication');
+  await h.service.registerInputFiles([path.join(h.input, names[1])]);
+  await h.service.closeDiagnostics();
+  const restoredJournal = new DiagnosticJournal({ directory: h.stateDir, isOwnerAlive: () => false });
+  const restored = new BatchResultHistory(restoredJournal);
+  await restoredJournal.startSession();
+  const { result: persisted } = await restored.read(saved.request);
+  assert.equal(persisted.operation, 'encode');
+  assert.deepEqual(persisted.rows.map(row => row.scope), ['full', 'full']);
+  assert.deepEqual(persisted.rows.map(row => [row.originalBytes, row.outputBytes]), saved.sizes);
+});
 test('a file-specific encode failure continues to the next selected input without publishing the failed output', async (t) => {
   const h = await harness(t, { onEncode: ({ number }) => {
     if (number === 1) throw failure('TOOL_FAILED', 'Corrupt input packet.');
@@ -1575,4 +1660,48 @@ test('ordinary prepublication refusal never publishes and still drains guard', a
 test('ordinary guard closure failure remains explicit and blocks output access', async t => {
   const h=await harness(t,{names:['a.mp4'],ordinaryJobGuard:async()=>({signal:new AbortController().signal,onStage:async()=>{},beforePublish:async()=>{},close:async()=>{throw failure('ORDINARY_CLOSE','test');}})});
   const done=await h.finish(await h.prepare());assert.equal(done.items[0].resourceGuardFailure.code,'ORDINARY_CLOSE');assert(!done.items[0].outputAccess);assert.match(done.error,/closure/);
+});
+
+
+test('workspace storage is attached to the real Encode stage and preserves measured size authority', async t => {
+  const events = [];
+  const workspaceStorage = { async enter(facts) {
+    assert.equal(facts.operation, 'encode');
+    const own = new AbortController();
+    let stage;
+    return { signal: own.signal,
+      async onStage(owned) { stage = owned; assert(Object.isFrozen(owned)); events.push('stage'); },
+      async beforePublish() { assert.equal(await fs.readFile(stage.file, 'utf8'), 'Encoded output a.mp4'); events.push('publish'); },
+      async close() { await assert.rejects(fs.lstat(stage.directory), { code: 'ENOENT' }); events.push('close'); },
+    };
+  } };
+  const h = await harness(t, { names: ['a.mp4'], workspaceStorage });
+  const plan = await h.prepare();
+  assert.equal(plan.items[0].summary.sizeBytes, Buffer.byteLength('Original input a.mp4'));
+  const result = await h.finish(plan);
+  assert.equal(result.counts.success, 1);
+  assert.equal(result.items[0].outputDisposition.bytes, Buffer.byteLength('Encoded output a.mp4'));
+  assert.deepEqual(events, ['stage', 'publish', 'close']);
+});
+
+test('storage pressure aborts the real owned runner and refuses publication', async t => {
+  const owner = new AbortController();
+  const pressure = failure('WORKSPACE_STORAGE_PRESSURE', 'Injected shared volume pressure.');
+  let guardClosed = false, childClosed = false;
+  const workspaceStorage = { async enter() { return { signal: owner.signal, get failure() { return owner.signal.reason; },
+    async onStage() {}, async beforePublish() { assert.fail('Pressure must prevent publication check.'); },
+    async close() { assert(childClosed); guardClosed = true; },
+  }; } };
+  const h = await harness(t, { names: ['a.mp4'], workspaceStorage, onEncode: async ({ options }) => {
+    owner.abort(pressure);
+    assert.equal(options.signal.aborted, true);
+    childClosed = true;
+  } });
+  const result = await h.finish(await h.prepare());
+  assert.equal(result.phase, 'failed');
+  assert.equal(result.counts.failed, 1);
+  assert.equal(result.items[0].reasonCode, 'WORKSPACE_STORAGE_PRESSURE');
+  assert.notEqual(result.items[0].outputDisposition?.published, true);
+  assert.deepEqual(await fs.readdir(h.output), []);
+  assert(guardClosed);
 });

@@ -11,7 +11,7 @@ const { createHash } = require('node:crypto');
 const { execFile, execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
-const { expectedCandidateManifest, resolveCandidateRuntime, verifyPinnedFile } = require('../src/candidate-runtime.cjs');
+const { expectedCandidateManifest, resolveCandidateRuntime, assertOrdinaryPath, verifyPinnedFile } = require('../src/candidate-runtime.cjs');
 const { MANIFEST_NAME, MANIFEST_SHA256, verifyRegularWindowsRuntime } = require('../src/regular-windows-runtime.cjs');
 
 function selectPortableRuntime(packageJson) {
@@ -55,7 +55,8 @@ function appFiles(root, packageJson = JSON.parse(fs.readFileSync(path.join(root,
       assert(stat.isFile() && !stat.isSymbolicLink(), `Icon asset must be a regular file: ${name}`);
     }
   }
-  return ['main.js', 'preload.js', 'package.json', 'ui/index.html', 'ui/renderer.js', 'ui/styles.css', ...modules, ...assets].sort();
+  const languageAssets = assets.length ? ['ui/locale-catalog.js', 'ui/locale.js'] : [];
+  return ['main.js', 'preload.js', 'package.json', 'ui/index.html', 'ui/renderer.js', 'ui/styles.css', ...languageAssets, ...modules, ...assets].sort();
 }
 
 async function hashFile(file) {
@@ -103,6 +104,87 @@ async function stageFile(root, staged, source, destination, expected = {}) {
   await fsp.copyFile(path.join(root, source), target, fs.constants.COPYFILE_EXCL);
   assert.deepEqual(await hashFile(target), before, `Staged resource differs: ${source}`);
   return { source, path: destination, ...before };
+}
+
+const MAX_FILES = 500;
+const MAX_BYTES = 2 * 1024 ** 3;
+const sha = value => createHash('sha256').update(value).digest('hex');
+
+function payloadPath(relative) {
+  assert(typeof relative === 'string' && relative.length <= 180);
+  const parts = relative.split('/');
+  assert(parts.every(part => /^[A-Za-z0-9_.+ -]+$/.test(part) && !/^[ .]|[ .]$/.test(part)
+    && !/^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i.test(part)), 'Unsafe package member.');
+  assert(!['data', 'uninstall.exe'].includes(parts[0].toLowerCase()), 'Application data and setup metadata are not payload.');
+  return relative;
+}
+
+function packageManifest(rows) {
+  assert(Array.isArray(rows) && rows.length > 0 && rows.length <= MAX_FILES, 'Unexpected package file count.');
+  const used = new Map();
+  let previous = '', total = 0;
+  for (const row of rows) {
+    const member = payloadPath(row.path);
+    assert(member > previous && !used.has(member.toLowerCase()), 'Package manifest must be sorted and paths unique.');
+    assert(Number.isSafeInteger(row.sizeBytes) && row.sizeBytes >= 0 && /^[a-f0-9]{64}$/.test(row.sha256),
+      'Invalid package file pin.');
+    previous = member;
+    total += row.sizeBytes;
+    assert(total <= MAX_BYTES, 'Package manifest exceeds the bounded payload size.');
+    used.set(member.toLowerCase(), member);
+  }
+  const directories = new Map();
+  for (const { path: member } of rows) {
+    for (let parent = path.posix.dirname(member); parent !== '.'; parent = path.posix.dirname(parent)) {
+      const key = parent.toLowerCase();
+      assert(!used.has(key) && (!directories.has(key) || directories.get(key) === parent), 'Package parent is a file or case alias.');
+      directories.set(key, parent);
+    }
+  }
+  const canonical = rows.map(row => [row.path, row.sizeBytes, row.sha256].join('\t')).join('\n') + '\n';
+  return { files: rows.length, bytes: total, sha256: sha(canonical), canonical,
+    directories: [...directories.values()].sort() };
+}
+
+async function inventoryPackage(directory) {
+  const rows = [], used = new Set();
+  let objects = 0, total = 0;
+  async function walk(relative) {
+    const parent = path.join(directory, relative);
+    for (const entry of await fsp.readdir(parent, { withFileTypes: true })) {
+      const member = payloadPath(path.posix.join(relative, entry.name));
+      const canonical = member.toLowerCase();
+      assert(++objects <= MAX_FILES && !used.has(canonical), 'Too many payload entries or case alias.');
+      used.add(canonical);
+      const filename = path.join(directory, member);
+      const before = await fsp.lstat(filename);
+      assert(!before.isSymbolicLink() && entry.isDirectory() === before.isDirectory(), 'Package contains a link or changed type.');
+      if (before.isDirectory()) {
+        await assertOrdinaryPath(filename, 'directory');
+        await walk(member);
+      } else {
+        assert(before.isFile() && before.nlink === 1, 'Package contains a special or linked file.');
+        total += before.size;
+        assert(total <= MAX_BYTES, 'Package exceeds the bounded payload size.');
+        const handle = await fsp.open(filename);
+        try {
+          const same = actual => actual.isFile() && ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink'].every(key => before[key] === actual[key]);
+          assert(same(await handle.stat()), 'Package changed before hashing.');
+          const hash = createHash('sha256');
+          for await (const bytes of handle.createReadStream({ autoClose: false })) hash.update(bytes);
+          assert(same(await handle.stat()) && same(await fsp.lstat(filename)), 'Package changed during hashing.');
+          rows.push({ path: member, sizeBytes: before.size, sha256: hash.digest('hex') });
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+  }
+  await assertOrdinaryPath(directory, 'directory');
+  await walk('');
+  rows.sort((first, second) => first.path < second.path ? -1 : Number(first.path > second.path));
+  packageManifest(rows);
+  return rows;
 }
 
 async function runPackaging(root, buildRoot, packageJson, electronZipDir = null) {
@@ -193,7 +275,8 @@ async function main({ root = path.resolve(__dirname, '..'), sourceProvenance = n
     report.resources.push(await stageFile(root, staged, `resources/${selection.manifestName}`, 'binary-manifest.json',
       candidate ? { sha256: MANIFEST_SHA256 } : {}));
     if (candidate) await verifyRegularWindowsRuntime({ root, resourcesPath: staged, isPackaged: true });
-    report.resources.push(await stageFile(root, staged, 'resources/PORTABLE_README.txt', 'PORTABLE_README.txt'));
+    const readme = candidate ? 'resources/REGULAR_WINDOWS_PACKAGE_README.txt' : 'resources/PORTABLE_README.txt';
+    report.resources.push(await stageFile(root, staged, readme, 'PORTABLE_README.txt'));
     report.electronNotices = [];
     for (const name of ['LICENSE', 'LICENSES.chromium.html']) {
       report.electronNotices.push({ path: name, ...await hashFile(path.join(root, 'node_modules', 'electron', 'dist', name)) });
@@ -238,7 +321,8 @@ async function main({ root = path.resolve(__dirname, '..'), sourceProvenance = n
     for (const entry of report.electronNotices) {
       assert.deepEqual(await hashFile(path.join(packageDir, entry.path)), { sizeBytes: entry.sizeBytes, sha256: entry.sha256 }, `Electron notice differs: ${entry.path}`);
     }
-    const packageInventory = await walkFiles(packageDir);
+    if (candidate) report.packageFiles = await inventoryPackage(packageDir);
+    const packageInventory = candidate ? report.packageFiles.map(file => file.path) : await walkFiles(packageDir);
     assert(!packageInventory.some(name => name.startsWith('data/')), 'A fresh package must not contain prior user data.');
     assert(!packageInventory.includes('electron.exe'), 'Executable was not renamed.');
     report.executable = { path: path.join(packageDir, 'FFmpeg Encoder.exe'), ...await hashFile(path.join(packageDir, 'FFmpeg Encoder.exe')) };
@@ -268,5 +352,5 @@ async function main({ root = path.resolve(__dirname, '..'), sourceProvenance = n
   }
 }
 
-module.exports = { main, appFiles, appDirectories, appSources, readAsarSource, hashFile, selectPortableRuntime };
+module.exports = { main, appFiles, appDirectories, appSources, readAsarSource, hashFile, selectPortableRuntime, packageManifest, inventoryPackage };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

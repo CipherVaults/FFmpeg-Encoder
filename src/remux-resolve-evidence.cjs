@@ -58,7 +58,7 @@ async function held(binding, signal, action) {
 
 async function comparePlayback(source, output, observation, assessment, budget, signal) {
   const options = { target: 'mp4', selectedIndexes: [0, 1], timeoutMs: budget.timeoutMs, maxRecords: budget.maxRecords, signal };
-  const original = await observeNativeInventory({ ...source, ...options, family: 'isobmff' });
+  const original = await observeNativeInventory({ ...source, ...options, family: 'isobmff', resolveTimecodeObservation: observation });
   const copied = await observeNativeInventory({ ...output, ...options, family: 'isobmff' });
   const omitted = assessment.expectedOutput.relationships.removedTimecode;
   const references = original.fields.find(row => row.id === 'isobmff:tref');
@@ -89,9 +89,9 @@ function packetSideData(row, index, ordinal, tracks, audioSamples) {
   return expected;
 }
 
-function seekTime(tick) {
-  const micros = (BigInt(tick) * 1000000n) / 15360n;
-  need((micros * 15360n + 500000n) / 1000000n === BigInt(tick), 'The seek argument lost a native video tick.');
+function seekTime(tick, scale) {
+  const micros = (BigInt(tick) * 1000000n) / BigInt(scale);
+  need((micros * BigInt(scale) + 500000n) / 1000000n === BigInt(tick), 'The seek argument lost a native video tick.');
   return String(micros / 1000000n) + '.' + String(micros % 1000000n).padStart(6, '0');
 }
 
@@ -157,7 +157,7 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
     receipt.outputBefore = output.identity;
     const native = await observeResolveRemuxSamplePair({ source, output, sourceWitness: observed.witness, signal });
     receipt.movie = Object.fromEntries(Object.entries(native.durationSummary).map(([key, value]) => [key, String(value)]));
-    const { step } = native.videoClock;
+    const { step, scale } = native.videoClock;
     receipt.videoClock = native.videoClock;
     need([sourceProbe, outputProbe].every(probe => probe.format.start_time === '0.000000'), 'Resolve accurate seeks need the measured zero container start.');
     receipt.nativePlayback = await comparePlayback(source, output, observed, assessment, budget, signal);
@@ -208,7 +208,7 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
       let timeline = false, sha256 = false;
       const parser = createLineSink(line => {
         if (!line) return;
-        if (line === '#tb 0: 1/15360') { timeline = true; return; }
+        if (line === `#tb 0: 1/${scale}`) { timeline = true; return; }
         if (line === '#hash: SHA256') { sha256 = true; return; }
         if (line.startsWith('#')) return;
         const [stream, dts, pts, duration, size, digest, ...rest] = line.split(',').map(value => value.trim());
@@ -217,7 +217,7 @@ async function collectResolveRemuxEvidence(options, { createRemuxJsonSink, creat
           && result.length < (tick === undefined ? videoRows : 1), 'Decoded Resolve frame evidence is incomplete or changed.');
         result.push({ pts: Number(pts), sha256: digest });
       });
-      if (tick !== undefined) args.push('-seek_timestamp', '0', '-ss', seekTime(tick), '-accurate_seek');
+      if (tick !== undefined) args.push('-seek_timestamp', '0', '-ss', seekTime(tick, scale), '-accurate_seek');
       args.push('-i', file, '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1', '-c:v', 'rawvideo',
         '-threads:v', '1', '-pix_fmt:v', '+yuv420p', '-fps_mode:v', 'passthrough', '-enc_time_base:v', 'demux');
       if (tick !== undefined) args.push('-frames:v', '1');

@@ -332,3 +332,63 @@ test('the named Resolve choice is bound to exact runtime, file, track, link and 
     assert.ok(plan.args.some((value, index) => value === option && plan.args[index + 1] === expected), option);
   }
 });
+
+test('only the recorded QuickTime geometry, effective AAC and linked 24 fps clock enter classification', async t => {
+  const { normalizeProbe } = require('../src/inspection.cjs');
+  const { describeQuicktime24 } = require('../src/remux-resolve-timecode.cjs');
+  const { observeResolveRemuxConsent } = require('../src/remux-resolve-consent.cjs');
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const input = probe();
+  input.format.size = '183062724';
+  input.format.start_time = '0.000000';
+  input.format.tags = { major_brand: 'qt  ' };
+  const [video, audio, timed] = input.streams;
+  Object.assign(video, { r_frame_rate: '24/1', avg_frame_rate: '24/1', time_base: '1/12288', nb_frames: '33122',
+    duration_ts: 16958464, start_pts: 0, tags: { timecode: '01:00:00:00' },
+    extradata_hash: 'SHA256:44b20b5799ba8af50d30bc2efa55cf3d213504ad55817b07f08e7cf66af422c3' });
+  Object.assign(audio, { nb_frames: '64692', duration_ts: 66244608,
+    extradata_hash: 'SHA256:b65f22439176f7827a0d82a66b34477888f0287450985d8e3dc836d7e32ce79b' });
+  Object.assign(timed, { time_base: '1/12288', duration_ts: 16958464, tags: { timecode: '01:00:00:00' } });
+  const description = describeQuicktime24(normalizeProbe(input));
+  assert.deepEqual(description.videoClock, { rate: 24, scale: 12288, step: 512 });
+  assert.ok(Object.isFrozen(description.videoClock));
+  for (const change of [
+    value => { value.format.tags.major_brand = 'isom'; },
+    value => { value.streams[0].avg_frame_rate = '24000/1001'; },
+    value => { value.streams[0].color_range = 'pc'; },
+    value => { value.streams[1].channels = 3; },
+    value => { value.streams[1].duration_ts++; },
+    value => { value.streams[1].extradata_hash = hash(aacConfig); value.streams[1].extradata_hash += '0'; },
+    value => { value.streams[2].tags.timecode = '01:00:00:01'; },
+    value => { value.stream_groups = []; },
+  ]) {
+    const changed = structuredClone(input);
+    change(changed);
+    assert.equal(describeQuicktime24(normalizeProbe(changed)), null);
+  }
+  const create = await fixture(t);
+  const other = await create('different-quicktime.mov', nativeFile());
+  const normalized = normalizeProbe(input);
+  await assert.rejects(observeResolveRemuxConsent({ ...other, probe: normalized, target: 'mp4', runtimeIdentity: REGULAR_WINDOWS_PAIR }),
+    { code: 'REMUX_RESOLVE_TIMECODE_EVIDENCE', message: /outside its measured evidence/ });
+});
+
+test('the 24 fps Resolve admission uses a distinct catalog ID and cannot replace 30 or 60 fps evidence', () => {
+  const { RemuxOperations } = require('../src/remux-operation.cjs');
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const { REGULAR_WINDOWS_REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+  const { RESOLVE_TIMECODE_ENVELOPE } = require('../src/remux-resolve-consent.cjs');
+  const route = REGULAR_WINDOWS_REMUX_POLICIES.find(p => p.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE);
+  const create = policy => new RemuxOperations({ runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: 'quicktime-24-test', policies: [policy] });
+  const { resolve24EvidenceId, ...without24 } = route;
+  const first = create({ ...without24, evidenceIds: route.evidenceIds.filter(id => id !== resolve24EvidenceId) });
+  assert.equal(first.allowsResolveTimecode('mp4', '24/1'), false);
+  assert.equal(first.allowsResolveTimecode('mp4', '30/1'), true);
+  assert.equal(first.allowsResolveTimecode('mp4', '60/1'), true);
+  assert.throws(() => create({ ...route, resolve24EvidenceId: route.resolve60EvidenceId }), /own distinct retained evidence/);
+  const second = create({ ...route, resolve24EvidenceId: 'reviewed-quicktime-twenty-four',
+    evidenceIds: [...route.evidenceIds, 'reviewed-quicktime-twenty-four'] });
+  assert.equal(second.allowsResolveTimecode('mp4', '24/1'), true);
+  assert.equal(second.allowsResolveTimecode('mov', '24/1'), false);
+  assert.equal(second.allowsResolveTimecode('mp4', '24000/1001'), false);
+});

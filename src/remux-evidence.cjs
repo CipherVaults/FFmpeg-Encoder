@@ -1007,6 +1007,14 @@ async function collectRemuxEvidence(options) {
     }
     return result;
   }
+  const { OBS_METHOD, collectObsEvidence } = require('./remux-obs-copy.cjs');
+  if (options.verificationMethod === OBS_METHOD) {
+    const expected = deriveRemuxAssessmentBudget(assessment, getRemuxAssessmentSource(assessment).format.size, OBS_METHOD).budget;
+    need(isDeepStrictEqual(options.budget, expected), 'OBS evidence requires the exact source-derived budget.');
+    const result = freeze(await collectObsEvidence(options));
+    if (result.status === 'completed') receipts.set(result, { assessment, runtimeIdentity, outputId: outputId.toLowerCase(), essence: result.essenceEvidence, movRepresentation: null });
+    return result;
+  }
   const { VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock.cjs');
   if (options.verificationMethod === AAC_CLOCK_METHOD) {
     const observed = require('./remux-contract.cjs').getRemuxMkvAacClock(assessment);

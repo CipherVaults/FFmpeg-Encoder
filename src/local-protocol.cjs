@@ -6,6 +6,8 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const ASSETS = new Map([
   [ENTRY_URL, { name: 'index.html', type: 'text/html; charset=utf-8' }],
   ['app://encoder/styles.css', { name: 'styles.css', type: 'text/css; charset=utf-8' }],
+  ['app://encoder/locale-catalog.js', { name: 'locale-catalog.js', type: 'text/javascript; charset=utf-8' }],
+  ['app://encoder/locale.js', { name: 'locale.js', type: 'text/javascript; charset=utf-8' }],
   ['app://encoder/renderer.js', { name: 'renderer.js', type: 'text/javascript; charset=utf-8' }],
 ]);
 

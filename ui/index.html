@@ -6,6 +6,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>FFmpeg Encoder</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="locale-catalog.js" defer></script>
+  <script src="locale.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -15,25 +17,41 @@
   <path d="M32 104V40H216V72H64V104ZM32 152H64V184H96V216H32Z" fill="currentColor" data-part="frame"></path>
   <path d="M112 104H224V216H112ZM144 136V184H192V136Z" fill="#ffad42" fill-rule="evenodd" data-part="amber"></path>
   <path d="M88 104H104V120H88ZM88 144H104V160H88Z" fill="currentColor" data-part="ticks"></path>
-</svg><h1>FFmpeg Encoder</h1><span class="local-label">Local media workbench</span></div>
+</svg><h1>FFmpeg Encoder</h1></div>
       <span id="phase-badge" class="phase-badge">Starting</span>
     </header>
     <nav class="workspace-navigation" aria-label="Workspaces">
       <div id="workspace-tabs" class="workspace-tabs" role="tablist" aria-label="FFmpeg workspaces">
-        <button id="tab-encode" type="button" role="tab" aria-selected="true" aria-controls="workspace-encode" tabindex="0">Encode</button>
-        <button id="tab-remux" type="button" role="tab" aria-selected="false" aria-controls="workspace-remux" tabindex="-1">Remux</button>
-        <button id="tab-jobs" type="button" role="tab" aria-selected="false" aria-controls="workspace-jobs" tabindex="-1">Current Jobs</button>
-        <button id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="workspace-history" tabindex="-1">History</button>
-        <button id="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="workspace-settings" tabindex="-1">Settings</button>
-        <button id="tab-help" type="button" role="tab" aria-selected="false" aria-controls="workspace-help" tabindex="-1">Help</button>
+        <button id="tab-encode" type="button" role="tab" aria-selected="true" aria-controls="workspace-encode" tabindex="0"><svg class="nav-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M2 5 L20 5 L20 7 L4 7 L4 17 L20 17 L20 19 L2 19 Z M18 8 L20 8 L20 16 L18 16 L18 14 L21 14 L21 10 L18 10 Z M8 8 L15 12 L8 16 Z" fill="currentColor"></path></svg><span>Encode</span></button>
+        <button id="tab-remux" type="button" role="tab" aria-selected="false" aria-controls="workspace-remux" tabindex="-1"><svg class="nav-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M3 6 L16 6 L16 3 L22 7 L16 11 L16 8 L3 8 Z M21 16 L8 16 L8 13 L2 17 L8 21 L8 18 L21 18 Z" fill="currentColor"></path></svg><span>Remux</span></button>
+        <button id="tab-jobs" type="button" role="tab" aria-selected="false" aria-controls="workspace-jobs" tabindex="-1"><svg class="nav-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><polygon points="2,12 6,12 9,7 12,15 15,3 18,12 22,12 22,14 16.6,14 15.3,9 12.4,21 8.6,11.5 7.2,14 2,14" fill="currentColor"></polygon></svg><span>Activity</span></button>
       </div>
+      <details id="app-menu" class="app-menu">
+        <summary id="app-menu-trigger" aria-controls="app-menu-panel">App menu</summary>
+        <div id="app-menu-panel" class="app-menu-panel">
+          <button id="tab-settings" type="button" aria-controls="workspace-settings">App Settings</button>
+          <button id="open-about" type="button" aria-controls="about-panel">About</button>
+          <button id="tab-help" type="button" aria-controls="workspace-help">Help</button>
+        </div>
+      </details>
     </nav>
+    <div id="workspace-viewport" class="workspace-viewport">
+     <div class="workspace-content">
+    <nav id="activity-nav" class="activity-nav" aria-label="Activity views" hidden>
+      <button id="activity-current" type="button" aria-pressed="true" aria-controls="workspace-jobs">Current jobs</button>
+      <button id="tab-history" type="button" aria-pressed="false" aria-controls="workspace-history">Saved activity</button>
+    </nav>
+    <header id="source-heading-bar" class="source-heading-bar" hidden><h2 id="source-workspace-title"></h2><div id="source-heading-actions"></div></header>
+    <section id="source-welcome" class="source-welcome" aria-labelledby="source-welcome-label" hidden>
+      <span class="intake-mark" aria-hidden="true">+</span><h3 id="source-welcome-label">No files or folder selected</h3>
+      <div class="welcome-actions"><button id="welcome-folder" class="primary" type="button">Add folder</button><button id="welcome-files" class="subtle" type="button">Add files</button></div>
+    </section>
     <section id="location-panel" class="location-panel" aria-label="Media folders">
       <div class="folder-grid">
-        <div class="folder-field"><div class="folder-label"><h2>Input folder</h2><button id="choose-input" class="subtle" type="button">Choose input folder</button></div><p id="input-path" class="path-box">No folder selected</p><p id="input-unavailable" class="hint unavailable" hidden></p></div>
-        <div class="folder-field"><div class="folder-label"><h2>Output folder</h2><button id="choose-output" class="subtle" type="button">Choose output folder</button></div><p id="output-path" class="path-box">No folder selected</p><p id="output-unavailable" class="hint unavailable" hidden></p></div>
+        <div class="folder-field"><div class="folder-label"><h2>Input</h2><div class="folder-actions" id="source-picker-actions"><button id="add-input-files" class="subtle" type="button" hidden>Add files</button><button id="choose-input" class="subtle" type="button">Choose input folder</button></div></div><p id="input-path" dir="auto" class="path-box">No files or folder selected</p><p id="input-unavailable" class="hint unavailable" hidden></p><label id="source-scope-row" class="subfolder-option" hidden><input id="include-subfolders" type="checkbox"> Include subfolders</label></div>
+        <div class="folder-field"><div class="folder-label"><h2>Output folder</h2><button id="choose-output" class="subtle" type="button">Choose output folder</button></div><p id="output-path" dir="auto" class="path-box">No folder selected</p><p id="output-unavailable" class="hint unavailable" hidden></p></div>
       </div>
-      <p class="location-note">Folder-based input · Originals and existing outputs are preserved. On verified local NTFS storage, outputs can appear beside originals. <span id="location-source-permission">Recognized generated outputs need deliberate re-encoding permission.</span></p>
+      <p class="location-note">Originals and existing outputs are preserved. On verified local NTFS storage, outputs can appear beside originals. <span id="location-source-permission">Recognized generated outputs need deliberate re-encoding permission.</span></p>
     </section>
     <div id="error-banner" class="error-banner" role="alert" hidden></div>
     <p id="activity-message" class="activity">Checking available encoders…</p>
@@ -43,27 +61,33 @@
     <p id="diagnostic-warning" class="attention-warning" role="status" hidden></p>
 
     <div id="workspace-encode" class="workspace" role="tabpanel" aria-labelledby="tab-encode" tabindex="0">
+    <div id="encode-run-slot" class="operation-run-slot"></div>
     <div id="workbench-context" class="workbench-context"><p id="editing-scope-caption" class="scope-caption">Batch encoder settings · File processing overrides are edited in the inspector.</p><button id="files-toggle" class="subtle" type="button" aria-expanded="false" aria-controls="preview-list" hidden>Files and selection</button></div>
     <section id="setup-panel" class="panel" aria-labelledby="setup-heading">
-      <div class="section-heading"><div><p class="eyebrow">ENCODE</p><h2 id="setup-heading">Encoder controls</h2></div><span class="scope-label">Batch settings</span></div>
+      <div class="section-heading">
+        <div><h2 id="setup-heading">Encode settings</h2><p class="hint" id="compact-encode-settings"></p></div>
+        <button id="toggle-encoder-settings" class="subtle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="advanced-encoding-dialog">Advanced encoding…</button>
+      </div>
       <div class="settings-grid">
+        <div class="field"><div class="label-line"><label id="workbench-resolution-label" for="workbench-resolution">Output resolution</label><details id="resolution-help-details" data-help-target="workbench-resolution" class="control-help"><summary id="resolution-help" aria-label="Output resolution">ⓘ</summary><div class="help-panel"><p id="resolution-help-text">Keep source preserves the original dimensions. A preset sets a size limit, preserving aspect ratio without upscaling.</p></div></details></div><select id="workbench-resolution" aria-describedby="workbench-resolution-geometry" disabled><option value="source">Keep source</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option></select><p id="workbench-resolution-geometry" class="hint" role="status"></p></div>
         <div class="field"><div class="label-line"><label for="profile">Encoding profile</label><details id="profile-help-details" class="control-help"><summary id="profile-help" aria-label="Profile and bit-depth help">ⓘ</summary><div class="help-panel"><p id="profile-help-text">Choose a profile to inspect its encoder settings.</p><p>Bit depth follows the inspected source and the supported profile. No silent software or hardware fallback is applied.</p></div></details><details id="profile-untested" class="control-help" hidden><summary id="profile-untested-mark" title="Not yet tested on real AMD/Intel hardware. Results are checked after encoding." aria-label="Not yet tested on real AMD/Intel hardware. Results are checked after encoding.">⚠</summary><div class="help-panel"><p>Not yet tested on real AMD/Intel hardware. Results are checked after encoding.</p><p id="profile-untested-disclosure"></p></div></details></div><select id="profile" aria-describedby="profile-description" disabled><option>Checking encoders…</option></select></div>
         <div class="field"><div class="label-line"><label for="preset">Preset</label><details id="preset-help-details" class="control-help"><summary id="preset-help" aria-label="Preset help">ⓘ</summary><div class="help-panel"><p id="preset-help-text">Choose a preset to inspect its encoder contribution.</p><p>This preset contributes:</p><code id="preset-contribution"></code><p>A native preset is one encoder control. Additional rate-control options are shown in Current encoding recipe.</p></div></details></div><select id="preset" aria-describedby="preset-help-text" disabled></select></div>
         <div class="field"><div class="label-line"><label id="quality-label" for="quality">Quality</label><details id="quality-help-details" class="control-help"><summary id="quality-help" aria-label="Quality and rate-control help">ⓘ</summary><div class="help-panel"><p id="quality-help-text">CRF and CQ use different rate-control systems.</p><p>See Current encoding recipe for the exact quality and rate-control arguments.</p></div></details></div><input id="quality" type="number" step="1" inputmode="numeric" aria-describedby="quality-hint" disabled></div>
       </div>
+      <div id="encoder-settings-body">
       <p id="profile-description" class="hint"></p>
       <p id="profile-unavailable" class="hint unavailable" role="status" hidden></p>
       <div class="quality-row"><label for="quality-slider" id="slider-label">Adjust quality</label><input id="quality-slider" type="range" step="1" disabled><output id="quality-value" for="quality quality-slider">—</output></div>
       <p id="quality-hint" class="hint" title="CPU CRF and NVIDIA VBR-CQ use different rate-control systems. Lower values generally request higher quality within the same encoder; equal numbers across encoders do not imply equal perceptual quality.">CRF and NVIDIA VBR-CQ differ. Equal numbers across profiles do not mean equal quality.</p>
       <div class="default-row"><button id="tested-default" data-testid="tested-default" type="button" class="subtle" aria-label="Reset current profile to Tested Default" aria-describedby="default-help-text" disabled>Tested Default</button><span id="tested-default-values" class="hint"></span><details id="default-help-details" class="control-help"><summary id="default-help" aria-label="Inspect Tested Default values and arguments">ⓘ</summary><div class="help-panel"><p id="default-help-text">The current profile's tested operational starting point remains editable. It is not a claim of universally optimal quality.</p><p id="default-recipe-label"></p><pre id="default-args" class="argument-list" tabindex="0" aria-label="Tested Default encoder arguments"></pre><p>Values above come from the production recipe. Media-dependent options are resolved during preparation.</p></div></details></div>
-      <div id="archive-quality-row" class="default-row" hidden><button id="archive-quality" type="button" class="subtle" disabled>Apply Archive Quality</button><details id="archive-help-details" class="control-help"><summary id="archive-help" aria-label="Inspect Archive Quality recipe">ⓘ</summary><div class="help-panel"><p id="archive-help-text">Quality/compression-oriented HEVC NVENC recipe. This applies several encoder options together, rather than a native preset alone.</p><p id="archive-recipe-label"></p><pre id="archive-args" class="argument-list" tabindex="0" aria-label="Archive Quality encoder arguments"></pre><p id="archive-evidence-note"></p><p>Applying this helper leaves preset and quality editable. Changing them retains the compound options; Use standard options removes those additional recipe options while keeping the visible preset and quality.</p></div></details><button id="clear-recipe" type="button" class="subtle" hidden>Use standard options</button></div>
+      <div id="archive-quality-row" class="default-row" hidden><button id="archive-quality" type="button" class="subtle" disabled>Apply Archive Quality</button><details id="archive-help-details" class="control-help"><summary id="archive-help" aria-label="Inspect Archive Quality recipe">ⓘ</summary><div class="help-panel"><p id="archive-help-text">Apply a quality-oriented NVENC recipe for the selected codec.</p><p id="archive-recipe-label"></p><pre id="archive-args" class="argument-list" tabindex="0" aria-label="Archive Quality encoder arguments"></pre><p id="archive-evidence-note"></p><p>Applying this helper leaves preset and quality editable. Changing them retains the compound options; Use standard options removes those additional recipe options while keeping the visible preset and quality.</p></div></details><button id="clear-recipe" type="button" class="subtle" hidden>Use standard options</button></div>
       <p id="active-recipe" class="hint recipe-state" role="status" hidden></p>
       <p id="recipe-unavailable" class="hint unavailable" role="status" hidden></p>
-      <div id="control-help-display" role="region" aria-label="Encoder control explanation" hidden></div>
-      <details id="current-recipe"><summary>Current encoding recipe / FFmpeg options</summary><p id="recipe-description" class="hint"></p><p id="recipe-note" class="hint">Choose valid settings to inspect the encoder contribution. Prepare a file for its media-specific resolved arguments.</p><pre id="recipe-args" class="argument-list" tabindex="0" aria-label="Current encoder arguments, one JSON string per argument"></pre></details>
+      <details id="current-recipe"><summary>Current encoding recipe / FFmpeg options</summary><p id="recipe-description" class="hint"></p><p id="recipe-note" class="hint">Choose valid settings to inspect the encoder contribution. Prepare a file for its media-specific resolved arguments.</p><pre id="recipe-args" class="argument-list" tabindex="0" aria-label="Current encoder arguments, one JSON string per argument"></pre><details id="recipe-technical" hidden><summary>Technical details</summary><pre id="recipe-raw" class="argument-list" dir="ltr" data-i18n-raw></pre></details></details>
       <details id="capability-details"><summary>Encoder availability and runtime</summary><ul id="capability-list" class="capability-list"></ul><p id="runtime-versions" class="hint"></p></details>
       <div id="vendor-beta-note" class="vendor-beta-note"><div class="beta-labels"><span>AMD AMF <strong>Beta</strong></span><span>Intel Quick Sync <strong>Beta</strong></span></div><p class="hint">AMD/Intel can now be chosen as untested encoders when available on this computer. Results are checked after encoding. The Native backend checks Beta panel remains the exact-reference lab for a selected device, runtime and settings.</p></div>
-      <div class="action-row prepare-actions"><button id="prepare-batch" type="button" class="primary" disabled>Prepare batch</button><p class="hint">Top-level MP4, MKV, MOV, AVI and WebM files.</p></div>
+      </div>
+      <div class="action-row prepare-actions"><button id="prepare-batch" type="button" class="primary" disabled>Prepare batch</button><p class="hint">Supported file types include MP4, MKV, MOV, AVI and WebM.</p></div>
     </section>
 
     <div id="encode-batch-slot">
@@ -79,18 +103,21 @@
           <div class="field"><label for="batch-operation-resolution">Resolution</label><select id="batch-operation-resolution"><option value="source">Keep source resolution</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option></select></div>
           <div class="field"><label for="batch-operation-full-audio">Full-video audio</label><select id="batch-operation-full-audio"><option value="copy">Copy compatible audio</option><option value="precision-aac">Precision AAC</option><option value="precision-flac">Precision FLAC</option></select></div>
           <div class="field"><label for="batch-operation-range-audio">Trimmed audio</label><select id="batch-operation-range-audio"><option value="precision-aac">Precision AAC</option><option value="precision-flac">Precision FLAC</option><option value="copy">Packet-aligned copy, where qualified</option></select></div>
-          <div class="field"><label for="batch-operation-hdr">HDR handling</label><select id="batch-operation-hdr"><option value="preserve">Preserve qualified HDR</option><option value="sdr">Convert to SDR, where qualified</option></select></div>
+          <div class="field lab-hdr-setting"><label for="batch-operation-hdr">HDR handling</label><select id="batch-operation-hdr"><option value="preserve">Preserve qualified HDR</option><option value="sdr">Convert to SDR, where qualified</option></select></div>
         </div></fieldset><div class="action-row"><button id="batch-operation-apply" class="subtle" type="submit" disabled>Apply changed batch defaults</button><button id="batch-operation-discard" class="subtle" type="button" disabled>Discard batch edits</button></div></form>
         <div class="app-default-adoption"><label for="batch-app-defaults-choice">Apply saved App Settings to this batch</label><select id="batch-app-defaults-choice"><option value="keep">Keep every file override and range</option><option value="reset">Reset all file overrides, including ranges</option></select><button id="batch-app-defaults-apply" class="subtle" type="button" disabled>Apply saved App Settings</button><p class="hint">This explicitly replaces batch defaults. The reset choice also restores every file to Full and inherited settings.</p></div>
         <p id="batch-operation-notice" class="hint" role="status"></p>
       </details>
       <p id="operation-unsaved-notice" class="attention-warning" role="status" hidden>Processing edits have not been applied. Apply or discard them before starting the batch.</p>
       <p id="attention-warning" class="attention-warning" role="status" hidden></p>
-      <div class="preview-toolbar"><button id="preview-collapse" data-testid="preview-collapse" class="subtle" type="button" aria-expanded="true" aria-controls="preview-list">Collapse file list</button><div class="filter-field"><label for="batch-filter">Show</label><select id="batch-filter" data-testid="batch-filter"><option value="all">All</option><option value="attention">Needs attention</option><option value="skipped">Skipped</option><option value="generated">Generated outputs</option></select></div><span id="filter-count" class="muted"></span></div>
+      <div id="library-filters" class="library-filters" role="group" aria-label="Batch files" hidden><button type="button" class="subtle" id="library-filter-all" aria-pressed="false">All</button><button type="button" class="subtle" id="library-filter-ready" aria-pressed="false">Ready</button><button type="button" class="subtle" id="library-filter-attention" aria-pressed="false">Needs attention</button><button type="button" class="subtle" id="library-filter-skipped" aria-pressed="false">Skipped</button><button type="button" class="subtle" id="library-filter-generated" aria-pressed="false">Generated outputs</button></div>
+      <div class="preview-toolbar"><button id="preview-collapse" data-testid="preview-collapse" class="subtle" type="button" aria-expanded="true" aria-controls="preview-list">Collapse file list</button><div class="filter-field"><label for="batch-filter">Show</label><select id="batch-filter" data-testid="batch-filter"><option value="all">All</option><option value="ready">Ready</option><option value="attention">Needs attention</option><option value="skipped">Skipped</option><option value="generated">Generated outputs</option></select></div><span id="filter-count" class="muted"></span></div>
       <div id="reencode-toolbar" class="reencode-toolbar" hidden><p id="reencode-warning" class="hint">Re-encoding an already compressed video can introduce additional quality loss. Choose individual generated outputs below, then explicitly authorize them for this prepared batch.</p><div class="action-row"><button id="reencode-selected" type="button" class="subtle" disabled>Re-encode chosen outputs</button><span id="reencode-selected-count" class="muted">0 chosen for authorization</span></div><p id="generated-source-permission" class="hint">Filtering does not authorize files. Re-encoding permission applies only to unchanged files in this preparation.</p></div>
-      <div id="preview-list"><div id="batch-viewport" class="table-scroll" tabindex="0" role="region" aria-label="Batch files"><table><caption class="sr-only">Batch membership and status. Focus a filename to inspect its details separately from queue selection.</caption><thead><tr><th scope="col" class="selection-cell">Use</th><th scope="col">File / inspection</th><th scope="col" class="status-cell">Status</th></tr></thead><tbody id="batch-items"></tbody></table></div><p id="filter-empty" class="hint" hidden>No files match this filter.</p></div>
-      <p id="empty-message" class="hint" hidden>No supported files were found in this folder.</p>
-      <div id="preview-actions" class="preview-action-area"><p id="prepared-readiness" class="readiness-caption">Preparation resolves requested settings into an effective plan. Only eligible selected files can start.</p><div class="action-row"><button id="start-batch" class="primary" type="button" disabled>Start selected files</button><button id="review-selected" class="subtle" type="button" aria-controls="selected-review" aria-expanded="false">Review selected files</button></div><details id="selected-review"><summary>Selected files, including hidden selections</summary><p class="hint">This is batch membership. Focusing a file or changing a filter does not change selection or authorize generated outputs.</p><ul id="selected-review-list" class="selected-review-list"></ul></details><div class="action-row selection-actions"><button id="select-ready" class="subtle" type="button">Select ready files</button><button id="clear-selection" class="subtle" type="button">Clear selection</button></div></div>
+      <div class="action-row selection-actions"><button id="select-ready" class="subtle" type="button">Select all ready</button><button id="clear-selection" class="subtle" type="button">Clear selection</button></div>
+      <div id="preview-list"><div id="batch-viewport" class="table-scroll" tabindex="0" role="region" aria-label="Batch files"><table><caption class="sr-only">Batch membership and status. Focus a filename to inspect its details separately from queue selection.</caption><thead><tr><th scope="col" class="selection-cell">Use</th><th scope="col">File / inspection</th><th scope="col" class="library-geometry">Resolution</th><th scope="col" class="library-duration">Duration</th><th scope="col" class="library-size">File size</th><th scope="col" class="status-cell">Status</th></tr></thead><tbody id="batch-items"></tbody></table></div><p id="filter-empty" class="hint" hidden>No files match this filter.</p></div>
+      <div class="library-detail-actions"><button id="show-file-details" class="subtle" type="button" aria-haspopup="dialog" aria-controls="file-details-dialog" disabled>File details</button></div>
+      <p id="empty-message" class="hint" role="status" hidden>No supported files were found in this folder. Choose another input folder or check that the recordings have finished.</p>
+      <div id="preview-actions" class="preview-action-area"><p id="prepared-readiness" class="readiness-caption">Preparation resolves requested settings into an effective plan. Only eligible selected files can start.</p><div class="action-row"><button id="start-batch" class="primary" type="button" disabled>Start selected files</button><button id="review-selected" class="subtle" type="button" aria-controls="selected-review" aria-expanded="false">Review selected files</button></div><details id="selected-review"><summary>Selected files, including hidden selections</summary><p class="hint">This is batch membership. Focusing a file or changing a filter does not change selection or authorize generated outputs.</p><ul id="selected-review-list" class="selected-review-list"></ul></details></div>
     </section>
     <section id="file-inspector" class="panel file-inspector" aria-labelledby="inspector-heading">
       <div class="section-heading"><div><p class="eyebrow">INSPECTOR</p><h2 id="inspector-heading" tabindex="-1">Focused file</h2></div><button id="focused-file-clear" class="subtle" type="button" disabled>Clear focus</button></div>
@@ -105,7 +132,8 @@
     </div>
 
     <div id="workspace-remux" class="workspace" role="tabpanel" aria-labelledby="tab-remux" tabindex="0" hidden>
-      <section class="panel remux-panel" aria-labelledby="remux-heading">
+    <div id="remux-run-slot" class="operation-run-slot"></div>
+      <section id="remux-setup-panel" class="panel remux-panel" aria-labelledby="remux-heading">
         <div class="section-heading"><div><p class="eyebrow">REMUX</p><h2 id="remux-heading">Change container, preserve media</h2></div><span class="scope-label">Full video only</span></div>
         <p id="remux-support-notice" class="hint" role="status">Prepare to check each file against the qualified Remux support. Container choices do not establish execution readiness.</p>
         <div class="field remux-target-field"><label for="remux-target">Target container</label><select id="remux-target" aria-describedby="remux-target-summary remux-target-notice"><option value="matroska">Matroska (.mkv)</option><option value="mp4">MP4 (.mp4)</option><option value="mov">QuickTime (.mov)</option></select></div>
@@ -113,22 +141,27 @@
         <p id="remux-target-notice" class="attention-warning" role="status" hidden></p>
         <div class="action-row prepare-actions"><button id="prepare-remux" class="primary" type="button" disabled>Prepare Remux batch</button><button id="remux-files-toggle" class="subtle" type="button" aria-expanded="false" aria-controls="preview-list" hidden>Files and selection</button></div>
         <p class="hint">Prepare creates a new Remux batch and replaces the current prepared draft. Target changes need a new preparation, which revokes temporary source and omission permissions. Switching tabs alone keeps the current batch.</p>
-        <p class="hint">Choose/Change Input and Output above are shared. Frozen jobs retain their operation and settings. Only files marked Ready can start.</p>
+        <p class="hint">Encode and Remux keep their own input and output selections. Frozen jobs retain their operation and settings. Only files marked Ready can start.</p>
       </section>
       <div id="remux-batch-slot"></div>
     </div>
 
     <div id="workspace-jobs" class="workspace" role="tabpanel" aria-labelledby="tab-jobs" tabindex="0" hidden>
+    <section id="operation-overview" class="panel" aria-labelledby="operation-overview-heading" hidden>
+      <div class="section-heading"><h2 id="operation-overview-heading">Operations</h2></div>
+      <div id="operation-overview-list" class="operation-overview-list"></div>
+    </section>
+    <div id="jobs-run-slot" class="operation-run-slot"></div>
     <section id="jobs-empty" class="panel" aria-labelledby="jobs-heading"><h2 id="jobs-heading">Current jobs</h2><p id="jobs-empty-message" class="hint">No batch is running. Choose folders and review a batch in Encode.</p><button id="jobs-open-encode" class="subtle" type="button">Go to Encode</button><p class="hint">This workspace follows the current batch. Saved session records are available in History.</p></section>
     <section id="monitor-panel" class="panel" aria-labelledby="monitor-heading" hidden>
-      <div class="section-heading"><h2 id="monitor-heading">Current operation</h2><span id="monitor-count" class="muted"></span></div>
+      <div class="section-heading"><h2 id="monitor-heading" tabindex="-1">Current operation</h2><span id="monitor-count" class="muted"></span></div>
       <p id="monitor-settings" class="effective-settings"></p>
       <p id="current-file" class="current-file">Preparing the batch…</p>
       <div class="progress-heading"><label for="encode-progress" id="progress-label">Encoding progress</label><span id="percent">—</span></div>
       <progress id="encode-progress" max="100" aria-describedby="progress-note"></progress>
       <p id="progress-note" class="hint">A file is complete after the encoded output has been verified and saved.</p>
       <div id="inspection-details" hidden><p id="inspection-stage" class="hint"></p><p class="hint">Inspection elapsed: <span id="inspection-elapsed">00:00</span></p><p id="inspection-notice" class="hint" hidden></p><details><summary>Why inspect recordings?</summary><p class="hint">Inspection checks duration, video properties, streams to preserve, encoder compatibility and sampled SDR/HDR metadata. Unchanged completed recordings can reuse validated inspection. Finish recording before preparing a batch.</p></details></div>
-      <dl id="encoding-telemetry" class="telemetry"><div><dt>Encoded</dt><dd id="encoded-time">—</dd></div><div><dt>Speed</dt><dd id="speed">—</dd></div><div><dt>FPS</dt><dd id="fps">—</dd></div><div><dt>Output size</dt><dd id="output-size">—</dd></div><div><dt>Time remaining</dt><dd id="eta">—</dd></div><div><dt>Batch elapsed</dt><dd id="elapsed">00:00</dd></div></dl>
+      <dl id="encoding-telemetry" class="telemetry"><div><dt id="encoded-time-label">Encoded</dt><dd id="encoded-time">—</dd></div><div><dt>Speed</dt><dd id="speed">—</dd></div><div><dt>FPS</dt><dd id="fps">—</dd></div><div><dt>Size so far</dt><dd id="output-size">—</dd></div><div><dt>Estimated final size</dt><dd id="estimated-output-size">—</dd></div><div><dt>Time remaining</dt><dd id="eta">—</dd></div><div><dt>Batch elapsed</dt><dd id="elapsed">00:00</dd></div></dl>
     </section>
     <div id="jobs-batch-slot"></div>
 
@@ -138,11 +171,39 @@
       <p class="hint"><span id="result-elapsed-label">Elapsed time</span>: <strong id="result-elapsed">—</strong></p>
       <p id="result-elapsed-note" class="hint"></p>
       <p id="result-message" class="hint"></p>
-      <button id="new-batch" class="primary" type="button">Set up a new batch</button>
+      <div id="result-size-summary" hidden>
+        <dl class="result-size-metrics">
+          <div><dt>Original size</dt><dd id="result-original-size"></dd></div>
+          <div><dt>Verified output size</dt><dd id="result-output-size"></dd></div>
+          <div><dt>Size change</dt><dd id="result-size-change"></dd></div>
+        </dl>
+        <p id="result-size-basis" class="hint"></p>
+      </div>
+      <div class="action-row"><button id="new-batch" class="primary" type="button">Choose files for another batch</button><button id="result-open-output" class="subtle" type="button" hidden>Open output</button></div>
     </section>
     </div>
 
     <div id="workspace-history" class="workspace" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+      <section id="saved-batches" class="panel" aria-labelledby="saved-batches-heading" hidden>
+        <div class="section-heading"><h2 id="saved-batches-heading">Recent batches</h2><button id="saved-batches-refresh" class="subtle" type="button">Refresh saved batches</button></div>
+        <p id="saved-batches-status" class="hint" role="status"></p>
+        <ul id="saved-batches-list" class="saved-batches-list"></ul>
+        <section id="saved-batch-detail" aria-labelledby="saved-batch-heading" hidden>
+          <div class="section-heading"><h3 id="saved-batch-heading" tabindex="-1">Batch results</h3><button id="saved-batch-back" class="subtle" type="button">Back to saved batches</button></div>
+          <p id="saved-batch-description" class="hint"></p>
+          <dl id="saved-batch-metrics" class="result-size-metrics" hidden>
+            <div><dt>Batch elapsed</dt><dd id="saved-batch-time"></dd></div>
+            <div><dt>Original size</dt><dd id="saved-batch-original"></dd></div>
+            <div><dt>Verified output size</dt><dd id="saved-batch-output"></dd></div>
+            <div><dt>Size change</dt><dd id="saved-batch-change"></dd></div>
+          </dl>
+          <p id="saved-batch-basis" class="hint"></p>
+          <p id="saved-batch-output-notice" class="hint"></p>
+          <ul id="saved-batch-files" class="saved-batches-list"></ul>
+          <p id="saved-batch-action-status" class="hint" role="status"></p>
+          <button id="saved-batch-new" class="primary" type="button">Choose files for another batch</button>
+        </section>
+      </section>
       <section class="panel" aria-labelledby="history-heading">
         <div class="section-heading"><h2 id="history-heading">Saved activity</h2><button id="history-refresh" class="subtle" type="button">Refresh history</button></div>
         <p class="hint">Durable session events, including saved events from this session. Live progress and the current queue are in Jobs. History does not resume interrupted work.</p>
@@ -170,15 +231,16 @@
     <div id="workspace-settings" class="workspace" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
       <section class="panel appearance-panel" aria-labelledby="appearance-heading">
         <div class="section-heading"><div><p class="eyebrow">PERSONALIZE</p><h2 id="appearance-heading">Appearance</h2></div><span class="scope-label">This application</span></div>
-        <div class="appearance-layout"><div class="field"><label for="appearance-theme">Color theme</label><select id="appearance-theme" aria-describedby="appearance-description appearance-status" disabled><option value="dark">Dark · graphite</option><option value="light">Light · paper</option></select></div><div><p id="appearance-description" class="appearance-description">Choose a familiar dark workbench or a clean, paper-white view. Your choice applies across the application and leaves encoding settings unchanged.</p><div class="appearance-preview" aria-hidden="true"><span></span><span></span><span></span></div></div></div>
+        <div class="appearance-layout"><div class="field"><label for="appearance-theme">Color theme</label><select id="appearance-theme" aria-describedby="appearance-description appearance-status" disabled><option value="dark">Graphite</option><option value="light">Light</option><option value="classic">Classic</option></select></div><div class="field"><label for="app-language">Interface language</label><select id="app-language" aria-describedby="language-status" disabled><option value="en">English</option></select></div><p id="language-status" class="hint appearance-description" role="status"></p><p id="appearance-description" class="appearance-description">Appearance and language apply across the application. Batch settings stay with their own jobs.</p></div>
         <p id="appearance-status" class="appearance-status" role="status">Reading your appearance preference…</p><p id="appearance-error" class="attention-warning" role="alert" hidden></p>
       </section>
-      <section class="panel" aria-labelledby="native-settings-heading">
+      <section id="hardware-lab-panel" class="panel" aria-labelledby="native-settings-heading">
         <h2 id="native-settings-heading">Native backend checks <span class="scope-label">Beta</span></h2>
         <p class="hint">AMD AMF and Intel Quick Sync use their own quality modes. Checks use a small generated SDR sample; your files are not encoded. A passing sample check does not enable file encoding in this alpha.</p>
         <details id="native-settings-details"><summary>Inspect devices and check exact settings</summary>
           <button id="native-refresh" type="button" class="subtle">Refresh devices</button>
           <p id="native-status" class="hint" role="status">Open this section to inspect the current session.</p>
+          <details id="native-technical" hidden><summary>Technical details</summary><pre id="native-raw" class="argument-list" dir="ltr" data-i18n-raw></pre></details>
           <fieldset id="native-settings-fields" disabled><legend>Settings for the generated sample</legend><div class="settings-grid">
             <div class="field"><label for="native-profile">Backend and codec</label><select id="native-profile"></select></div>
             <div class="field"><label for="native-device">Device</label><select id="native-device"></select></div>
@@ -204,7 +266,7 @@
             <div class="field"><label for="default-full-audio">Full-video audio</label><select id="default-full-audio"><option value="copy">Copy compatible audio</option><option value="precision-aac">Re-encode to qualified AAC</option><option value="precision-flac">Re-encode to qualified FLAC</option></select></div>
             <div class="field"><label for="default-range-audio">Trimmed Encode audio</label><select id="default-range-audio"><option value="precision-aac">Precision AAC</option><option value="precision-flac">Precision FLAC</option><option value="copy">Packet-aligned copy, where qualified</option></select></div>
             <div class="field"><label for="default-resolution">Output resolution</label><select id="default-resolution"><option value="source">Keep source resolution</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option></select></div>
-            <div class="field"><label for="default-hdr">HDR handling</label><select id="default-hdr"><option value="preserve">Preserve qualified HDR</option><option value="sdr">Convert to SDR, where qualified</option></select></div>
+            <div class="field lab-hdr-setting"><label for="default-hdr">HDR handling</label><select id="default-hdr"><option value="preserve">Preserve qualified HDR</option><option value="sdr">Convert to SDR, where qualified</option></select></div>
             <div class="field"><label for="default-remux-target">Remux container</label><select id="default-remux-target"><option value="matroska">Matroska (.mkv)</option><option value="mp4">MP4 (.mp4)</option><option value="mov">QuickTime (.mov)</option></select></div>
             <div class="field checkbox-field"><label for="default-preview-expanded"><input id="default-preview-expanded" type="checkbox"> Expand the prepared file list</label></div>
           </div><p class="hint">AAC re-encoding is lossy. Copy and precision modes have different boundary guarantees; unsupported combinations must be resolved explicitly.</p></fieldset>
@@ -216,17 +278,81 @@
     </div>
 
     <div id="workspace-help" class="workspace" role="tabpanel" aria-labelledby="tab-help" tabindex="0" hidden>
-      <section class="panel artwork-credit" aria-labelledby="artwork-heading"><h2 id="artwork-heading">Gauge · original app artwork</h2><p class="hint">An open source frame and a fixed amber output square identify this workbench. Original artwork created for FFmpeg Encoder; licensed under ISC. The editable vector, Windows sizes and artwork license are included with the project.</p><p class="hint">Light and dark appearance choices are saved on this device. Windows controls some native dialog surfaces separately.</p></section>
-      <section class="panel" aria-labelledby="workflow-help-heading"><h2 id="workflow-help-heading">Using the workbench</h2><ol class="workflow-steps"><li>Choose input and output folders in Encode. Codec/backend, native preset and exact quality remain directly editable.</li><li>Prepare the batch to inspect effective settings and file eligibility. Use Inspect for a file's preservation notices, generated-output identity, processing overrides and resolved FFmpeg arguments.</li><li>Review selected files beside Start, including files hidden by filtering or collapse. File focus is independent of batch membership.</li><li>Start eligible selected files. Current Jobs follows the queue, measured progress and cancellation. History keeps past records without resuming work.</li></ol><details><summary>Settings scope and preparation</summary><p class="hint">Encoder controls apply to the Encode batch. Batch processing defaults affect inheriting files; the inspector contains this file's overrides. App Settings saves defaults for future batches. Existing drafts adopt saved defaults explicitly, and prepared, queued or running snapshots never change through navigation.</p><p class="hint">Range, resolution, audio and HDR choices are requests subject to main validation. Read the resulting file status and effective output; an available field does not prove an executable route.</p></details><details><summary>Generated sources and quality</summary><p class="hint">Generated outputs remain excluded unless you deliberately authorize specific files for re-encoding. Each further lossy generation can reduce quality. Filtering or selecting a file does not grant that permission.</p><p class="hint">Quality numbers are encoder-specific. Matching CRF/CQ values do not imply matching perceptual quality. Tested Default and Archive Quality populate the ordinary editable controls; inspect their additional options.</p></details><details><summary>Saved output, retained work and private history</summary><p class="hint">A file is saved only after validation, source checks and protected publication. Retained temporary work is a separate outcome. Use only the output actions offered for that exact result.</p><p class="hint">History can contain private paths and metadata. Preview selected redacted records before sharing. Settings resets preserve original media and completed outputs.</p></details></section>
-      <section class="panel" aria-labelledby="help-heading"><div class="section-heading"><h2 id="help-heading">Runtime and local workflow</h2><button id="runtime-refresh" class="subtle" type="button">Refresh runtime information</button></div>
-        <p class="hint">Versions below are reported by this running application. Refreshing this page reads recorded runtime information; it does not launch encoder tests.</p>
-        <p id="runtime-status" class="hint" role="status">Open Help to read runtime information.</p><p id="runtime-error" class="attention-warning" role="alert" hidden></p><dl id="runtime-information" class="runtime-information"></dl>
-        <details><summary>Media executable locations</summary><p id="runtime-locations" class="path-box"></p></details>
+      <div id="help-topics">
+      <div class="section-heading support-heading"><h2>Help</h2><button id="help-open-about" class="subtle" type="button" aria-controls="about-panel">About FFmpeg Encoder</button></div>
+      <section class="panel" aria-labelledby="workflow-help-heading"><h2 id="workflow-help-heading">Using the workbench</h2><ol class="workflow-steps"><li>Choose files or a folder, then choose an output folder in Encode. Codec/backend, native preset and exact quality remain directly editable.</li><li>Prepare the batch to inspect effective settings and file eligibility. Use Inspect for a file's preservation notices, generated-output identity, processing overrides and resolved FFmpeg arguments.</li><li>Review selected files beside Start, including files hidden by filtering or collapse. File focus is independent of batch membership.</li><li>Start eligible selected files. Current Jobs follows the queue, measured progress and cancellation. History keeps past records without resuming work.</li></ol><details><summary>Settings scope and preparation</summary><p class="hint">Encoder controls apply to the Encode batch. Batch processing defaults affect inheriting files; the inspector contains this file's overrides. App Settings saves defaults for future batches. Existing drafts adopt saved defaults explicitly, and prepared, queued or running snapshots never change through navigation.</p><p class="hint">Range, resolution, audio and HDR choices are requests subject to main validation. Read the resulting file status and effective output; an available field does not prove an executable route.</p></details><details><summary>Generated sources and quality</summary><p class="hint">Generated outputs remain excluded unless you deliberately authorize specific files for re-encoding. Each further lossy generation can reduce quality. Filtering or selecting a file does not grant that permission.</p><p class="hint">Quality numbers are encoder-specific. Matching CRF/CQ values do not imply matching perceptual quality. Tested Default and Archive Quality populate the ordinary editable controls; inspect their additional options.</p></details><details><summary>Saved output, retained work and private history</summary><p class="hint">A file is saved only after validation, source checks and protected publication. Retained temporary work is a separate outcome. Use only the output actions offered for that exact result.</p><p class="hint">History can contain private paths and metadata. Preview selected redacted records before sharing. Settings resets preserve original media and completed outputs.</p></details></section>
+      <section class="panel" aria-labelledby="keyboard-help-heading">
+        <h2 id="keyboard-help-heading">Keyboard reference</h2>
+        <dl class="keyboard-reference"><div><dt>Tab / Shift+Tab</dt><dd>Move among controls.</dd></div><div><dt>Arrow keys, Home, End</dt><dd>Move focus across workspace tabs.</dd></div><div><dt>Enter / Space</dt><dd>Activate the focused tab or button.</dd></div><div><dt>Down arrow</dt><dd>Focus an open encoder explanation from its information control.</dd></div><div><dt>Escape</dt><dd>Close an explanation or Files drawer and restore focus.</dd></div><div><dt>Ctrl+C</dt><dd>Copy selected text, including a reviewed redacted export.</dd></div></dl>
+        <button id="help-open-history" class="subtle" type="button">Open saved activity</button>
+      </section>
+      </div>
+      <section id="about-panel" class="panel about-panel" aria-labelledby="help-heading" hidden>
+        <div class="section-heading"><div><h2 id="help-heading" tabindex="-1">About FFmpeg Encoder</h2><p class="hint">Regular development build</p></div><button id="about-back" type="button" class="subtle">Back to Help</button></div>
+        <dl class="about-identity"><div><dt>Application</dt><dd id="about-app-version">—</dd></div><div><dt>FFmpeg</dt><dd id="about-ffmpeg-version">—</dd></div><div><dt>FFprobe</dt><dd id="about-ffprobe-version">—</dd></div></dl>
+        <details id="about-build"><summary>Build and runtime details</summary>
+          <button id="runtime-refresh" class="subtle" type="button">Refresh runtime information</button>
+          <p id="runtime-status" class="hint" role="status">Reading runtime information…</p><p id="runtime-error" class="attention-warning" role="alert" hidden></p><dl id="runtime-information" class="runtime-information"></dl>
+          <details><summary>Media executable locations</summary><p id="runtime-locations" dir="ltr" data-i18n-raw class="path-box"></p></details>
+        </details>
+        <details id="about-notices"><summary>Credits and notices</summary>
+          <div class="about-credits">
+            <section><h3>Project and artwork</h3><dl>
+              <dt>FFmpeg Encoder contributors</dt><dd>Windows workbench · ISC</dd>
+              <dt>Gauge</dt><dd>Original FFmpeg Encoder artwork · ISC</dd>
+              <dt>FFmpeg project</dt><dd>Paired FFmpeg and ffprobe tools · GPL-3.0-or-later Windows build</dd>
+            </dl></section>
+            <section><h3>Third-party acknowledgments</h3><dl>
+              <dt>VideoLAN and the dav1d authors</dt><dd>Named in the bundled dav1d notice.</dd>
+              <dt>Alliance for Open Media</dt><dd>Named in the bundled SVT-AV1 notice.</dd>
+              <dt>Jean-loup Gailly and Mark Adler</dt><dd>Named in the bundled zlib notice.</dd>
+            </dl></section>
+          </div>
+        </details>
       </section>
     </div>
 
-    <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
-    <footer><span>FFmpeg Encoder</span><span>Local processing · Originals preserved</span></footer>
+     </div>
+    </div>
+    <footer id="workbench-footer" class="workbench-footer" hidden><span id="workbench-footer-status"></span><button id="workbench-open-activity" type="button">Activity</button></footer>
+    <div id="peer-operation-bar" class="peer-operation-bar" aria-label="Other active operation" hidden>
+       <div><p id="peer-operation-name"></p><p id="peer-operation-metrics" class="hint"></p></div>
+       <div class="action-row"><button id="view-peer-operation" class="subtle" type="button">View operation</button><button id="cancel-peer-operation" class="danger" type="button">Cancel operation</button></div>
+     </div>
+     <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
+    <dialog id="advanced-encoding-dialog" class="workbench-dialog advanced-encoding-dialog" aria-labelledby="advanced-encoding-heading">
+      <div class="advanced-dialog-surface">
+        <header class="workbench-dialog-header">
+          <div><h2 id="advanced-encoding-heading" tabindex="-1">Advanced Encode</h2><p class="hint">Batch encoder settings</p></div>
+          <button id="close-advanced-encoding" class="subtle" type="button">Back to files</button>
+        </header>
+        <div class="advanced-panes">
+          <section id="advanced-controls-panel" class="advanced-pane" aria-labelledby="advanced-controls-heading">
+            <h3 id="advanced-controls-heading">Encoder controls</h3>
+            <div id="advanced-controls-slot" class="advanced-controls-slot settings-grid"></div>
+          </section>
+          <section id="advanced-options-panel" class="advanced-pane" aria-labelledby="advanced-options-heading">
+            <h3 id="advanced-options-heading">Exact video options</h3>
+            <p class="hint">Encoder contribution · Read-only</p>
+            <div class="advanced-options-table"><table><thead><tr><th scope="col">Option</th><th scope="col">Value</th></tr></thead><tbody id="advanced-options-rows"></tbody></table><p id="advanced-options-empty" class="hint">Choose valid settings to inspect encoder options.</p></div>
+            <p class="hint">Source and profile determine bit depth.</p>
+            <p class="hint">Prepare a file to inspect its complete arguments.</p>
+          </section>
+        </div>
+        <div id="advanced-capability-panel" class="advanced-capability-panel"></div>
+      </div>
+    </dialog>
+    <dialog id="file-details-dialog" class="workbench-dialog file-details-dialog" aria-labelledby="file-details-heading">
+      <div class="file-details-surface">
+        <header class="workbench-dialog-header"><h2 id="file-details-heading">Files and readiness</h2><button id="close-file-details-header" class="subtle overlay-close-icon" type="button" aria-label="Close details">×</button></header>
+        <div id="file-details-body" class="file-details-body"><section id="file-readiness-peer" class="file-readiness-peer" hidden><h3 id="file-readiness-peer-name" dir="auto"></h3><p id="file-readiness-peer-reason" class="hint"></p></section></div>
+        <footer class="workbench-dialog-footer"><button id="close-file-details" class="subtle" type="button">Close details</button></footer>
+      </div>
+    </dialog>
+    <div id="control-help-display" class="workbench-info-card" role="dialog" aria-labelledby="control-help-title" popover="manual" hidden>
+      <div class="workbench-dialog-header"><h3 id="control-help-title"></h3><button id="close-control-help" class="subtle overlay-close-icon" type="button" aria-label="Close">×</button></div>
+      <button id="control-help-action" class="subtle info-card-action" type="button" hidden>Open resolution picker</button>
+    </div>
   </main>
 </body>
 </html>

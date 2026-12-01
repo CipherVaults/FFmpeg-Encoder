@@ -1,8 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, session, protocol, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, session, protocol, shell, nativeTheme } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { EncoderService } = require('./src/encoder-service.cjs');
+const { WorkspaceCoordinator } = require('./src/workspace-coordinator.cjs');
+const { WorkspaceToolPool } = require('./src/workspace-tool-pool.cjs');
+const { WorkspaceStorageMonitor } = require('./src/workspace-storage-monitor.cjs');
 const { checkVendorCapabilities } = require('./src/vendor-capabilities.cjs');
 const { OutputAccess } = require('./src/output-access.cjs');
 const { createOperationControls } = require('./src/operation-controls.cjs');
@@ -25,6 +28,11 @@ let window;
 let service;
 let ipcRegistration;
 let appearance;
+let language;
+let nativeMessages;
+function dialogText(text) {
+  return nativeMessages?.[language?.snapshot().language]?.[text] ?? text;
+}
 let appearanceSaveFailed = false;
 let exitAllowed = false;
 let closePrompt = false;
@@ -44,6 +52,7 @@ function closeAdmission() {
   // the service's busy flag. An unresolved Keep/Cancel prompt is not a close.
   ipcRegistration?.closeAdmission();
   appearance?.closeAdmission();
+  language?.closeAdmission();
   service?.closeAdmission?.();
 }
 
@@ -62,6 +71,7 @@ function finishShutdown() {
       // already admitted (picker, output action, rejection diagnostic, etc.).
       ['IPC_DRAIN_FAILED', () => ipcRegistration?.whenIdle()],
       ['OPERATION_RESOURCES_CLOSE_FAILED', () => service?.closeOperationResources?.()],
+      ['LANGUAGE_FLUSH_FAILED', () => language?.flush()],
       ['APPEARANCE_FLUSH_FAILED', async () => {
         await appearance?.flush();
         if (appearanceSaveFailed) throw new Error('The last requested appearance change was not confirmed saved.');
@@ -96,12 +106,20 @@ function finishShutdown() {
   return shutdownPromise;
 }
 
-const appearanceBackground = theme => theme === 'light' ? '#f7f7f4' : '#101318';
+const appearanceBackground = theme => ({ dark: '#0e0f12', light: '#f7f7f4', classic: '#c0c0c0' })[theme];
+const regularTitleBarOverlay = theme => ({
+  color: theme === 'classic' ? '#1d2024' : appearanceBackground(theme),
+  symbolColor: theme === 'light' ? '#212922' : '#edf0f4',
+  height: 42,
+});
 function applyNativeAppearance(theme) {
   // Electron's app-local theme source controls native dialogs/chrome only; no
   // operating-system setting or media/processing state is changed here.
-  nativeTheme.themeSource = theme;
-  if (window && !window.isDestroyed()) window.setBackgroundColor(appearanceBackground(theme));
+  nativeTheme.themeSource = theme === 'classic' ? 'light' : theme;
+  if (window && !window.isDestroyed()) {
+    window.setBackgroundColor(appearanceBackground(theme));
+    window.setTitleBarOverlay(regularTitleBarOverlay(theme));
+  }
 }
 
 const appearanceFacade = {
@@ -136,8 +154,8 @@ function startupFailed(error) {
     await service?.recordIncident({ stage: 'startup', reason: 'STARTUP_FAILED', severity: 'error',
       message: error.message, context: { code: error.code || null } });
     if (!rendererLost && !quitDuringStartup && !shutdownComplete) {
-      const options = { type: 'error', title: 'FFmpeg Encoder could not start',
-        message: 'FFmpeg Encoder could not start', detail: error.message, buttons: ['Close'], noLink: true };
+      const options = { type: 'error', title: dialogText('FFmpeg Encoder could not start'),
+        message: dialogText('FFmpeg Encoder could not start'), detail: error.message, buttons: [dialogText('Close')], noLink: true };
       if (window && !window.isDestroyed()) await dialog.showMessageBox(window, options);
       else if (app.isReady()) await dialog.showMessageBox(options);
       else dialog.showErrorBox(options.title, options.detail);
@@ -176,6 +194,7 @@ try {
 
 async function createWindow() {
   let nativeFilesFailure = null;
+  let batchResults;
   if (linuxUnifiedCandidate) {
     const { createLinuxUnifiedShell } = require('./linux-blue/product-linux-unified-shell.cjs');
     service = await createLinuxUnifiedShell({
@@ -226,15 +245,36 @@ async function createWindow() {
     nativeFilesFailure = nativeRefusal(error);
   }
   if (nativeFiles) assertProductionNativeFileControls(nativeFiles);
-  service = new EncoderService({ ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, runtimeIdentity, stateDir,
-    ...createOperationControls({ runtime, stateDir }),
-    ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities,
-    outputAccess: new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) }) });
+  const toolPool = new WorkspaceToolPool();
+  const workspaceStorage = new WorkspaceStorageMonitor();
+  const encodeRun = toolPool.runner('encode');
+  const remuxRun = toolPool.runner('remux');
+  const controls = createOperationControls({ runtime, stateDir, run: encodeRun });
+  let evidenceStore;
+  const sharedEvidence = () => evidenceStore ||= Promise.resolve().then(controls.operationStorage)
+    .catch(error => { evidenceStore = null; throw error; });
+  const outputAccess = new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) });
+  const common = { ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, runtimeIdentity, stateDir, outputAccess, workspaceStorage };
+  const encode = new EncoderService({ ...common, ...controls, run: encodeRun, operationStorage: sharedEvidence,
+    ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities, batchResults: true });
+  batchResults = encode.batchResults;
+  const remux = new EncoderService({ ...common, ...createOperationControls({ runtime, stateDir, run: remuxRun }), run: remuxRun, operationStorage: sharedEvidence,
+    preferences: encode.preferences, rememberFolders: false, appSettings: encode.appSettings, diagnostics: encode.diagnostics, batchResults,
+    provenanceJournal: encode.provenanceJournal, inspectionCacheOwner: async signal => {
+      await encode.initializeInspectionCache(signal);
+      return { cache: encode.inspectionCache, warning: encode.cacheWarning };
+    } });
+  service = new WorkspaceCoordinator({ encode, remux, toolPool, storage: workspaceStorage });
   }
   await service.initializeDiagnostics();
   if (quitDuringStartup) { await finishShutdown(); return; }
   if (nativeFilesFailure) await service.recordIncident({ stage: 'startup', reason: 'NATIVE_FILE_COMPOSITION_FAILED', severity: 'warning',
     context: { nativePrivate: nativeFilesFailure.nativePrivate } });
+  const { LanguageSettings } = require('./src/language-settings.cjs');
+  nativeMessages = require('./ui/locale-catalog.js').messages;
+  language = new LanguageSettings({ directory: stateDir });
+  await language.load();
+  if (quitDuringStartup || shutdownComplete) { await finishShutdown(); return; }
   appearance = new AppearanceSettings({ directory: stateDir });
   const initialAppearance = await appearance.load();
   // Quitting while the app-owned preference is loading must not create a late
@@ -249,9 +289,11 @@ async function createWindow() {
   appSession.on('will-download', event => event.preventDefault());
   registerLocalProtocol(appSession.protocol, uiRoot);
   appSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !resolveAsset(details.url, details.method) }));
+  Menu.setApplicationMenu(null);
   window = new BrowserWindow({
     width: 1100, height: 800, minWidth: 640, minHeight: 480,
-    backgroundColor: appearanceBackground(initialAppearance.theme), title: 'FFmpeg Encoder', autoHideMenuBar: true,
+    backgroundColor: appearanceBackground(initialAppearance.theme), title: 'FFmpeg Encoder',
+    titleBarStyle: 'hidden', titleBarOverlay: regularTitleBarOverlay(initialAppearance.theme),
     icon: path.join(root, 'assets', 'app-icon', 'app-icon.ico'),
     webPreferences: {
       preload: path.join(root, 'preload.js'), session: appSession,
@@ -263,7 +305,7 @@ async function createWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-frame-navigate', event => event.preventDefault());
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  ipcRegistration = registerIpc({ ipcMain, window, service, appearance: appearanceFacade, dialog, entryUrl });
+  ipcRegistration = registerIpc({ ipcMain, window, service, appearance: appearanceFacade, language, dialogText, dialog, entryUrl, batchResults });
   service.on('update', snapshot => {
     if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('encoder:update', snapshot);
   });
@@ -274,9 +316,9 @@ async function createWindow() {
     closePrompt = true;
     try {
       const choice = await dialog.showMessageBox(window, {
-        type: 'question', title: 'An operation is active',
-        message: 'Keep the application open, or cancel the current work and exit?',
-        buttons: ['Keep application open', 'Cancel work and exit'], defaultId: 0, cancelId: 0, noLink: true,
+        type: 'question', title: dialogText('An operation is active'),
+        message: dialogText('Keep the application open, or cancel the current work and exit?'),
+        buttons: [dialogText('Keep application open'), dialogText('Cancel work and exit')], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (choice.response === 1 && !window.isDestroyed()) {
         closeAdmission();

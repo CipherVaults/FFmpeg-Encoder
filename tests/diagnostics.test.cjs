@@ -326,8 +326,8 @@ test('a reparse-point directory reported by lstat cannot redirect journal creati
   // UNKNOWN. Exercise the reparse decision explicitly without claiming an
   // OS-created junction fixture; the ordinary-directory replacement is real.
   await fs.mkdir(h.directory);
-  const io = { ...fs, lstat: async filename => {
-    const stat = await fs.lstat(filename);
+  const io = { ...fs, lstat: async (filename, options) => {
+    const stat = await fs.lstat(filename, options);
     if (filename === h.directory) stat.isSymbolicLink = () => true;
     return stat;
   } };
@@ -339,6 +339,7 @@ test('a reparse-point directory reported by lstat cannot redirect journal creati
 
 test('replaced namespace identity blocks subsequent writes into a new ordinary directory', async t => {
   const h = await fixture(t), journal = h.open(); const start = await journal.startSession();
+  assert.equal(start.persisted, true);
   const saved = path.join(h.app, 'saved-diagnostics'); await fs.rename(h.directory, saved); await fs.mkdir(h.directory);
   const result = await journal.append(event());
   assert.equal(result.persisted, false); assert.equal(result.status.lastFailure.code, 'DIAGNOSTIC_PATH_CHANGED');
@@ -346,6 +347,45 @@ test('replaced namespace identity blocks subsequent writes into a new ordinary d
   assert.equal((await fs.readdir(path.join(saved, 'events'))).length, 1);
   assert.equal(journal.snapshot().sessionId, start.sessionId);
 });
+
+for (const withChildren of [false, true]) {
+  const replacement = withChildren ? 'populated' : 'empty';
+  test(`distinct 64-bit directory IDs refuse the ${replacement} replacement despite Number rounding`, async t => {
+    const h = await fixture(t), saved = path.join(h.app, 'saved-diagnostics');
+    const dirIds = new Map([h.directory, h.events, h.stderr].map((name, i) => [name, (1n << 54n) + BigInt(4 + i * 8)]));
+    assert.ok([...dirIds.values()].every(ino => Number(ino) === Number(ino + 1n)));
+    const attemptedWrites = [];
+    let replaced = false;
+    const io = { ...fs,
+      async lstat(filename, options) {
+        const stat = await fs.lstat(filename, options), ino = dirIds.get(filename);
+        if (ino !== undefined) {
+          const exact = replaced ? ino + 1n : ino;
+          stat.ino = options?.bigint ? exact : Number(exact);
+        }
+        return stat;
+      },
+      async open(filename, flags, ...options) {
+        if (replaced && flags === 'wx') attemptedWrites.push(filename);
+        return fs.open(filename, flags, ...options);
+      },
+    };
+    const journal = h.open({ io }), start = await journal.startSession();
+    assert.equal(start.persisted, true);
+    await fs.rename(h.directory, saved);
+    await fs.mkdir(h.directory);
+    const expectedNames = withChildren ? ['events', 'stderr'] : [];
+    for (const name of expectedNames) await fs.mkdir(path.join(h.directory, name));
+    replaced = true;
+    const result = await journal.append(event());
+    assert.equal(result.persisted, false, 'Replacement must be refused even if the expected child directories exist');
+    assert.equal(result.status.lastFailure.code, 'DIAGNOSTIC_PATH_CHANGED');
+    assert.deepEqual(attemptedWrites, []);
+    assert.deepEqual((await fs.readdir(h.directory)).sort(), expectedNames);
+    for (const name of expectedNames) assert.deepEqual(await fs.readdir(path.join(h.directory, name)), []);
+    assert.deepEqual(await fs.readdir(path.join(saved, 'events')), [start.eventId + '.json']);
+  });
+}
 
 test('publication and sync failures are truthful, preserve prior records, and allow explicit retry', async t => {
   const h = await fixture(t); let broken = true;
@@ -481,8 +521,8 @@ test('recovery bounds actual bytes when files grow after storage accounting and 
   const third = await writer.append({ ...event('THIRD'), message: 'z'.repeat(1800) });
   await writer.closeSession();
   const reads = new Map();
-  const io = { ...fs, lstat: async filename => {
-    const stat = await fs.lstat(filename);
+  const io = { ...fs, lstat: async (filename, options) => {
+    const stat = await fs.lstat(filename, options);
     if (path.dirname(filename) === h.events) {
       const count = (reads.get(filename) || 0) + 1; reads.set(filename, count);
       // Simulate the size race between accounting and opening each record,

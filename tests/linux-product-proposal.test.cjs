@@ -289,7 +289,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/media.cjs': [26830,'d11d4030e2148dca3d2ac50a146b853ac7e7078acf80fd494fb15d51612c44e6'],
    'src/capabilities.cjs': [13680,'7fa55d1dbdcf25352bf1fc686b31ce4a407feba78f596a61c900b41cdf984ca4'],
    'src/operation-controls.cjs': [18579,'a549ebd4d48b4cbc4621bd640858df2a3de3ae7de6b19e0645e9cfa0bf2f6208'],
-   'src/diagnostics.cjs': [49443,'614c6554b038384d83f82953ec86a2d789f56c6d313b5c1fab05c2d14c37bc6e'],
+   'src/diagnostics.cjs': [49557,'401a64f88efe7b070ce286ad8691b96865bd8fafb6db650576101acb29ee3bf4'],
  };
  // The ARIA-only source review changes the shared Windows catalog identity.
  // Preserve the exact earlier Workbench pin and the historical producer map.

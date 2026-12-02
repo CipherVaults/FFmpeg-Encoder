@@ -189,10 +189,11 @@ class DiagnosticJournal {
     const parent = path.dirname(directory);
     if (parent !== directory) await this.#guard(parent);
     let stat;
-    try { stat = await this.io.lstat(directory); }
+    // Number-mode Stats can round distinct filesystem IDs to the same value.
+    try { stat = await this.io.lstat(directory, { bigint: true }); }
     catch (error) {
       if (!create || error.code !== 'ENOENT') throw error;
-      await this.io.mkdir(directory); stat = await this.io.lstat(directory);
+      await this.io.mkdir(directory); stat = await this.io.lstat(directory, { bigint: true });
     }
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw fail('UNSAFE_DIAGNOSTIC_PATH', 'Diagnostic directories must not be links or reparse aliases.');
     const prior = this.#directories.get(directory);

@@ -129,8 +129,8 @@ const SOURCE_PINS = {
     "sha256": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7"
   },
   "src/diagnostics.cjs": {
-    "bytes": 49443,
-    "sha256": "614c6554b038384d83f82953ec86a2d789f56c6d313b5c1fab05c2d14c37bc6e"
+    "bytes": 49557,
+    "sha256": "401a64f88efe7b070ce286ad8691b96865bd8fafb6db650576101acb29ee3bf4"
   },
   "src/encode-operation.cjs": {
     "bytes": 79017,

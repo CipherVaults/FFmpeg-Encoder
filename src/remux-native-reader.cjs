@@ -1,20 +1,24 @@
 'use strict';
-// Metadata only, random access. Never open a media file for writing. Payload
-// extents are skipped, not read into a buffer or used as an atom scanner.
+// Native parsing uses exact metadata extents. Never open a media file for
+// writing or use coded payload as an atom scanner.
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
+const { setImmediate: yieldToEventLoop } = require('node:timers/promises');
 const { ToolError } = require('./process-runner.cjs');
 const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { INVENTORY } = require('./remux-native-inventory.cjs');
 const ISO_TYPES=new Set(INVENTORY.filter(r=>r.container==='isobmff').map(r=>r.atom).filter(Boolean));
 const FIELDS = ['dev','ino','size','nlink','mtimeNs','ctimeNs','birthtimeNs'];
+const MATROSKA_READ_AHEAD_BYTES = 64 * 1024;
+const MATROSKA_READ_BATCH = 1024;
 const need = (v, text) => { if (!v) throw new ToolError('REMUX_NATIVE_STRUCTURE', text); };
 async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent}) {
   need(Number.isSafeInteger(maxRecords)&&maxRecords>0&&Number.isSafeInteger(maxRecords*256+8388608), 'Invalid native metadata budget.');
   need(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&Number.isSafeInteger(Date.now()+timeoutMs), 'Invalid native metadata deadline.');
   if (completeContent !== undefined) need(['matroska', 'isobmff'].includes(family) && completeContent && identity?.canonicalPath === file
     && [completeContent.maxBytes, completeContent.maxElements, completeContent.maxNodes]
-      .every(value => Number.isSafeInteger(value) && value > 0),
+      .every(value => Number.isSafeInteger(value) && value > 0)
+    && (completeContent.matroskaReadAhead !== true || family === 'matroska'),
     'A complete native observation needs a bound identity and a finite file size.');
   const deadline=Date.now()+timeoutMs,limit=maxRecords*256+8388608;
   const stop=()=>{if(signal?.aborted)throw new ToolError('CANCELLED','Native metadata inspection cancelled.');
@@ -26,10 +30,29 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
     if (completeContent && (!before.dev || !before.ino || before.size > BigInt(completeContent.maxBytes))) {
       throw new ToolError('REMUX_NATIVE_CONTENT_LIMIT', 'The complete native content read exceeds its bound or the file has no reliable identity.');
     }
+    const fileBytes = Number(before.size);
     let bytesRead=0,count=0;const nodes=[],seenTypes=new Set();
     const typeCounts = completeContent ? new Map() : undefined;
-    async function read(at,n){stop();need(Number.isSafeInteger(at)&&Number.isSafeInteger(n)&&at>=0&&n>=0&&n<=65536&&at+n<=Number(before.size)
-      &&(bytesRead+=n)<=limit,'Native metadata byte/extent budget exceeded.');const b=Buffer.alloc(n);for(let p=0;p<n;){const r=await handle.read(b,p,n-p,at+p);stop();need(r.bytesRead>0,'Truncated native metadata.');p+=r.bytesRead;}return b;}
+    async function readExtent(buffer, start, length) {
+      let offset = 0;
+      while (offset < length) {
+        const { bytesRead: fetched } = await handle.read(buffer, offset, length - offset, start + offset);
+        stop();
+        need(fetched > 0, 'Truncated native metadata.');
+        offset += fetched;
+      }
+    }
+    function chargeMetadataRead(at, length) {
+      stop();
+      need(Number.isSafeInteger(at) && Number.isSafeInteger(length) && at >= 0 && length >= 0 && length <= 65536
+        && at + length <= fileBytes && (bytesRead += length) <= limit, 'Native metadata byte/extent budget exceeded.');
+    }
+    async function read(at, length) {
+      chargeMetadataRead(at, length);
+      const bytes = Buffer.alloc(length);
+      await readExtent(bytes, at, length);
+      return bytes;
+    }
     const add=(type,body,end,path,parent)=>{
       need(++count<=(completeContent?.maxNodes ?? maxRecords*16+8192),'Native metadata element count exceeded.');
       if (family === 'isobmff' && completeContent) {
@@ -83,7 +106,42 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
         need(++elements <= completeContent.maxElements, 'The complete file exceeds its native element limit.');
         seenTypes.add(type); typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
       } } : seenTypes;
-      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:Number(before.size),maxRecords,read,add,seenTypes:seen,stop,seekRecords});
+      let walkRead = read;
+      if (completeContent?.matroskaReadAhead === true) {
+        const page = Buffer.alloc(Math.min(fileBytes, MATROSKA_READ_AHEAD_BYTES));
+        let pageStart = -1, pageEnd = -1, remaining = fileBytes, readsSinceYield = 0;
+        // The parser still sees only the charged extent. Bound physical
+        // read-ahead to one file's worth of bytes even if the walk revisits pages.
+        walkRead = async (at, length) => {
+          chargeMetadataRead(at, length);
+          if (++readsSinceYield === MATROSKA_READ_BATCH) {
+            readsSinceYield = 0;
+            await yieldToEventLoop();
+            stop();
+          }
+          const bytes = Buffer.alloc(length);
+          const end = at + length;
+          for (let offset = at; offset < end;) {
+            if (offset < pageStart || offset >= pageEnd) {
+              const start = Math.floor(offset / page.length) * page.length;
+              const pageLength = Math.min(page.length, fileBytes - start);
+              if (pageLength > remaining) {
+                await readExtent(bytes.subarray(offset - at), offset, end - offset);
+                break;
+              }
+              remaining -= pageLength;
+              await readExtent(page, start, pageLength);
+              pageStart = start;
+              pageEnd = start + pageLength;
+            }
+            const next = Math.min(end, pageEnd);
+            page.copy(bytes, offset - at, offset - pageStart, next - pageStart);
+            offset = next;
+          }
+          return bytes;
+        };
+      }
+      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:fileBytes,maxRecords,read:walkRead,add,seenTypes:seen,stop,seekRecords});
     }
     else need(false,'Unknown native metadata family.');
     let contentSha256;

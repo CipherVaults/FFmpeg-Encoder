@@ -31,7 +31,7 @@ const { inspectInput, inspectMetadata, finishInspection, parseProbeJson, validat
 const { rangeLimitUs } = require('./operation-contract.cjs');
 const { checkCapabilities } = require('./capabilities.cjs');
 const { projectVendorCapabilities, failedVendorCapabilities } = require('./vendor-capabilities.cjs');
-const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
+const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, copyStageWithReplacedTail, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
 const { createOutputId, classifyMarker, historicalSuffix, ProvenanceJournal, generationDescriptionOf } = require('./provenance.cjs');
 const { BatchResultHistory } = require('./batch-result-history.cjs');
 const { readFileStamp, readSourceIdentity, sameStamp, sameIdentity, assertIdentityMatches, assessCompletedSource } = require('./source-identity.cjs');
@@ -45,6 +45,8 @@ const { Preferences } = require('./preferences.cjs');
 const { DiagnosticJournal } = require('./diagnostics.cjs');
 const { AppSettings } = require('./app-settings.cjs');
 const { OperationDraft } = require('./operation-draft.cjs');
+const { recheckSource: recheckObsMp4Source, planRestoration: planObsMp4Restoration,
+  requirePublication: requireObsMp4Publication } = require('./remux-obs-mp4.cjs');
 const { OBS_METHOD, requireObsPublication } = require('./remux-obs-copy.cjs');
 const { assertOutsideStage, inputEntries, intakeOptions, selectedInputFiles } = require('./workbench-intake.cjs');
 const { prepareRemuxItem, setRemuxOmissions, setRemuxAudioChoices, requireRemuxGrants,
@@ -777,11 +779,11 @@ class EncoderService extends EventEmitter {
   }
 
   preferencesSnapshot() {
-    const { profileId, settingsByProfile, notices } = this.preferences.snapshot();
+    const { profileId, settingsByProfile, encodeResolution, notices } = this.preferences.snapshot();
     const capability = catalogCapability(this.capabilityResult, profileId);
     if (capability && !capability.available) notices.push(`${capability.label} remains selected but is unavailable: ${capability.reason || 'The encoder could not initialize on this computer.'}`);
     return clone({ inputFolder: this.rememberedFolders.input, outputFolder: this.rememberedFolders.output,
-      profileId, settingsByProfile, notices });
+      profileId, settingsByProfile, ...(encodeResolution !== undefined ? { encodeResolution } : {}), notices });
   }
 
   async getPreferences() {
@@ -794,9 +796,21 @@ class EncoderService extends EventEmitter {
     const settings = catalogSettings(request);
     return this.mutatePreferences(async () => {
       await this.initializePreferences();
-      await this.preferences.saveSettings(settings);
+      const saved = await this.preferences.saveSettings(settings);
       this.invalidatePreparedEncoding();
-      return this.preferencesSnapshot();
+      return { ...this.preferencesSnapshot(), persisted: saved?.persisted };
+    });
+  }
+
+  async rememberEncodeResolution(request) {
+    objectKeys(request, ['resolution']);
+    const field = Object.getOwnPropertyDescriptor(request, 'resolution');
+    if (!field.enumerable || !Object.hasOwn(field, 'value')) throw fail('INVALID_REQUEST', 'Expected a plain Encode resolution choice.');
+    const resolution = field.value;
+    return this.mutatePreferences(async () => {
+      await this.initializePreferences();
+      const saved = await this.preferences.rememberEncodeResolution(resolution);
+      return { ...this.preferencesSnapshot(), persisted: saved?.persisted };
     });
   }
 
@@ -830,9 +844,9 @@ class EncoderService extends EventEmitter {
     if (!catalogProfile(request.profileId)) throw fail('INVALID_SETTINGS', 'Choose a supported encoding profile.');
     return this.mutatePreferences(async () => {
       await this.initializePreferences();
-      await this.preferences.resetProfile(request.profileId);
+      const saved = await this.preferences.resetProfile(request.profileId);
       this.invalidatePreparedEncoding();
-      return this.preferencesSnapshot();
+      return { ...this.preferencesSnapshot(), persisted: saved?.persisted };
     });
   }
 
@@ -2096,7 +2110,7 @@ class EncoderService extends EventEmitter {
               auxiliaryDirectory, signal, evidenceReserveBytes: qualified ? costLimits.evidenceReserveBytes : 0,
               remux: entry.remux ? { outputReserveBytes: costLimits.outputReserveBytes,
                 evidenceReserveBytes: costLimits.evidenceReserveBytes, maxOutputBytes: qualified.budget.maxOutputBytes,
-                restoration: Boolean(entry.aacTail) } : null });
+                restoration: Boolean(entry.aacTail || entry.obsMp4) } : null });
           }
           const jobSignal = AbortSignal.any([baseJobSignal, ...[ordinaryGuard, workspaceGuard].filter(Boolean).map(guard => guard.signal)]);
           // Review/queued time does not consume an active job's cost envelope.
@@ -2329,6 +2343,10 @@ class EncoderService extends EventEmitter {
             requireVendorArgs(entry);
             await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
           }
+          if (entry.obsMp4) {
+            await recheckObsMp4Source(entry.obsMp4, jobSignal);
+            requireQualification(); notCancelled(jobSignal);
+          }
           if (entry.mkvAacClock) {
             await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
             requireQualification(); notCancelled(jobSignal);
@@ -2364,12 +2382,13 @@ class EncoderService extends EventEmitter {
           setJobStage('output-validation');
           await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_CLOSED' : 'ENCODE_CLOSED', fileId: item.id, invocationId, ...diagnosticStderr(encodeResult), context: { exitCode: 0 } });
           await sealStage(stage);
-          if (entry.aacTail) {
+          if (entry.aacTail || entry.obsMp4) {
             item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
             checkingAacRestoration = true;
             requireQualification(); notCancelled(jobSignal);
             await this.assertSourceMatches(entry, jobSignal, 'before-aac-stage-restoration', 'Source identity changed since the AAC tail was prepared.');
-            const restoration = await planAacTailRestoration({ original: stage, witness: entry.aacTail,
+            const restoration = entry.obsMp4 ? await planObsMp4Restoration(stage, entry.obsMp4, jobSignal, qualified.budget.maxOutputBytes)
+              : await planAacTailRestoration({ original: stage, witness: entry.aacTail,
               sourceIdentity: entry.fingerprint, ...qualified.budget, signal: jobSignal });
             if (restoration) {
               if (restoration.bytes > qualified.budget.maxOutputBytes) throw fail('REMUX_STORAGE', 'The restored stage exceeds the source-derived output budget.');
@@ -2383,7 +2402,11 @@ class EncoderService extends EventEmitter {
               restorationBytes = restoration.bytes;
               if (workspaceGuard) await workspaceGuard.onStage(stage);
               await observeRemuxOutput();
-              await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
+              if (entry.obsMp4) await copyStageWithReplacedTail(stage, muxerStage, {
+                originalIdentity: restoration.originalIdentity, prefixBytes: restoration.prefixBytes, tail: restoration.tail,
+                maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
+                onProgress: completed => advanceRemux('obs-mp4-clock-restoration', completed) });
+              else await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
                 maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
                 onProgress: completed => advanceRemux('aac-tail-restoration', completed) });
               checkingAacRestoration = true;
@@ -2628,6 +2651,11 @@ class EncoderService extends EventEmitter {
             }
             requireQualification();
             notCancelled(jobSignal);
+          }
+          if (entry.obsMp4) {
+            await requireObsMp4Publication(entry.obsMp4, await readSealedStageContent(stage, { signal: jobSignal }),
+              entry.operationEvidence, jobSignal);
+            requireQualification(); notCancelled(jobSignal);
           }
           if (entry.remux && qualified.verificationMethod === OBS_METHOD) {
             const currentStage = await readSealedStageContent(stage, { signal: jobSignal });

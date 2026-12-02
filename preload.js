@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('encoder', Object.freeze({
   getRuntimeInformation: () => invoke('encoder:runtime-information'),
   openCompletedOutput: request => invoke('encoder:open-completed-output', request),
   saveSettings: request => invoke('encoder:save-settings', request),
+  rememberEncodeResolution: request => invoke('encoder:remember-encode-resolution', request),
   resetProfile: request => invoke('encoder:reset-profile', request),
   forgetPreferences: () => invoke('encoder:forget-preferences'),
   clearInspectionCache: () => invoke('encoder:clear-inspection-cache'),
@@ -56,6 +57,18 @@ contextBridge.exposeInMainWorld('encoder', Object.freeze({
   getDiagnosticHistory: request => invoke('encoder:diagnostic-history', request),
   getDiagnosticRecord: request => invoke('encoder:diagnostic-record', request),
   getDiagnosticExportPreview: request => invoke('encoder:diagnostic-export-preview', request),
+  onDrainEncodePreferences: callback => {
+    if (typeof callback !== 'function') throw new TypeError('A preference drain callback is required.');
+    const listener = async (_event, token) => {
+      ipcRenderer.removeListener('encoder:drain-encode-preferences', listener);
+      let persisted = false;
+      try { persisted = await callback() === true; }
+      catch { /* An incomplete drain is reported without carrying raw errors across IPC. */ }
+      try { await invoke('encoder:encode-preferences-drained', token, persisted); }
+      catch { /* Main may have closed admission after its bounded wait. */ }
+    };
+    ipcRenderer.on('encoder:drain-encode-preferences', listener);
+  },
   onUpdate: callback => {
     if (typeof callback !== 'function') throw new TypeError('An update callback is required.');
     const listener = (_event, snapshot) => callback(snapshot);

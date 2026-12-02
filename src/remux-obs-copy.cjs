@@ -28,7 +28,7 @@ function hasObsVideo(probe) {
   return probe.streams?.[0]?.codec_name === 'hevc' && probe.format?.format_name === 'matroska,webm';
 }
 
-function assertObsProbe(probe, maximumBytes = MAX_SOURCE_BYTES) {
+function assertObsProbe(probe, maximumBytes = MAX_SOURCE_BYTES, maximumSeconds = MAX_DURATION_SECONDS) {
   const [video, audio] = probe.streams;
   const shape = (stream, fields) => stream && Object.entries(fields).every(([key, value]) => stream[key] === value)
     && !(stream.side_data_list || []).length && /^SHA256:[a-f0-9]{64}$/.test(stream.extradata_hash || '');
@@ -36,7 +36,7 @@ function assertObsProbe(probe, maximumBytes = MAX_SOURCE_BYTES) {
   need(hasObsVideo(probe) && probe.streams.length === 2 && Array.isArray(probe.chapters) && probe.chapters.length === 0
     && Array.isArray(probe.programs) && probe.programs.length === 0 && Array.isArray(probe.stream_groups) && probe.stream_groups.length === 0
     && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= maximumBytes
-    && duration > 0 && duration <= MAX_DURATION_SECONDS
+    && duration > 0 && duration <= maximumSeconds
     && shape(video, { index: 0, codec_type: 'video', codec_name: 'hevc', profile: 'Main', pix_fmt: 'yuv420p',
       width: 1920, height: 1080, coded_width: 1920, coded_height: 1088, time_base: '1/1000',
       start_pts: 0, avg_frame_rate: '60/1', r_frame_rate: '60/1', color_range: 'tv', color_space: 'bt709',

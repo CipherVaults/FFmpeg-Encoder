@@ -60,8 +60,9 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-v15:2026-12-01:obs-matroska-resolve-quicktime24';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02';
 const { OBS_MKV, OBS_METHOD } = require('./remux-obs-copy.cjs');
+const { ENVELOPE: OBS_MP4, METHOD: OBS_MP4_METHOD } = require('./remux-obs-mp4.cjs');
 // The protected prospective qualification preserved this source shape through
 // the actual 9.1 service, complete packet clocks, native controls and PCM.
 const OBS_MKV_PROOF = 'obs-mkv-prospective:sha256:9f3d394930b8714398ad86eecee9386c93cb788ddb027bee10b6f839b44c2eac';
@@ -164,6 +165,13 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   id: 'full-remux-matroska-obs-hevc-aac-windows-9.1-v1', inputFamily: 'matroska', target: 'matroska',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
   sourceEnvelope: OBS_MKV, verificationMethod: OBS_METHOD, evidenceIds: Object.freeze([OBS_MKV_PROOF]),
+}), Object.freeze({
+  // F-drive qualification candidate. These are component proofs pending the
+  // regular-stock service and desktop runs on this exact catalog.
+  id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1', inputFamily: 'matroska', target: 'mp4',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  sourceEnvelope: OBS_MP4, verificationMethod: OBS_MP4_METHOD,
+  evidenceIds: Object.freeze(['obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3', 'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082']),
 })]);
 
 module.exports = { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID };

@@ -37,6 +37,7 @@ let appearanceSaveFailed = false;
 let exitAllowed = false;
 let closePrompt = false;
 let confirmedCancellation;
+let closePreferenceFailure;
 let root;
 let stateDir;
 let shutdownComplete = false;
@@ -70,6 +71,7 @@ function finishShutdown() {
       // Unregistering prevents new calls but does not settle trusted calls
       // already admitted (picker, output action, rejection diagnostic, etc.).
       ['IPC_DRAIN_FAILED', () => ipcRegistration?.whenIdle()],
+      ['ENCODE_PREFERENCES_FLUSH_FAILED', () => { if (closePreferenceFailure) throw closePreferenceFailure; }],
       ['OPERATION_RESOURCES_CLOSE_FAILED', () => service?.closeOperationResources?.()],
       ['LANGUAGE_FLUSH_FAILED', () => language?.flush()],
       ['APPEARANCE_FLUSH_FAILED', async () => {
@@ -305,14 +307,30 @@ async function createWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-frame-navigate', event => event.preventDefault());
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  ipcRegistration = registerIpc({ ipcMain, window, service, appearance: appearanceFacade, language, dialogText, dialog, entryUrl, batchResults });
+  ipcRegistration = registerIpc({ ipcMain, window, service, appearance: appearanceFacade, language, dialogText, dialog, entryUrl, batchResults, preferenceDrainMs: 3000 });
   service.on('update', snapshot => {
     if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('encoder:update', snapshot);
   });
   window.on('close', async event => {
-    if (exitAllowed || !service.busy) { closeAdmission(); return; }
+    if (exitAllowed) { closeAdmission(); return; }
+    if (closePrompt) { event.preventDefault(); return; }
+    if (!(service.needsCloseConfirmation ?? service.busy)) {
+      const drain = ipcRegistration.drainEncodePreferences();
+      if (!drain) { closeAdmission(); return; }
+      event.preventDefault();
+      closePrompt = true;
+      appearance.closeAdmission();
+      language.closeAdmission();
+      try { await drain; }
+      catch (error) { if (!rendererLost) closePreferenceFailure = error; }
+      finally { closePrompt = false; }
+      if (!rendererLost && !window.isDestroyed()) {
+        exitAllowed = true;
+        window.close();
+      }
+      return;
+    }
     event.preventDefault();
-    if (closePrompt) return;
     closePrompt = true;
     try {
       const choice = await dialog.showMessageBox(window, {

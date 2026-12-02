@@ -17,7 +17,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 
 async function harness({ runtimePending = false, diagnosticsPending = false, resourcesPending = false,
   appearancePending = false, appearanceFlushPending = false, initialTheme = 'dark', initialPersistence = 'saved', diagnosticCloseResult = { persisted: true }, diagnosticCloseError = null,
-  nativeFileComposition = 'production', linuxSwitch = null, toolRunner = null } = {}) {
+  nativeFileComposition = 'production', linuxSwitch = null, toolRunner = null, preferenceDrainMs } = {}) {
   const load = deferred(), drained = deferred(), dialogClosed = deferred();
   const closeChoice = deferred();
   const initialized = deferred(); if (!diagnosticsPending) initialized.resolve();
@@ -148,7 +148,8 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
       flush() {}
     } };
     if (id === './src/appearance.cjs') return { AppearanceSettings: Appearance };
-    if (id === './src/ipc.cjs') return { registerIpc: options => { ipcOptions = options; return registerIpc(options); } };
+    if (id === './src/ipc.cjs') return { registerIpc: options => { ipcOptions = options; return registerIpc({ ...options,
+      ...(preferenceDrainMs ? { preferenceDrainMs } : {}) }); } };
     if (id === './src/local-protocol.cjs') return { ENTRY_URL: 'app://encoder/index.html', resolveAsset() {}, registerLocalProtocol() {} };
     throw new Error('Unexpected dependency: ' + id);
   } }, { filename: 'main.js' });
@@ -441,6 +442,86 @@ test('idle before-quit closes admission synchronously while preserving accepted 
   h.drained.resolve(); await tick(); assert.ok(!h.calls.includes('quit'));
   h.appearanceWrites[0].resolve(h.appearanceSnapshot('light')); await saved; await tick(); await tick();
   assert.equal(h.calls.at(-1), 'quit');
+});
+
+test('normal close drains a pending and a later Encode choice with all job IPC fenced', async () => {
+  const h = await harness();
+  h.lanes[0].getPreferences = async () => ({ settingsByProfile: {} });
+  assert.equal((await h.channel('preferences')()).ok, true);
+  const writes = [], sent = [], first = deferred(), second = deferred();
+  h.window.webContents.send = (channel, token) => { if (channel === 'encoder:drain-encode-preferences') sent.push(token); };
+  h.lanes[0].saveSettings = async ({ quality }) => { writes.push(quality); return quality === 26 ? first.promise : second.promise; };
+  const save = h.channel('save-settings'), ack = h.channel('encode-preferences-drained');
+  const queued = save({ quality: 26 });
+  h.window.close(); h.window.close();
+  assert.equal(sent.length, 1);
+  assert.equal(h.window.isDestroyed(), false);
+  assert.equal(h.isAppearanceClosed(), true);
+  assert.equal(h.calls.includes('busy-dialog'), false);
+  assert.equal((await h.channel('start')({})).error.code, 'SHUTTING_DOWN');
+  assert.equal((await ack('stale', true)).error.code, 'INVALID_REQUEST');
+  assert.deepEqual(writes, [26]);
+  first.resolve({ persisted: true }); assert.equal((await queued).value.persisted, true);
+  const final = save({ quality: 29 });
+  assert.deepEqual(writes, [26, 29]);
+  assert.equal(h.window.isDestroyed(), false);
+  second.resolve({ persisted: true }); assert.equal((await final).value.persisted, true);
+  assert.equal((await ack(sent[0], true)).ok, true);
+  h.drained.resolve(); await tick(); await tick();
+  assert.equal(h.window.isDestroyed(), true);
+  assert.equal(h.calls.includes('ENCODE_PREFERENCES_FLUSH_FAILED'), false);
+  assert.deepEqual(h.calls.filter(value => Array.isArray(value) && value[0] === 'closed'), [['closed', 'completed']]);
+});
+
+test('a picker already open cannot issue a source grant during the preference drain', async () => {
+  const h = await harness(), picker = deferred();
+  h.lanes[0].getPreferences = async () => ({ settingsByProfile: {} });
+  await h.channel('preferences')();
+  h.getIpcOptions().dialog.showOpenDialog = () => { h.calls.push('picker-shown'); return picker.promise; };
+  h.service.registerFolder = () => assert.fail('A closing window cannot issue a folder grant.');
+  const pending = h.channel('input-folder')(); await tick();
+  assert.ok(h.calls.includes('picker-shown'));
+  let token;
+  h.window.webContents.send = (channel, value) => { if (channel === 'encoder:drain-encode-preferences') token = value; };
+  h.window.close(); assert.ok(token);
+  picker.resolve({ canceled: false, filePaths: ['fixture-folder'] });
+  assert.equal((await pending).error.code, 'SHUTTING_DOWN');
+  assert.equal((await h.channel('encode-preferences-drained')(token, true)).ok, true);
+  h.drained.resolve(); await tick(); await tick();
+  assert.equal(h.window.isDestroyed(), true);
+});
+
+test('failed or unresponsive preference acknowledgement permits bounded close and records incomplete saving', async () => {
+  for (const respond of [true, false]) {
+    const h = await harness({ preferenceDrainMs: 15 });
+    h.lanes[0].getPreferences = async () => ({ settingsByProfile: {} });
+    await h.channel('preferences')();
+    let token;
+    h.window.webContents.send = (channel, value) => { if (channel === 'encoder:drain-encode-preferences') token = value; };
+    const ack = h.channel('encode-preferences-drained');
+    h.window.close(); assert.ok(token);
+    if (respond) assert.equal((await ack(token, false)).ok, true);
+    h.drained.resolve();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(h.window.isDestroyed(), true);
+    assert.equal((await ack(token, true)).error.code, 'SESSION_RETIRED');
+    assert.equal(h.calls.filter(reason => reason === 'ENCODE_PREFERENCES_FLUSH_FAILED').length, 1);
+    assert.deepEqual(h.calls.filter(value => Array.isArray(value) && value[0] === 'closed'), [['closed', 'failed']]);
+  }
+});
+
+test('renderer loss interrupts a preference drain and cancels work immediately', async () => {
+  const h = await harness();
+  h.lanes[0].getPreferences = async () => ({ settingsByProfile: {} });
+  await h.channel('preferences')();
+  h.window.close();
+  assert.equal(h.window.isDestroyed(), false);
+  h.window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  assert.ok(h.calls.includes('cancel'));
+  h.drained.resolve(); await tick(); await tick();
+  assert.equal(h.window.isDestroyed(), true);
+  assert.equal(h.calls.includes('ENCODE_PREFERENCES_FLUSH_FAILED'), false);
+  assert.equal(h.calls.filter(reason => reason === 'RENDERER_GONE').length, 1);
 });
 
 test('unconfirmed fulfilled appearance result cannot apply a theme or claim successful shutdown', async () => {

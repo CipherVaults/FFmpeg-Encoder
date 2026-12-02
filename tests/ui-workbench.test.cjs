@@ -882,6 +882,70 @@ test('workbench resolution stages the first Prepare and exposes accessible help'
   assert.equal(h.calls.some(call => call.name === 'saveAppSettings'), false);
 });
 
+test('remembered Encode choices prepare the next and reopened batches and can return to App Settings resolution', async () => {
+  const { PROFILES, ARCHIVE_RECIPE } = require('../src/media.cjs');
+  const archive = ARCHIVE_RECIPE;
+  const nvidia = { ...PROFILES.find(value => value.id === archive.profileId), available: true };
+  const calls = [];
+  let saved = { profileId: archive.profileId, settingsByProfile: { [archive.profileId]: { preset: 'p6', quality: 28, recipeId: archive.id } },
+    encodeResolution: '1080', notices: [], inputFolder: { id: 'in' }, outputFolder: { id: 'out' } };
+  const reopen = () => harness({
+    getCapabilities: async () => ({ profiles: [nvidia], recipes: [{ ...archive, available: true }], versions: {} }),
+    getPreferences: async () => saved,
+    getAppSettings: async () => { const app = defaults(); app.defaults.resolution = '720'; return app; },
+    rememberEncodeResolution: async request => {
+      if (request.resolution === null) delete saved.encodeResolution;
+      else saved.encodeResolution = request.resolution;
+      return saved;
+    },
+    saveSettings: async () => saved,
+    prepareBatch: async request => { calls.push(plain(request)); return { revision: 2 + calls.length, phase: 'ready', items: [], counts: {} }; },
+  });
+  const first = await reopen();
+  const button = first.byId('archive-quality');
+  assert.ok(first.byId('setup-panel').contains(button));
+  assert.equal(first.byId('advanced-encoding-dialog').contains(button), false);
+  assert.equal(button.getAttribute('aria-describedby'), 'archive-tradeoff');
+  assert.match(first.byId('archive-tradeoff').textContent, /Ada and Blackwell.*Lower CQ.*larger files/);
+  assert.match(first.byId('active-recipe').textContent, /active.*modified preset\/quality/);
+  assert.equal(first.byId('workbench-resolution').value, '1080');
+  await first.byId('prepare-batch').click();
+  assert.deepEqual(calls[0].settings, { profileId: archive.profileId, preset: 'p6', quality: 28, recipeId: archive.id });
+  assert.deepEqual(calls[0].batchOverrides, { resolution: '1080' });
+  first.update({ revision: 8, phase: 'completed', batchId: 'last', items: [], counts: {} });
+  await first.byId('new-batch').click();
+  assert.equal(first.byId('workbench-resolution').value, '1080');
+  assert.equal(first.byId('quality').value, '28');
+  const restarted = await reopen();
+  assert.equal(restarted.byId('workbench-resolution').value, '1080');
+  const reset = restarted.byId('workbench-resolution-reset');
+  assert.equal(reset.hidden, false);
+  await reset.click();
+  assert.equal(reset.hidden, true);
+  assert.equal(restarted.document.activeElement.id, 'workbench-resolution');
+  assert.equal(restarted.byId('workbench-resolution').value, '720');
+  await restarted.byId('prepare-batch').click();
+  assert.equal(Object.hasOwn(calls[1], 'batchOverrides'), false);
+  assert.equal(calls[1].settings.recipeId, archive.id);
+  assert.equal(restarted.calls.some(call => ['startBatch', 'saveAppSettings'].includes(call.name)), false);
+});
+
+test('the remembered unavailable Archive recipe stays explicit without enabling Prepare', async () => {
+  const { PROFILES, ARCHIVE_RECIPE } = require('../src/media.cjs');
+  const archive = ARCHIVE_RECIPE;
+  const gpu = { ...PROFILES.find(value => value.id === archive.profileId), available: true };
+  const h = await harness({
+    getCapabilities: async () => ({ profiles: [gpu], recipes: [{ ...archive, available: false }], versions: {} }),
+    getPreferences: async () => ({ profileId: gpu.id, settingsByProfile: { [gpu.id]: { preset: 'p7', quality: 32, recipeId: archive.id } },
+      inputFolder: { id: 'in' }, outputFolder: { id: 'out' }, notices: [] }),
+  });
+  assert.equal(h.byId('archive-quality').disabled, true);
+  assert.equal(h.byId('prepare-batch').disabled, true);
+  assert.match(h.byId('active-recipe').textContent, /is remembered/);
+  assert.equal(h.byId('recipe-unavailable').hidden, false);
+  assert.equal(h.byId('quality').value, '32');
+});
+
 test('workbench resolution edits the current draft once and keeps file choices', async () => {
   const h = await processingHarness({ batchOverrides: { fullAudioPolicy: 'precision-aac' },
     fileOverrides: [{ resolution: '720', range: { startUs: 1234567, endUs: 9000000 } }] });
@@ -1289,7 +1353,7 @@ test('R02: real settings through named IPC bind only explicitly adopted defaults
       return call.then(structuredClone).finally(() => pending.delete(call));
     },
     on(channel, callback) {
-      assert.equal(channel, 'encoder:update');
+      assert.ok(['encoder:update', 'encoder:drain-encode-preferences'].includes(channel));
       if (!messages.has(channel)) messages.set(channel, new Set());
       messages.get(channel).add(callback);
     },
@@ -2166,17 +2230,93 @@ for (const returnToJobs of [false, true]) {
   });
 }
 
+
+for (const operation of ['encode', 'remux']) {
+  test('Select all eligible prepares generated sources once in ' + operation + ' and leaves refusals unselected', async () => {
+    const mp4 = operation === 'remux', planId = operation + '-batch-plan';
+    const output = name => name + (mp4 ? '.mp4' : '.mkv');
+    const item = (id, status, origin = 'original', reason = '') => ({ id, name: id + '.mkv',
+      outputName: output(id), status, origin: { kind: origin }, reason, summary: {} });
+    const sourceRows = [
+      ...(mp4 ? [] : [item('original', 'ready')]),
+      item('generated-eligible', 'generated', 'generated'),
+      item('generated-incompatible', 'generated', 'generated'),
+      item('generated-collides', 'generated', 'generated'),
+      item('ambiguous', 'ambiguous', 'legacy', 'Possible prior output.'),
+    ];
+    const base = { revision: 2, phase: 'ready', operation, planId, batchId: 'mixed-batch', counts: {},
+      ...(mp4 ? { operationDraft: { id: 'copy-draft', operation, revision: 1,
+        batchDefaults: { values: { remuxTarget: 'mp4' } }, files: [] } } : {}), items: sourceRows };
+    const granted = { ...base, revision: 3, items: sourceRows.map(row => {
+      if (row.id === 'generated-eligible') return { ...row, status: 'ready', reencodeAuthorized: true };
+      if (row.id === 'generated-incompatible') return { ...row, status: 'unsupported', reason: 'Incompatible track layout.' };
+      if (row.id === 'generated-collides') return { ...row, status: 'skipped', reason: 'Output already exists.' };
+      return row;
+    }) };
+    const h = await harness({
+      reencodeOutputs: async () => granted,
+      startBatch: async () => ({ ...granted, revision: 4, phase: 'running' }),
+    });
+    if (mp4) await h.byId('tab-remux').click();
+    h.update(base);
+    if (mp4) {
+      h.byId('remux-target').value = 'mp4';
+      await h.byId('remux-target').emit('change');
+      assert.equal(h.byId('selected-count').textContent, '0 selected · 4 found');
+    }
+    h.byId('batch-filter').value = 'attention';
+    await h.byId('batch-filter').emit('change');
+    assert.equal(h.calls.some(call => call.name === 'reencodeOutputs'), false);
+    assert.equal(h.byId('select-ready').disabled, false, 'the action also works with generated-only candidates');
+    await h.byId('select-ready').click();
+    assert.deepEqual(h.calls.filter(call => call.name === 'reencodeOutputs').map(call => call.args[0]), [
+      { planId, fileIds: ['generated-eligible','generated-incompatible','generated-collides'] },
+    ]);
+    assert.ok(!h.calls.some(call => ['startBatch','setRemuxOmissions'].includes(call.name)));
+    assert.equal(h.byId('selected-count').textContent, mp4 ? '1 selected · 4 found' : '2 selected · 5 found');
+    assert.match(h.byId('batch-items').textContent, /Incompatible track layout/);
+    h.byId('batch-filter').value = 'skipped';
+    await h.byId('batch-filter').emit('change');
+    assert.match(h.byId('batch-items').textContent, /Output already exists/);
+    await h.byId('select-ready').click();
+    assert.equal(h.calls.filter(call => call.name === 'reencodeOutputs').length, 1,
+      'reselecting an authorized current batch does not reprepare');
+    await h.byId('start-batch').click();
+    assert.deepEqual(h.calls.find(call => call.name === 'startBatch').args[0],
+      { planId, fileIds: mp4 ? ['generated-eligible'] : ['original', 'generated-eligible'] });
+  });
+}
+
+test('Select all eligible leaves a newer plan untouched after a superseded authorization response', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const h = await harness({ reencodeOutputs: () => pending });
+  const generated = { id: 'same', name: 'Generated.mkv', status: 'generated', origin: { kind: 'generated' }, summary: {} };
+  const old = { revision: 2, phase: 'ready', operation: 'encode', planId: 'old', batchId: 'one', counts: {},
+    operationDraft: { id: 'unchanged-draft', operation: 'encode', revision: 1, files: [] }, items: [generated] };
+  h.update(old);
+  const selecting = h.byId('select-ready').click();
+  await settle();
+  const newer = { ...old, revision: 10, planId: 'new', batchId: 'two', items: [{ ...generated, status: 'ready' }] };
+  h.update(newer);
+  finish({ ...old, revision: 3, items: [{ ...generated, status: 'ready', reencodeAuthorized: true }] });
+  await selecting;
+  assert.equal(h.byId('selected-count').textContent, '0 selected · 1 found');
+  assert.equal(h.calls.filter(call => call.name === 'reencodeOutputs').length, 1);
+  assert.ok(!h.calls.some(call => call.name === 'startBatch'));
+});
+
 test('Remux uses generated-source authorization with copy wording and shares the actual Jobs and argument view', async () => {
   const h = await remuxHarness({ generated: true });
   await h.byId('tab-remux').click();
   const row = h.byId('batch-items').children[1];
   assert.match(row.querySelector('[data-testid="reencode-output"]').textContent, /Use this generated output as a Remux source/);
   assert.doesNotMatch(h.byId('reencode-warning').textContent, /additional quality loss/);
-  assert.match(h.byId('location-source-permission').textContent, /permission as sources for this Remux batch/);
+  assert.match(h.byId('location-source-permission').textContent, /Select all eligible includes compatible generated outputs/);
   assert.match(h.byId('generated-source-permission').textContent, /Remux source permission applies only to unchanged files in this preparation/);
   assert.doesNotMatch(h.byId('reencode-toolbar').textContent, /re-encoding/i);
   await h.byId('tab-encode').click();
-  assert.match(h.byId('location-source-permission').textContent, /re-encoding permission/);
+  assert.match(h.byId('location-source-permission').textContent, /Select all eligible includes compatible generated outputs/);
   await h.byId('tab-remux').click();
   await row.querySelector('[data-testid="reencode-output"]').click();
   assert.deepEqual(h.calls.find(call => call.name === 'reencodeOutputs').args, [{ planId: 'remux-plan-1', fileIds: ['remux-b'] }]);
@@ -3119,6 +3259,104 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
   assert.deepEqual(h.calls.filter(call => call.name === 'cancelBatch'), [{ name: 'cancelBatch', args: [{ batchId: 'encode-batch' }] }]);
 });
 
+test('Encode progress and new-batch setup use the same workflow in every interface language', async () => {
+  const languages = require('../ui/locale-catalog.js').messages;
+  const chosenFolders = {
+    inputFolder: { id: 'owned-input', path: 'F:\\owned-input' },
+    outputFolder: { id: 'owned-output', path: 'F:\\owned-output' },
+  };
+  const file = { id: 'chosen', name: 'On the pier.mkv', status: 'ready', outputName: 'On the pier_encoded.mkv' };
+  const encode = { revision: 2, operation: 'encode', phase: 'ready', planId: 'old-plan', batchId: 'old-batch',
+    counts: {}, items: [file], settings: { profileId: 'h265-cpu', preset: 'slow', quality: 26 } };
+  const remux = { revision: 1, operation: 'remux', phase: 'idle', counts: {}, items: [] };
+  const running = { ...encode, revision: 3, phase: 'running', queuedFileIds: [file.id],
+    items: [{ ...file, status: 'running' }], elapsedSeconds: 12,
+    progress: { stage: 'encoding', fileId: file.id, percent: 25, speed: 1.25, fps: 30, bytes: 10_485_760, etaSeconds: 36 } };
+  const state = lane => ({ ...lane, workspaces: { encode: lane, remux }, activeOperations: lane.phase === 'running' ? ['encode'] : [] });
+
+  for (const [language, messages] of Object.entries(languages)) {
+    const h = await harness({
+      getSnapshot: async () => state(encode),
+      getLanguage: async () => ({ schema: 1, language, persistence: { state: 'saved', persisted: true }, notices: [] }),
+      saveLanguage: async () => assert.fail('The fixture only reads the saved language.'),
+      getPreferences: async () => ({ ...chosenFolders, profileId: 'h265-cpu',
+        settingsByProfile: { 'h265-cpu': { preset: 'slow', quality: 26 } }, notices: [] }),
+      chooseInputFiles: async () => assert.fail('Returning to setup must not open a picker.'),
+      startBatch: async request => {
+        assert.deepEqual(plain(request), { planId: 'old-plan', fileIds: [file.id] });
+        return state(running);
+      },
+    }, { localizing: true, narrow: language === 'ar' });
+    const check = h.byId('batch-items').querySelector('[data-testid="encode-file"]');
+    assert.equal(check.checked, true, language);
+    assert.equal(h.byId('location-panel').hidden, false, language);
+    await h.byId('start-batch').click();
+    for (const id of ['location-panel', 'setup-panel', 'source-heading-bar', 'batch-panel', 'workbench-context']) {
+      assert.equal(h.byId(id).hidden, true, language + ': ' + id);
+    }
+    assert.equal(h.byId('tab-remux').hidden, false, language);
+    assert.equal(h.byId('monitor-panel').hidden, false, language);
+    assert.equal(h.document.activeElement, h.byId('monitor-heading'), language);
+    assert.equal(h.byId('current-file').textContent, file.name, language);
+    assert.equal(h.byId('output-size').textContent, '10.0 MiB', language);
+    assert.equal(h.byId('speed').textContent, '1.25×', language);
+
+    const phase = language === 'ar' ? 'cancelled' : language === 'fr' ? 'failed' : 'completed';
+    const item = { ...file, status: phase === 'completed' ? 'success' : phase };
+    const settled = { ...running, revision: 4, phase, items: [item], progress: null, elapsedSeconds: 23 };
+    h.update(state(settled));
+
+    assert.equal(h.byId('monitor-panel').hidden, true, language);
+    assert.equal(h.byId('results-panel').hidden, false, language);
+    assert.equal(h.byId('batch-panel').hidden, false, language);
+    assert.equal(h.byId('preview-list').hidden, false, language);
+    assert.equal(h.byId('result-elapsed').textContent, '00:23', language);
+    assert.equal(h.document.activeElement, h.byId('results-heading'), language);
+    assert.equal(h.byId('new-batch').textContent, messages['Set up a new batch'], language);
+    await h.byId('new-batch').click();
+
+    assert.equal(h.byId('location-panel').hidden, false, language);
+    assert.equal(h.byId('setup-panel').hidden, false, language);
+    assert.equal(h.byId('results-panel').hidden, true, language);
+    assert.equal(h.byId('batch-panel').hidden, true, language);
+    assert.equal(h.byId('input-path').textContent, chosenFolders.inputFolder.path, language);
+    assert.equal(h.byId('output-path').textContent, chosenFolders.outputFolder.path, language);
+    assert.equal(h.byId('profile').value, 'h265-cpu', language);
+    assert.equal(h.byId('preset').value, 'slow', language);
+    assert.equal(h.byId('quality').valueAsNumber, 26, language);
+    assert.equal(h.document.activeElement, h.byId('choose-input'), language);
+    assert.equal(check.checked, false, language);
+    assert.equal(h.byId('start-batch').disabled, true, language);
+    assert.equal(h.calls.filter(call => call.name === 'startBatch').length, 1, language);
+
+    h.update(state({ ...settled, revision: 5 }));
+    assert.equal(h.byId('results-panel').hidden, true, language);
+    await h.byId('tab-jobs').click();
+    assert.equal(h.byId('results-panel').hidden, false, language);
+    assert.equal(h.byId('result-elapsed').textContent, '00:23', language);
+    assert.match(h.byId('batch-items').textContent, /On the pier\.mkv/, language);
+  }
+});
+
+test('returning from a stopped Encode points focus to the visible source picker', async () => {
+  for (const items of [[], [{ id: 'old', name: 'Old fixture.mkv', status: 'cancelled' }]]) {
+    const encode = { revision: 1, operation: 'encode', phase: 'cancelled', batchId: 'stopped', counts: {}, items };
+    const remux = { revision: 1, operation: 'remux', phase: 'idle', counts: {}, items: [] };
+    const h = await harness({
+      getSnapshot: async () => ({ ...encode, workspaces: { encode, remux }, activeOperations: [] }),
+      getPreferences: async () => ({ profileId: 'h265-cpu', settingsByProfile: {}, notices: [],
+        inputFolder: { path: 'F:\\unavailable-input', available: false },
+        outputFolder: { id: 'owned-output', path: 'F:\\owned-output' } }),
+    });
+    await h.byId('new-batch').click();
+    assert.equal(h.byId('results-panel').hidden, true);
+    assert.equal(h.byId('batch-panel').hidden, true);
+    const picker = items.length ? 'choose-input' : 'welcome-folder';
+    assert.equal(h.document.activeElement, h.byId(picker));
+    assert.equal(h.byId(picker).disabled, false);
+  }
+});
+
 test('completed results compare only measured verified Full files at sensible scales', async () => {
   const cases = [
     [100_000_000_000, 30_000_000_000, '100 GB', '30 GB', '70 GB saved · 70% smaller'],
@@ -3197,6 +3435,51 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   assert.equal(h.byId('peer-operation-bar').hidden, false);
   assert.equal(h.byId('cancel-peer-operation').textContent, 'Cancel Encode');
   assert.equal(h.calls.some(call => ['startBatch', 'cancelBatch', 'openCompletedOutput'].includes(call.name)), false);
+});
+
+test('closing Encode drains the last coalesced choice and an explicit resolution waiting on it', async () => {
+  let drain, releaseFirst, releaseLatest;
+  const first = new Promise(resolve => { releaseFirst = resolve; });
+  const latest = new Promise(resolve => { releaseLatest = resolve; });
+  const writes = [];
+  const h = await harness({
+    onDrainEncodePreferences: callback => { drain = callback; },
+    saveSettings: async settings => {
+      writes.push(['quality', settings.quality]);
+      return settings.quality === 26 ? first : latest;
+    },
+    rememberEncodeResolution: async ({ resolution }) => {
+      writes.push(['resolution', resolution]);
+      return { encodeResolution: resolution, persisted: true };
+    },
+  });
+  const quality = h.byId('quality');
+  for (const value of ['26', '27', '29']) { quality.value = value; await quality.emit('input'); }
+  assert.deepEqual(writes, [['quality', 26]]);
+  const field = h.byId('workbench-resolution'); field.value = '1080';
+  const resolution = field.emit('change');
+  let settled = false;
+  const closing = drain().then(result => { settled = true; return result; });
+  assert.equal(quality.disabled, true); assert.equal(field.disabled, true);
+  releaseFirst({ persisted: true }); await settle();
+  assert.deepEqual(writes, [['quality', 26], ['quality', 29]]);
+  assert.equal(settled, false);
+  releaseLatest({ persisted: true });
+  await resolution;
+  assert.equal(await closing, true);
+  assert.deepEqual(writes, [['quality', 26], ['quality', 29], ['resolution', '1080']]);
+  await h.flushTimers();
+  assert.equal(writes.length, 3);
+});
+
+test('the close worker distinguishes an unconfirmed preference write from an acknowledged one', async () => {
+  for (const throwWrite of [false, true]) {
+    let drain;
+    const h = await harness({ onDrainEncodePreferences: callback => { drain = callback; },
+      saveSettings: async () => { if (throwWrite) throw Error('disk unavailable'); return { persisted: false }; } });
+    h.byId('quality').value = '26'; await h.byId('quality').emit('input');
+    assert.equal(await drain(), false);
+  }
 });
 
 test('Archive Quality stays separately editable and removable for each Windows NVENC codec', async () => {

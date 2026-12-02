@@ -402,6 +402,12 @@ h3 { color: var(--text); font-size: .95rem; font-weight: 600; }
 .default-row { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .5rem; margin-top: .75rem; position: relative; }
 .default-row .hint { margin: 0; font-size: .78rem; }
 .recipe-state { color: var(--recipe-text); }
+.archive-settings { margin-block-start: .7rem; padding: .65rem; border: 1px solid var(--border); border-radius: .35rem; }
+.archive-settings h3 { margin: 0 0 .35rem; font-size: .9rem; }
+.archive-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .5rem; }
+.archive-actions button { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.archive-settings .hint { margin: .35rem 0 0; }
+:root[data-theme="classic"] .archive-settings { border-radius: 0; }
 details { min-width: 0; margin-top: .85rem; border-top: 1px solid var(--border-soft); padding-top: .7rem; }
 summary { cursor: pointer; color: var(--summary-text); font-size: .85rem; line-height: 1.5; padding: .15rem 0; overflow-wrap: anywhere; }
 summary:hover { color: var(--text); }
@@ -871,6 +877,7 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
 [data-workbench="regular"] :is(#encode-batch-slot,#remux-batch-slot,#jobs-batch-slot) { display: block; }
 [data-workbench="regular"] :is(#workspace-encode,#workspace-remux):has(#batch-panel:not([hidden])) { display: grid; grid-template-columns: minmax(0,2.1fr) minmax(15rem,1fr); align-items: start; gap: .75rem; }
 [data-workbench="regular"] :is(#encode-batch-slot,#remux-batch-slot) { grid-column: 1; grid-row: 2; }
+[data-workbench="regular"] #workspace-encode:has(#results-panel:not([hidden])) #encode-batch-slot { grid-column: 1 / -1; }
 [data-workbench="regular"] :is(#workspace-encode,#workspace-remux):has(#batch-panel:not([hidden])) :is(#setup-panel,#remux-setup-panel) { grid-column: 2; grid-row: 2; }
 [data-workbench="regular"] :is(.operation-run-slot:not(:empty),#workbench-context) { grid-column: 1/-1; }
 [data-workbench="regular"] :is(#workspace-encode,#workspace-remux):has(#batch-panel:not([hidden])) #setup-panel .settings-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }

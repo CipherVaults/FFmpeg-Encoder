@@ -1007,6 +1007,15 @@ async function collectRemuxEvidence(options) {
     }
     return result;
   }
+  const { METHOD: OBS_MP4_METHOD, collectObsMp4 } = require('./remux-obs-mp4.cjs');
+  if (options.verificationMethod === OBS_MP4_METHOD) {
+    const obs = require('./remux-contract.cjs').getRemuxObsMp4(assessment);
+    const { budget } = deriveRemuxAssessmentBudget(assessment, getRemuxAssessmentSource(assessment).format.size, OBS_MP4_METHOD);
+    need(obs && isDeepStrictEqual(options.budget, budget), 'OBS MP4 evidence requires its prepared native witness and exact source-derived budget.');
+    const result = freeze(await collectObsMp4(options, obs));
+    if (result.status === 'completed') receipts.set(result, { assessment, runtimeIdentity, outputId: outputId.toLowerCase(), essence: result.essenceEvidence, movRepresentation: null });
+    return result;
+  }
   const { OBS_METHOD, collectObsEvidence } = require('./remux-obs-copy.cjs');
   if (options.verificationMethod === OBS_METHOD) {
     const expected = deriveRemuxAssessmentBudget(assessment, getRemuxAssessmentSource(assessment).format.size, OBS_METHOD).budget;

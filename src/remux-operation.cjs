@@ -4,9 +4,10 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
-const { getRemuxAssessmentSource, validateRemuxRequest, buildRemuxQualificationArgs, getRemuxMp3Source, getRemuxMkvAacClock, getRemuxResolveTimecode, remuxVerificationDescription } = require('./remux-contract.cjs');
+const { getRemuxAssessmentSource, validateRemuxRequest, buildRemuxQualificationArgs, getRemuxMp3Source, getRemuxMkvAacClock, getRemuxResolveTimecode, getRemuxObsMp4, remuxVerificationDescription } = require('./remux-contract.cjs');
 const { createRemuxValidator, remuxProbeFingerprint, qualifiedSingletonDefault } = require('./remux-validation.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
+const { ENVELOPE: OBS_MP4, METHOD: OBS_MP4_METHOD, observeSource: observeObsMp4, requireObservation: requireObsMp4 } = require('./remux-obs-mp4.cjs');
 const { OBS_MKV, OBS_METHOD, hasObsVideo, assertObsProbe } = require('./remux-obs-copy.cjs');
 const { WINDOWS_TWO_AAC, assertTwoAacProbe } = require('./remux-windows-two-aac.cjs');
 const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
@@ -98,7 +99,7 @@ function sourceIdentity(value) {
 }
 function fingerprintRemuxSourceIdentity(value) { return hash(sourceIdentity(value)); }
 function deriveRemuxAssessmentBudget(assessment, sourceBytes, verificationMethod) {
-  need(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod),
+  need(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(verificationMethod),
     'A main-selected verification method is required for Remux accounting.', 'REMUX_VERIFICATION_METHOD');
   if (assessment.inputFamily === 'mp3') {
     const mp3 = getRemuxMp3Source(assessment);
@@ -121,7 +122,7 @@ function policy(value) {
   const fields = ['id', 'inputFamily', 'target', 'evidenceIds', 'allowAncillary', 'runtimeIdentity', 'allowRotation90', 'audio', 'sourceEnvelope', 'verificationMethod', 'resolve60EvidenceId', 'resolve24EvidenceId'];
   record(value, fields, fields.slice(0, 6), 'Main-reviewed Remux route policy');
   need(['isobmff', 'matroska', 'mpegts', 'mp3'].includes(value.inputFamily) && ['matroska', 'mp4', 'mov'].includes(value.target), 'Only the finite reviewed local Remux families are available.');
-  need(!own(value, 'verificationMethod') || ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(value.verificationMethod),
+  need(!own(value, 'verificationMethod') || ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(value.verificationMethod),
     'Only a main-reviewed Remux verification method is available.');
   need(!PACKET_ROUTES[value.id] || !own(value, 'verificationMethod') || value.verificationMethod === 'packet-identity-v1',
     'Every current production route uses the fast verifier.', 'REMUX_VERIFICATION_METHOD');
@@ -158,12 +159,17 @@ function policy(value) {
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === OBS_METHOD
     && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
   need(value.verificationMethod !== OBS_METHOD || obsMkv, 'OBS preservation requires its exact Windows Matroska route.');
+  const obsMp4 = value.sourceEnvelope === OBS_MP4 && value.inputFamily === 'matroska' && value.target === 'mp4'
+    && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === OBS_MP4_METHOD
+    && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
+  need((value.verificationMethod === OBS_MP4_METHOD) === obsMp4,
+    'OBS MP4 requires its own exact Windows native preservation policy.');
   const linkedResolve = value.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE && value.inputFamily === 'isobmff' && value.target === 'mp4'
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === RESOLVE_TIMECODE_METHOD
     && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
   need(value.verificationMethod !== RESOLVE_TIMECODE_METHOD || linkedResolve, 'Resolve copy requires its exact Windows MP4 route.');
   if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || windowsIsoMp4Aac || linkedResolve
-    || obsMkv || windowsMkvMp4Video || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
+    || obsMkv || obsMp4 || windowsMkvMp4Video || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
     && value.inputFamily === 'isobmff' && value.target === 'mov' && value.allowRotation90 !== true,
   'The source envelope requires its exact measured container, target, runtime and stream policy.');
   const evidenceIds = list(value.evidenceIds, 32, 'Retained route evidence').map(item => id(item, 'Retained route evidence'));
@@ -321,6 +327,16 @@ function sourcePolicy(assessment, source, identity, route) {
       && assessment.expectedOutput.omittedStreams.length === 0,
     'The measured two-track audio route preserves all three tracks in source order.', 'REMUX_TWO_AAC_SOURCE_UNQUALIFIED');
   }
+  if (route.sourceEnvelope === OBS_MP4) {
+    const obs = getRemuxObsMp4(assessment);
+    requireObsMp4(obs, identity);
+    need(route.evidenceIds[0] === obs.evidenceId,
+      'The genuine OBS source observation does not belong to this route.');
+    const { MAX_SOURCE_BYTES, MAX_DURATION_MS } = require('./remux-obs-mp4-clock.cjs');
+    assertObsProbe(source, MAX_SOURCE_BYTES, MAX_DURATION_MS / 1000);
+    need(mapped.length === 2 && mapped.every((stream, index) => stream.index === index)
+      && !assessment.expectedOutput.omittedStreams.length, 'The OBS MP4 route keeps both original tracks.', 'REMUX_OBS_MP4_UNQUALIFIED');
+  }
   if (route.sourceEnvelope === OBS_MKV) {
     assertObsProbe(source);
     need(mapped.length === 2 && mapped.every((stream, index) => stream.index === index)
@@ -418,7 +434,7 @@ function sourcePolicy(assessment, source, identity, route) {
   need(!(route.inputFamily === 'matroska' && route.target === 'mp4') || Number(video.disposition?.default || 0) === 1
     || qualifiedSingletonDefault(source, route.inputFamily, route.target, 'video'),
   'MP4 cannot preserve this non-singleton default disposition with the qualified muxer.', 'REMUX_DEFAULT_DISPOSITION_UNREPRESENTABLE');
-  need((route.sourceEnvelope === OBS_MKV || video.codec_name === 'h264' && video.field_order === 'progressive') && video.pix_fmt === 'yuv420p'
+  need(([OBS_MKV, OBS_MP4].includes(route.sourceEnvelope) || video.codec_name === 'h264' && video.field_order === 'progressive') && video.pix_fmt === 'yuv420p'
     && Number.isSafeInteger(video.width) && Number.isSafeInteger(video.height) && video.width > 0 && video.height > 0
     && video.width <= 1920 && video.height <= 1920 && video.width * video.height <= 1920 * 1080,
   'Only bounded progressive8-bit H264 yuv420p video is in the reviewed Remux envelope.', REQUIRED);
@@ -435,7 +451,7 @@ function sourcePolicy(assessment, source, identity, route) {
     requireMkvAacClock(mkvAacClock, identity);
   } else {
     need(!mkvAacClock, 'A Matroska audio clock cannot select a different Remux policy.', REQUIRED);
-    if (assessment.inputFamily === 'matroska' && assessment.target !== 'matroska' && audio.some(stream => stream.codec_name === 'aac'))
+    if (route.sourceEnvelope !== OBS_MP4 && assessment.inputFamily === 'matroska' && assessment.target !== 'matroska' && audio.some(stream => stream.codec_name === 'aac'))
       fail('Matroska AAC to MP4/MOV remains refused: retained priming, decoded tail and delayed-track samples change.', REQUIRED);
   }
   if (assessment.target === 'matroska' && audio.some(stream => /^pcm_/.test(stream.codec_name)))
@@ -460,7 +476,7 @@ function sourcePolicy(assessment, source, identity, route) {
 }
 
 class RemuxOperations {
-  #runtime; #policyIdentity; #policies; #epoch = 0; #plans = new WeakMap(); #selections = new WeakMap(); #latest = new Map(); #outputIds = new Set();
+  #runtime; #policyIdentity; #policies; #epoch = 0; #plans = new WeakMap(); #selections = new WeakMap(); #latest = new Map(); #outputIds = new Set(); #obsMp4Observations = new WeakSet();
   constructor(options) {
     record(options, ['runtimeIdentity', 'policies', 'policyIdentity'], ['runtimeIdentity', 'policyIdentity'], 'Main Remux policy catalog');
     this.#runtime = digest(options.runtimeIdentity, 'Paired runtime'); this.#policyIdentity = id(options.policyIdentity, 'Remux policy');
@@ -475,16 +491,18 @@ class RemuxOperations {
       && isoMkvCopies.some(item => item.sourceEnvelope === WINDOWS_ISO_MATROSKA)
       && isoMkvCopies.some(item => item.sourceEnvelope === WINDOWS_ISO_MATROSKA_VIDEO);
     const mkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'mp4');
-    const disjointMkv = mkvCopies.length === 2 && mkvCopies.every(item => item.runtimeIdentity === this.#runtime)
-      && mkvCopies.some(item => item.verificationMethod === AAC_CLOCK_METHOD)
-      && mkvCopies.some(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
+    const mkvMethods = mkvCopies.map(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO ? WINDOWS_MKV_MP4_VIDEO : item.verificationMethod);
+    const disjointMkv = mkvCopies.length > 1 && mkvCopies.every(item => item.runtimeIdentity === this.#runtime)
+      && new Set(mkvMethods).size === mkvMethods.length
+      && mkvMethods.every(method => [AAC_CLOCK_METHOD, OBS_MP4_METHOD, WINDOWS_MKV_MP4_VIDEO].includes(method))
+      ? mkvCopies.length - 1 : 0;
     const timedMkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'matroska');
     const disjointTimed = timedMkvCopies.length > 1 && timedMkvCopies.every(item => item.runtimeIdentity === this.#runtime
       && [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, OBS_MKV].includes(item.sourceEnvelope))
       && new Set(timedMkvCopies.map(item => item.sourceEnvelope)).size === timedMkvCopies.length;
     need(new Set(this.#policies.map(item => item.id)).size === this.#policies.length
       && new Set(this.#policies.map(item => `${item.inputFamily}:${item.target}`)).size
-        + (disjointIso ? isoCopies.length - 1 : 0) + Number(disjointIsoMkv) + Number(disjointMkv) + (disjointTimed ? timedMkvCopies.length - 1 : 0) === this.#policies.length,
+        + (disjointIso ? isoCopies.length - 1 : 0) + Number(disjointIsoMkv) + disjointMkv + (disjointTimed ? timedMkvCopies.length - 1 : 0) === this.#policies.length,
     'Reviewed Remux policies must have unique identities and routes. Only the disjoint Windows ISO and Matroska pairs can share a target.');
     freeze(this.#policies);
   }
@@ -498,6 +516,18 @@ class RemuxOperations {
   }
   allowsMkvAacClock(target) {
     return target === 'mp4' && this.#policies.some(row => row.verificationMethod === AAC_CLOCK_METHOD && row.runtimeIdentity === this.#runtime);
+  }
+  allowsObsMp4(target) {
+    return target === 'mp4' && this.#policies.some(row => row.sourceEnvelope === OBS_MP4 && row.runtimeIdentity === this.#runtime);
+  }
+  async observeObsMp4({ file, identity, probe, signal }) {
+    const route = this.#policies.find(row => row.sourceEnvelope === OBS_MP4 && row.runtimeIdentity === this.#runtime);
+    need(route, 'No OBS MP4 native shape policy is available on this runtime.', 'REMUX_OBS_MP4_UNQUALIFIED');
+    const epoch = this.#epoch;
+    const observation = await observeObsMp4({ file, identity, probe, signal, evidenceId: route.evidenceIds[0] });
+    need(this.#epoch === epoch, 'The OBS MP4 inspection was invalidated.', STALE);
+    this.#obsMp4Observations.add(observation);
+    return observation;
   }
   allowsMkvVideoCopy(target) {
     return target === 'mp4' && this.#policies.some(row => row.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO && row.runtimeIdentity === this.#runtime);
@@ -514,6 +544,8 @@ class RemuxOperations {
       && options.assessment.sourceFingerprint === hash(identity), 'Assessment, request, path and exact current source identity must agree.');
     const routes = this.#policies.filter(item => item.inputFamily === options.assessment.inputFamily && item.target === request.target);
     const resolveTimecode = getRemuxResolveTimecode(options.assessment);
+    const obsMp4 = getRemuxObsMp4(options.assessment);
+    need(!obsMp4 || this.#obsMp4Observations.has(obsMp4), 'The exact OBS MP4 inspection belongs to another policy owner.', REQUIRED);
     let route = routes[0];
     if (options.assessment.inputFamily === 'isobmff' && request.target === 'mp4'
         && (routes.length > 1 || resolveTimecode || routes[0]?.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE)) {
@@ -525,23 +557,26 @@ class RemuxOperations {
       const envelope = routes.some(item => item.sourceEnvelope === OBS_MKV) && hasObsVideo(source) ? OBS_MKV
         : hasWindowsRichMatroskaStreams(source) ? WINDOWS_RICH_MATROSKA : WINDOWS_TIMED_MATROSKA;
       route = routes.find(item => item.sourceEnvelope === envelope);
-    } else if (routes.length === 2) {
-      if (options.assessment.inputFamily === 'matroska') {
+    } else if (options.assessment.inputFamily === 'matroska' && request.target === 'mp4'
+        && (routes.length > 1 || routes[0]?.verificationMethod === OBS_MP4_METHOD)) {
+      if (obsMp4 || this.allowsObsMp4(request.target) && hasObsVideo(source)) {
+        route = obsMp4 && routes.find(item => item.verificationMethod === OBS_MP4_METHOD);
+      } else {
         // The clock is a private held-file witness. Any failure in its chosen
         // route must refuse the file without retrying an omission plan.
         route = getRemuxMkvAacClock(options.assessment)
           ? routes.find(item => item.verificationMethod === AAC_CLOCK_METHOD)
           : routes.find(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
-      } else if (request.target === 'matroska') {
-        route = routes.find(item => item.sourceEnvelope === (source.streams.length === 1 ? WINDOWS_ISO_MATROSKA_VIDEO : WINDOWS_ISO_MATROSKA));
       }
+    } else if (routes.length === 2 && request.target === 'matroska') {
+        route = routes.find(item => item.sourceEnvelope === (source.streams.length === 1 ? WINDOWS_ISO_MATROSKA_VIDEO : WINDOWS_ISO_MATROSKA));
     }
     need(route && route.runtimeIdentity === this.#runtime,
       'No reviewed main-private route applies to this Remux source, target and exact paired runtime.', REQUIRED);
     const facts = sourcePolicy(options.assessment, source, identity, route), epoch = this.#epoch;
     need(route.evidenceIds.length > 0, 'MPEG-TS to MP4 awaits measured route evidence; Start is disabled.', REQUIRED);
-    const evidenceId = facts.resolveFrameRate === 60 ? route.resolve60EvidenceId
-      : facts.resolveFrameRate === 24 ? route.resolve24EvidenceId : route.evidenceIds[0];
+    const evidenceId = obsMp4?.evidenceId ?? (facts.resolveFrameRate === 60 ? route.resolve60EvidenceId
+      : facts.resolveFrameRate === 24 ? route.resolve24EvidenceId : route.evidenceIds[0]);
     const costs = deriveRemuxAssessmentBudget(options.assessment, identity.size, route.verificationMethod);
     const twoAac = route.sourceEnvelope === WINDOWS_TWO_AAC;
     const linkedResolve = route.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE;
@@ -550,7 +585,7 @@ class RemuxOperations {
     const obsMkv = route.sourceEnvelope === OBS_MKV;
     const aacTailRestoration = route.sourceEnvelope === WINDOWS_ISO_MP4_AAC;
     const args = buildRemuxQualificationArgs({ assessment: options.assessment, input: options.input, output: options.output, outputId: options.outputId,
-      ...(twoAac || linkedResolve ? { sourceEnvelope: route.sourceEnvelope } : {}) });
+      ...(twoAac || linkedResolve || obsMp4 ? { sourceEnvelope: route.sourceEnvelope } : {}) });
     const outputId = options.outputId.toLowerCase();
     need(!this.#outputIds.has(outputId), 'Every prepare requires a fresh output identity; cancelled or superseded output identities cannot be reused.');
     const validator = createRemuxValidator({ requireQualification: binding => {
@@ -563,18 +598,19 @@ class RemuxOperations {
         || ['media-content-and-timeline', 'chapters-and-container-tags', `provenance:${route.target}`,
           'publication-and-lifecycle', 'mov-family-metadata-mode', ...(linkedResolve ? [RESOLVE_TIMECODE_ENVELOPE] : []), ...(route.inputFamily === 'mpegts' ? ['transport-timestamps-and-framing'] : [])].includes(requirement)), 'This route contains an unreviewed qualification requirement.', REQUIRED);
       return { status: 'verified', runtimeIdentity: this.#runtime, operation: 'remux', inputFamily: route.inputFamily, target: route.target,
-        cellId: route.id, evidenceId, requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich || obsMkv ? EXACT_TIMING : TIMING,
+        cellId: route.id, evidenceId, requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich || obsMkv || obsMp4 ? EXACT_TIMING : TIMING,
         maxChapterError: windowsTimed ? EXACT_TIMING : TIMING };
     } });
     const innerPlan = validator.prepare({ assessment: options.assessment, runtimeIdentity: this.#runtime, cellId: route.id, outputId: options.outputId });
     const sourceProbeFingerprint = remuxProbeFingerprint(source, route.inputFamily), contract = freeze({ operation: 'remux', range: { kind: 'full' }, target: request.target, request });
     const description = { operation: 'remux', compatibilityPath: false, verificationMethod: route.verificationMethod,
       verificationClaim: remuxVerificationDescription(route.verificationMethod, route.inputFamily), args, contract, expectedOutput: options.assessment.expectedOutput,
-      sourceProbeFingerprint, runtimeIdentity: this.#runtime, ...((twoAac || windowsTimed || linkedResolve || obsMkv) ? { sourceEnvelope: route.sourceEnvelope } : {}),
+      sourceProbeFingerprint, runtimeIdentity: this.#runtime, ...((twoAac || windowsTimed || linkedResolve || obsMkv || obsMp4) ? { sourceEnvelope: route.sourceEnvelope } : {}),
       ...(aacTailRestoration ? { aacTailRestoration } : {}) };
     const plan = freeze({ ...description, planFingerprint: hash({ ...description, sourceIdentity: identity, outputId: options.outputId.toLowerCase(),
       policyIdentity: this.#policyIdentity, route, epoch,
       ...(route.inputFamily === 'mp3' ? { sourceSha256: getRemuxMp3Source(options.assessment).sha256 } : {}),
+      ...(obsMp4 ? { obsMp4 } : {}),
       ...(route.verificationMethod === AAC_CLOCK_METHOD ? { mkvAacClock: getRemuxMkvAacClock(options.assessment) } : {}) }) });
     this.#plans.set(plan, { epoch, request, identity: freeze(identity), sourceProbeFingerprint, route, facts, costs, evidenceId, validator, innerPlan,
       assessment: options.assessment, input: options.input, outputId: options.outputId.toLowerCase(), invocationOutput: null, selected: false });
@@ -597,7 +633,7 @@ class RemuxOperations {
         evidenceIds: state.route.evidenceIds, policyIdentity: this.#policyIdentity,
         qualification: { status: 'verified', operation: 'remux', runtimeIdentity: this.#runtime, inputFamily: state.route.inputFamily,
           target: state.route.target, cellId: state.route.id, evidenceId: state.evidenceId,
-          maxTimestampError: state.route.inputFamily === 'mpegts' || [WINDOWS_TWO_AAC, WINDOWS_ISO_MP4_AAC, WINDOWS_RICH_MATROSKA, RESOLVE_TIMECODE_ENVELOPE, OBS_MKV].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING,
+          maxTimestampError: state.route.inputFamily === 'mpegts' || [WINDOWS_TWO_AAC, WINDOWS_ISO_MP4_AAC, WINDOWS_RICH_MATROSKA, RESOLVE_TIMECODE_ENVELOPE, OBS_MKV, OBS_MP4].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING,
           maxChapterError: [WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA].includes(state.route.sourceEnvelope) ? EXACT_TIMING : TIMING }, sourcePolicy: state.facts });
       state.selected = true; this.#selections.set(token, { epoch: this.#epoch, plan: options.plan, result }); return token;
     } catch (error) { throw new ToolError(REQUIRED, error.message); }
@@ -617,7 +653,7 @@ class RemuxOperations {
   }
   bindRestoredStage(plan, original, stage) {
     const state = this.#current(plan);
-    need(state.selected && state.route.sourceEnvelope === WINDOWS_ISO_MP4_AAC && state.invocationOutput === original?.file
+    need(state.selected && [WINDOWS_ISO_MP4_AAC, OBS_MP4].includes(state.route.sourceEnvelope) && state.invocationOutput === original?.file
       && !state.restoredOutput, 'This selected invocation cannot accept a restored validation stage.', STALE);
     state.restoredOutput = requireRestoredStage(stage, original);
   }

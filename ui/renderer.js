@@ -147,8 +147,8 @@
   const laneKeys = ['encode', 'remux'];
   const laneName = lane => lane === 'remux' ? t('Remux') : t('Encode');
   let selectedIds = new Set();
-  // An explicit re-encode intent is separate from the queue selection. Merely
-  // filtering or checking an excluded file never grants main-owned authority.
+  // An authorization request is separate from queue selection. The explicit
+  // bulk action and the chosen-output controls both use the main-owned grant.
   let reencodeChoices = new Set();
   let selectionPlanId = null;
   let selectionDraftId = null;
@@ -171,8 +171,10 @@
   let preferencesNotice = '';
   let saveTimer = null;
   let pendingSave = null;
-  let saveChain = Promise.resolve();
+  let saveChain = null;
   let saveFailure = null;
+  let drainingEncodePreferences = false;
+  const preferenceCommands = new Set(), unconfirmedPreferences = new Set();
   let snapshotReceivedAt = performance.now();
   let unsubscribe = null;
   let recipeRequest = 0;
@@ -247,14 +249,19 @@
   });
 
   const mp4AudioClockRefusal = 'REMUX_MKV_AAC_CLOCK_UNQUALIFIED';
+  const obsMp4Refusal = 'REMUX_OBS_MP4_UNQUALIFIED';
   function canTryMatroska() {
     return isRemux() && !remuxPreviewBlocked() && remuxTargetAvailable('matroska');
   }
 
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
-    if (status === 'unsupported' && code === mp4AudioClockRefusal && isRemux()) {
-      const message = t('The app could not verify this file’s audio timing for MP4.');
+    if (status === 'unsupported' && code === 'REMUX_OBS_MP4_LIMIT' && isRemux()) {
+      return t('Complete OBS MP4 verification is limited to 4 GiB and 30 minutes per source.');
+    }
+    if (status === 'unsupported' && [mp4AudioClockRefusal, obsMp4Refusal].includes(code) && isRemux()) {
+      const message = code === obsMp4Refusal ? t('The app could not verify this recording’s picture and sound timing for MP4.')
+        : t('The app could not verify this file’s audio timing for MP4.');
       return canTryMatroska()
         ? message + ' ' + t('To try a stream copy, choose Matroska (.mkv) and prepare again.')
         : message;
@@ -327,6 +334,7 @@
   let batchOperationEdits = new Set();
   const workbenchResolutions = new Set(['source', '2160', '1440', '1080', '720']);
   let workbenchResolutionChoice = null;
+  let rememberedEncodeResolution = null;
   let workbenchGeometry = null;
   const operationAudioLabels = { copy: 'Copy compatible audio', 'precision-aac': 'Precision AAC', 'precision-flac': 'Precision FLAC' };
   let batchOperationKey = null;
@@ -527,9 +535,7 @@
     }
     // Navigation never prepares or starts a main-owned operation.
     visible('location-panel', name === 'encode' || name === 'remux');
-    put('location-source-permission', name === 'remux'
-      ? t('Recognized generated outputs need deliberate permission as sources for this Remux batch.')
-      : t('Recognized generated outputs need deliberate re-encoding permission.'));
+    put('location-source-permission', t('Select all eligible includes compatible generated outputs in this batch.'));
     if (name === 'remux') {
       renderRemuxSummary();
       if (!appDefaults && !defaultsLoading) void loadAppDefaults();
@@ -966,7 +972,14 @@
     snapshotReceivedAt = performance.now();
     if (aggregateSnapshot && next.encodingSettingsStale === true) dirty = true;
     if (isBusy()) editing = false;
-    if (terminalPhases.has(next.phase) && (busyPhases.has(previousPhase) || previousBatch !== next.batchId)) editing = false;
+    if (terminalPhases.has(next.phase) && (busyPhases.has(previousPhase) || previousBatch !== next.batchId)) {
+      editing = false;
+      if (aggregateSnapshot && !isRemux()) {
+        batchFilter = 'all';
+        previewCollapsed = false;
+        filesDrawerOpen = true;
+      }
+    }
     if (next.phase === 'ready' && next.planId && selectionPlanId !== next.planId) {
       selectionPlanId = next.planId;
       reencodeChoices.clear();
@@ -1116,10 +1129,30 @@
   // keeps older writes from winning on disk; their responses never repaint the
   // controls or replace newer in-memory values. Preparing/resetting first drains
   // the debounce and queue, so main sees the same settings as the visible form.
+  async function writePreference(key, action) {
+    try {
+      const result = await action();
+      if (result?.persisted !== true) unconfirmedPreferences.add(key);
+      else unconfirmedPreferences.delete(key);
+      return result;
+    } catch (error) {
+      unconfirmedPreferences.add(key);
+      throw error;
+    }
+  }
+
+  function preferenceCommand(action) {
+    if (drainingEncodePreferences) return Promise.resolve();
+    const pending = command(action);
+    preferenceCommands.add(pending);
+    void pending.then(() => preferenceCommands.delete(pending));
+    return pending;
+  }
+
   function enqueueSave(settings) {
-    saveChain = saveChain.then(async () => {
+    const persist = async () => {
       try {
-        const result = await api.saveSettings(settings);
+        const result = await writePreference(settings.profileId, () => api.saveSettings(settings));
         saveFailure = null;
         preferencesNotice = (result?.notices || []).join(' ');
       } catch (error) {
@@ -1127,7 +1160,12 @@
         preferencesNotice = `Settings could not be remembered: ${error?.message || error}`;
       }
       renderPreferencesNotice();
-    });
+    };
+    // Admit the first write while the input event is still running. Main can
+    // settle an admitted preference write during normal shutdown.
+    const pending = saveChain ? saveChain.then(persist) : persist();
+    saveChain = pending;
+    void pending.then(() => { if (saveChain === pending) saveChain = null; });
   }
 
   function drainPendingSave() {
@@ -1140,7 +1178,7 @@
   }
 
   function rememberCurrentSettings(debounce = false) {
-    if (!settingsValid(false)) return;
+    if (drainingEncodePreferences || !settingsValid(false)) return;
     const settings = currentSettings();
     rememberedSettings[settings.profileId] = { preset: settings.preset, quality: settings.quality,
       ...(settings.recipeId ? { recipeId: settings.recipeId } : {}) };
@@ -1148,7 +1186,7 @@
     if (pendingSave && pendingSave.profileId !== settings.profileId) drainPendingSave();
     pendingSave = settings;
     clearTimeout(saveTimer);
-    if (debounce) saveTimer = setTimeout(drainPendingSave, 200);
+    if (debounce && saveChain) saveTimer = setTimeout(drainPendingSave, 200);
     else drainPendingSave();
   }
 
@@ -1157,6 +1195,15 @@
     await saveChain;
     if (saveFailure) throw new Error(t('Settings could not be remembered: {reason}', { reason: isolate(t(saveFailure.message || String(saveFailure))) }));
   }
+
+  api.onDrainEncodePreferences?.(async () => {
+    drainingEncodePreferences = true;
+    render();
+    drainPendingSave();
+    await Promise.all(preferenceCommands);
+    await saveChain;
+    return unconfirmedPreferences.size === 0;
+  });
 
   async function settleWorkspaceSettings() {
     if ((aggregateSnapshot ? currentOperation() : activeWorkspace) !== 'remux') return flushSettings();
@@ -1179,6 +1226,7 @@
       });
     }
     rememberedSettings = { ...result.settingsByProfile };
+    rememberedEncodeResolution = workbenchResolutions.has(result.encodeResolution) ? result.encodeResolution : null;
     preferencesNotice = [message, ...(result.notices || [])].filter(Boolean).join(' ');
     if (result.profileId) {
       // Retain a stored unavailable backend; choosing another is the user's
@@ -1429,9 +1477,10 @@
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', t('{count} selected hidden', { count: hiddenSelected }));
     byId('start-batch').disabled = !canSelect || !selectedIds.size || !snapshot.planId || hasOperationEdits() || remuxTargetChanged();
-    byId('select-ready').disabled = !canSelect || !eligible.some(item => item.status === 'ready');
-    byId('clear-selection').disabled = !canSelect || !selectedIds.size;
     const authorizable = new Set((snapshot.items || []).filter(canAuthorize).map(item => item.id));
+    byId('select-ready').disabled = !canSelect || !snapshot.planId || hasOperationEdits() || remuxTargetChanged()
+      || (!authorizable.size && !eligible.some(item => item.status === 'ready'));
+    byId('clear-selection').disabled = !canSelect || !selectedIds.size;
     reencodeChoices = new Set([...reencodeChoices].filter(id => authorizable.has(id)));
     for (const checkbox of byId('batch-items').querySelectorAll('[data-testid="choose-reencode"]')) {
       checkbox.checked = reencodeChoices.has(checkbox.dataset.fileId);
@@ -1670,10 +1719,14 @@
     const select = byId('workbench-resolution');
     if (!select) return;
     const currentDraft = !isRemux() && hasCurrentResolutionDraft();
-    const saved = currentDraft ? snapshot.operationDraft.batchDefaults?.values?.resolution : appDefaults?.defaults?.resolution;
+    const defaults = currentDraft ? snapshot.operationDraft.batchDefaults : null;
+    const saved = defaults ? defaults.values?.resolution : rememberedEncodeResolution ?? appDefaults?.defaults?.resolution;
     select.value = workbenchResolutionChoice ?? (workbenchResolutions.has(saved) ? saved : 'source');
-    select.disabled = isRemux() || isBusy() || cancelPending || viewPendingCommands() > 0 || developerSessionClosed
+    select.disabled = drainingEncodePreferences || isRemux() || isBusy() || cancelPending || viewPendingCommands() > 0 || developerSessionClosed
       || Boolean(currentDraft && (!editableOperationDraft() || hasOperationEdits() || typeof api.updateBatchOperationDefaults !== 'function'));
+    visible('workbench-resolution-reset', !isRemux() && typeof api.rememberEncodeResolution === 'function'
+      && (rememberedEncodeResolution !== null || defaults?.origins?.resolution === 'batch'));
+    byId('workbench-resolution-reset').disabled = select.disabled;
   }
 
   function outputDimensions(geometry) {
@@ -2089,18 +2142,22 @@
       || (batchFilter === 'generated' && isGenerated(item));
   }
 
-  async function authorizeReencode(fileIds) {
+  async function authorizeReencode(fileIds, { selectAllReady = false } = {}) {
     const lane = currentOperation();
     const planId = snapshot.planId;
-    const next = await api.reencodeOutputs({ planId, fileIds });
-    applySnapshot(next);
-    const accepted = operationSnapshot(next, lane);
-    if (accepted?.planId !== planId) return;
+    if (fileIds.length) applySnapshot(await api.reencodeOutputs({ planId, fileIds }));
     editOperationView(lane, view => {
+      const current = aggregateSnapshot?.workspaces[lane] ?? view.snapshot;
+      if (current?.planId !== planId || current.phase !== 'ready' || view.dirty) return;
+      if (selectAllReady) {
+        view.selectedIds = new Set(current.items.filter(item => item.status === 'ready').map(item => item.id));
+        view.reencodeChoices.clear();
+        return;
+      }
       for (const id of fileIds) {
         view.reencodeChoices.delete(id);
-        const current = accepted.items.find(item => item.id === id);
-        if (current?.reencodeAuthorized && current.status === 'ready') view.selectedIds.add(id);
+        const item = current.items.find(item => item.id === id);
+        if (item?.reencodeAuthorized && item.status === 'ready') view.selectedIds.add(id);
       }
     });
     if (lane === currentOperation()) syncSelection();
@@ -2351,6 +2408,10 @@
           'Every ordered AVC NAL and raw AAC frame preserved; source clocks kept exactly; every header validated; start and end decoded.') {
         return [t('Copy verification: Coded media and source timing were checked, including every video header.'), boundaries, t('No full audio decode was performed.')].join(' ');
       }
+    }
+    if (method === 'obs-mp4-exact-presentation-v1' && claim.interiorVideoDecoded === true && claim.completeAudioDecoded === true
+        && claim.statement === 'Verify all copied packets, exact picture presentation and complete decoded audio. Verify selected seeks with the reconstructed MP4 decode clock.') {
+      return t('Copy verification: Picture timing, complete audio and selected seek points matched. The MP4 uses a reconstructed decode clock.');
     }
     if (method === 'aac-sample-clock-v1' && claim.interiorVideoDecoded === true && claim.completeAudioDecoded === true
         && claim.statement === 'Verify every AAC unit, decoded sample and adjusted sample clock, plus all video frames and timestamps.') {
@@ -2738,7 +2799,9 @@
       ? t('Needs attention: {files}. Expand a filename for its reason and available actions.', { files: problems.join(' · ') }) : '');
     visible('empty-message', !items.length);
     visible('reencode-toolbar', counts.generated > 0 && snapshot.phase === 'ready' && !dirty);
-    put('reencode-warning', isRemux() ? t('Choose exact generated outputs, then explicitly authorize them as sources for this prepared Remux batch. Remux copies qualified streams without a new lossy encoding generation.') : t('Re-encoding an already compressed video can introduce additional quality loss. Choose individual generated outputs below, then explicitly authorize them for this prepared batch.'));
+    put('reencode-warning', [t('Select all eligible includes compatible generated outputs in this batch.'),
+      isRemux() ? t('Remux copies qualified streams without a new lossy encoding generation.')
+        : t('Re-encoding an already compressed video can introduce additional quality loss.')].join(' '));
     put('generated-source-permission', isRemux()
       ? t('Filtering does not authorize files. Remux source permission applies only to unchanged files in this preparation.')
       : t('Filtering does not authorize files. Re-encoding permission applies only to unchanged files in this preparation.'));
@@ -2771,7 +2834,7 @@
     if (cancelPending || phase === 'cancelling') {
       keyPhase = 'cancelling';
       label = t('Cancelling. Waiting for the operation and cleanup to settle.');
-    } else if (terminalPhases.has(phase)) {
+    } else if (terminalPhases.has(phase) && counts) {
       const unconfirmed = cancelSettlementFailure && cancelSettlementFailure.batchId === batchId;
       // The existing assertive error owns the failure explanation. Never
       // announce a successful settlement from a snapshot kept after failed IPC.
@@ -3057,6 +3120,11 @@
     const setupActivity = dirty && editing && capabilities ? t('Choose your settings, then review the batch.') : '';
     const foreground = Boolean(aggregateSnapshot) && activeWorkspace === currentOperation();
     const showResults = terminal && (!foreground || !editing);
+    const regularEncode = Boolean(aggregateSnapshot) && !isRemux();
+    const liveEncode = regularEncode && (phase === 'running' || phase === 'cancelling');
+    const returningToEncodeSetup = foreground && regularEncode && terminal && editing;
+    const focusEncodeResults = foreground && regularEncode && showResults
+      && ['monitor-panel', 'cancel-bar'].some(id => byId(id).contains(document.activeElement));
     const error = uiError || (!editing ? snapshot.error : '') || '';
     visible('error-banner', Boolean(error));
     if (byId('error-banner').textContent !== error) put('error-banner', error);
@@ -3104,6 +3172,7 @@
     const editingSources = regularWorkspace && laneKeys.includes(activeWorkspace) && !hideSetup;
     const welcomesInput = editingSources && !inputFolder?.id && !hasFiles;
     visible('source-heading-bar', editingSources);
+    visible('workbench-context', !liveEncode);
     visible('source-welcome', welcomesInput);
     visible('workbench-footer', editingSources && !busy);
     if (regularWorkspace) {
@@ -3121,7 +3190,8 @@
     // A stale plan remains visible for discard/reprepare. A zero-file
     // preparation gets its own empty result rather than hiding its explanation.
     const stalePreviewVisible = Boolean(aggregateSnapshot && snapshot.planId && hasFiles);
-    visible('batch-panel', ready && (hasFiles || Boolean(aggregateSnapshot)) || (busy || showResults) && hasFiles || stalePreviewVisible);
+    const showBatchFiles = ready && (hasFiles || regularWorkspace) || (busy || showResults) && hasFiles || stalePreviewVisible;
+    visible('batch-panel', showBatchFiles && !liveEncode && !returningToEncodeSetup);
     visible('monitor-panel', busy && !checking && (!aggregateSnapshot || activeWorkspace !== 'jobs'));
     visible('results-panel', showResults);
     visible('jobs-empty', ((!busy && !terminal) || checking) && !aggregateSnapshot?.activeOperations?.length);
@@ -3137,7 +3207,7 @@
       : aggregateSnapshot ? t('Cancel {operation}', { operation: laneName(displayedOperation) }) : t('Cancel batch'));
     renderOtherOperations();
     if (savedBatchResult) renderSavedBatchNewAction();
-    const locked = busy || cancelPending || viewPendingCommands() > 0 || developerSessionClosed;
+    const locked = drainingEncodePreferences || busy || cancelPending || viewPendingCommands() > 0 || developerSessionClosed;
     if (developerSessionChoices) for (const {button, kind} of developerSessionChoices.buttons) button.disabled = busy || viewPendingCommands() > 0 || cancelPending || developerSessionChoices.pending || (developerSessionChoices.selected === kind && !(developerSessionChoices.replaceClosed && developerSessionClosed));
     if (ordinaryRecovery) ordinaryRecovery.disabled = !developerSessionClosed || busy || viewPendingCommands() > 0 || cancelPending || ordinaryRecovery.restarting === true;
     byId('native-settings-fields').disabled = Boolean(developerPreview) || locked || !nativeState || Boolean(nativeState.ownerBlock);
@@ -3160,7 +3230,11 @@
     visible('clear-recipe', Boolean(selectedRecipeId));
     visible('active-recipe', Boolean(selectedRecipeId));
     const modifiedRecipe = activeRecipe && (byId('preset').value !== activeRecipe.preset || byId('quality').valueAsNumber !== activeRecipe.quality);
-    put('active-recipe', selectedRecipeId ? [t('{recipe} active', { recipe: t(activeRecipe?.label || selectedRecipeId) }), modifiedRecipe ? t('modified preset/quality') : ''].filter(Boolean).join(' · ') + '. ' + t('Compound encoder options remain active; inspect Current encoding recipe for every option.') : '');
+    const activeLabel = t(activeRecipe?.label || selectedRecipeId || '');
+    const recipeStatus = activeRecipe?.available && selectedProfile()?.available
+      ? [t('{recipe} active', { recipe: activeLabel }), modifiedRecipe ? t('modified preset/quality') : ''].filter(Boolean).join(' · ')
+      : t('{recipe} is remembered', { recipe: activeLabel });
+    putStatusChange('active-recipe', selectedRecipeId ? recipeStatus : '');
     const unavailableRecipe = Boolean((selectedRecipeId && !activeRecipe?.available) || (candidate && !candidate.available));
     visible('recipe-unavailable', unavailableRecipe);
     const recipeRefusal = activeRecipe?.reason || candidate?.reason;
@@ -3168,6 +3242,7 @@
     for (const id of ['forget-preferences', 'clear-inspection-cache']) byId(id).disabled = locked || !capabilities;
     byId('prepare-batch').disabled = locked || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false || !settingsValid();
     byId('new-batch').disabled = locked || !terminal;
+    put('new-batch', t(regularEncode ? 'Set up a new batch' : 'Choose files for another batch'));
     const accessibleOutputs = (snapshot.items || []).filter(completedOutputId);
     visible('result-open-output', showResults && accessibleOutputs.length > 0);
     put('result-open-output', accessibleOutputs.length === 1 ? t('Open output') : t('View verified outputs'));
@@ -3240,6 +3315,7 @@
       put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
     renderJobAnnouncement(error, ready && !snapshot.encodingSettingsStale ? readyActivity : setupActivity, counts);
+    if (focusEncodeResults) byId('results-heading').focus();
   }
 
   let savedBatchResult = null, savedBatchesBusy = false, savedBatchRequest = 0, savedBatchReturnControl = null;
@@ -3536,22 +3612,47 @@
   byId('history-export').addEventListener('click', () => { void previewHistoryExport(); });
   byId('history-select-export').addEventListener('click', () => { byId('history-export-text').focus(); byId('history-export-text').select(); });
 
-  byId('workbench-resolution')?.addEventListener('change', event => {
-    const { value, disabled } = event.target;
-    if (disabled || !workbenchResolutions.has(value)) { renderWorkbenchResolution(); return; }
-    if (!hasCurrentResolutionDraft()) {
-      workbenchResolutionChoice = value;
+  function chooseEncodeResolution(resolution) {
+    const currentDraft = hasCurrentResolutionDraft();
+    // Legacy service fixtures can still supply a draft-local choice. The
+    // normal workbench also remembers the explicit inline choice for later use.
+    if (!currentDraft && typeof api.rememberEncodeResolution !== 'function') {
+      workbenchResolutionChoice = resolution;
       renderWorkbenchResolution();
       return;
     }
-    const defaults = snapshot.operationDraft.batchDefaults;
-    if (defaults.values.resolution === value) return;
-    const request = { ...operationRequest(), overrides: { ...existingBatchOverrides(defaults), resolution: value } };
-    workbenchResolutionChoice = value;
-    return command(async () => {
-      try { applySnapshot(await api.updateBatchOperationDefaults(request)); }
-      finally { workbenchResolutionChoice = null; }
+    const defaults = currentDraft ? snapshot.operationDraft.batchDefaults : null;
+    const request = defaults ? operationRequest() : null;
+    workbenchResolutionChoice = resolution;
+    return preferenceCommand(async () => {
+      try {
+        drainPendingSave(); await saveChain;
+        if (typeof api.rememberEncodeResolution === 'function') {
+          const saved = await writePreference('resolution', () => api.rememberEncodeResolution({ resolution }));
+          rememberedEncodeResolution = workbenchResolutions.has(saved?.encodeResolution) ? saved.encodeResolution : null;
+          preferencesNotice = (saved?.notices || []).join(' ');
+          renderPreferencesNotice();
+        }
+        if (request && !drainingEncodePreferences) {
+          if (saveFailure) await flushSettings();
+          const overrides = existingBatchOverrides(defaults);
+          if (resolution === null) delete overrides.resolution;
+          else overrides.resolution = resolution;
+          const next = await api.updateBatchOperationDefaults({ ...request, overrides });
+          applySnapshot(next);
+        }
+      } finally { workbenchResolutionChoice = null; }
     });
+  }
+
+  byId('workbench-resolution')?.addEventListener('change', event => {
+    const { value, disabled } = event.target;
+    if (disabled || !workbenchResolutions.has(value)) { renderWorkbenchResolution(); return; }
+    return chooseEncodeResolution(value);
+  });
+  byId('workbench-resolution-reset').addEventListener('click', () => {
+    if (byId('workbench-resolution-reset').disabled) return;
+    return chooseEncodeResolution(null)?.then(() => focusAvailable(byId('workbench-resolution')));
   });
 
   byId('profile').addEventListener('change', () => {
@@ -3568,39 +3669,36 @@
     put('quality-value', byId('quality').value); invalidatePreview(true); rememberCurrentSettings(true); refreshRecipe();
   });
   for (const id of ['quality', 'quality-slider']) byId(id).addEventListener('change', () => rememberCurrentSettings());
-  byId('tested-default').addEventListener('click', () => command(async () => {
+  byId('tested-default').addEventListener('click', () => preferenceCommand(async () => {
+    const { value: profileId } = byId('profile');
     await flushSettings();
-    const result = await api.resetProfile({ profileId: byId('profile').value });
+    const result = await writePreference(profileId, () => api.resetProfile({ profileId }));
     applyPreferences(result, selectedProfile()?.candidateFixedSettings === true ? 'Fixed candidate settings restored.' : selectedVendorProfile()
       ? 'Untested starting values applied to the current profile. You can edit these values.'
       : 'Tested Default applied to the current profile. You can edit these values.', { restoreFolders: !aggregateSnapshot });
     invalidatePreview(true);
   }));
-  byId('archive-quality').addEventListener('click', () => command(async () => {
+  byId('archive-quality').addEventListener('click', () => preferenceCommand(async () => {
     const recipe = profileRecipe();
     if (!recipe?.available || !selectedProfile()?.available) throw new Error(recipe?.reason || t('Archive Quality is unavailable on this computer.'));
-    await flushSettings();
     selectedRecipeId = recipe.id;
     byId('preset').value = recipe.preset;
     for (const id of ['quality', 'quality-slider']) byId(id).value = recipe.quality;
     put('quality-value', recipe.quality);
     invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
-    // The helper exposes its complete production contribution immediately;
-    // native preset/quality controls remain available for deliberate changes.
-    byId('current-recipe').open = true;
     await flushSettings();
   }));
-  byId('clear-recipe').addEventListener('click', () => command(async () => {
-    await flushSettings();
+  byId('clear-recipe').addEventListener('click', () => preferenceCommand(async () => {
     selectedRecipeId = null;
     invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
     await flushSettings();
-  }));
-  byId('forget-preferences').addEventListener('click', () => command(async () => {
+  }).then(() => { if (!selectedRecipeId) focusAvailable(byId('archive-quality')); }));
+  byId('forget-preferences').addEventListener('click', () => preferenceCommand(async () => {
     // Drain pending writes before forgetting, so an older debounce cannot
     // restore locations/settings after the explicit reset has completed.
     drainPendingSave(); await saveChain;
-    const result = await api.forgetPreferences();
+    const result = await writePreference('forget', () => api.forgetPreferences());
+    unconfirmedPreferences.clear();
     saveFailure = null;
     applyPreferences(result, 'Remembered locations/settings forgotten. Output provenance and media were preserved.');
     invalidatePreview();
@@ -3667,7 +3765,7 @@
     if (!settingsValid() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders and valid encoding settings.'));
     if (hasOperationEdits()) throw new Error(t('Apply or discard pending processing edits before preparing encoder settings.'));
     const folders = encodeFolders();
-    const resolution = workbenchResolutionChoice;
+    const resolution = workbenchResolutionChoice ?? rememberedEncodeResolution;
     const settings = currentSettings();
     const expected = preparedFolderPair;
     rememberCurrentSettings();
@@ -3721,7 +3819,9 @@
     }
   }));
   byId('select-ready').addEventListener('click', () => {
-    selectedIds = new Set((snapshot.items || []).filter(item => item.status === 'ready').map(item => item.id)); syncSelection();
+    if (byId('select-ready').disabled) return;
+    const generatedIds = (snapshot.items || []).filter(canAuthorize).map(item => item.id);
+    return command(() => authorizeReencode(generatedIds, { selectAllReady: true }));
   });
   byId('clear-selection').addEventListener('click', () => { selectedIds.clear(); syncSelection(); });
   async function cancelOperation(lane) {
@@ -3764,9 +3864,29 @@
       byId('batch-viewport').focus();
     }
   });
+  function returnToEncodeSetup() {
+    preparedFolderPair = null;
+    selectionPlanId = null;
+    selectionDraftId = null;
+    selectedIds.clear();
+    reencodeChoices.clear();
+    batchFilter = 'all';
+    previewCollapsed = false;
+    filesDrawerOpen = false;
+    focusedFileId = null;
+    editing = true;
+    dirty = true;
+    uiError = '';
+    activateWorkspace('encode');
+    byId('workspace-viewport').scrollTop = 0;
+    byId(byId('source-welcome').hidden ? 'choose-input' : 'welcome-folder').focus();
+  }
+
   byId('new-batch').addEventListener('click', () => {
     if (isBusy() || cancelPending) return;
     if (aggregateSnapshot) {
+      if (!terminalPhases.has(snapshot.phase)) return;
+      if (!isRemux()) return returnToEncodeSetup();
       return chooseOperationSource(typeof api.chooseInputFiles === 'function' ? 'files' : 'input', true);
     }
     preparedFolderPair = null;

@@ -293,11 +293,21 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  };
  // The ARIA-only source review changes the shared Windows catalog identity.
  // Preserve the exact earlier Workbench pin and the historical producer map.
- const packagedResolveStockSourceDeltas={
-   'src/encode-preservation-catalog.cjs': [14950,'a9bfed59ebc3e56f3ca3529cf05c156e887350f74cc4d3fa9b26c987d6255795'],
- };
  const currentAccessiblePanelSourceDeltas={
    'src/encode-preservation-catalog.cjs': [14194,'fa3d76cab9b2c3d51c16743cb70e7220e2c9ae3ea1013432302f57ee9a3d44b0'],
+ };
+ // Current integration bytes leave the historical native evidence intact.
+ const currentOwnerWorkflowSourceDeltas={
+   'src/remux-native-reader.cjs': [11517,'530419eb441590297f48b7c8b5650e1539d1a106ebe95eba07db4713932c4250'],
+   'src/encoder-service.cjs': [207416,'8823da94e20e11025e1857325d76a53a244ad752b4e55c3472898f7a6b8712d6'],
+   'src/preferences.cjs': [11845,'d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db'],
+   'src/remux-catalog.cjs': [14534,'958d92cbe306e42eefee0820df91a935e09e4966f10ada7d9807230e5c3d909f'],
+   'src/remux-contract.cjs': [45614,'6152378b7ae275fa9cc57c16ef3adb379905797e4e3fd5a9d36e8918dd71ce38'],
+   'src/remux-evidence.cjs': [176319,'d08784a66d72876edb86419f9589d57c6e78446f9e4c661d52f5ce096c105250'],
+   'src/remux-operation.cjs': [66553,'88dcda52ebb45e78912088eb5d86bb1857b5b9e5108f42a669ff32ab5fa57f08'],
+   'src/remux-validation.cjs': [50529,'b158fd1dfac5d2d256517789626a3c40b8a8699da9e3cc3b7f2e724081a6903e'],
+   'src/remux-workspace.cjs': [29035,'1c5d3eb3d31bbf02e65501c45db0a90c3bb062766de05bb984f2fbde5a0cc471'],
+   'src/vendor-preferences.cjs': [6901,'17ee8b330ab397121cd46bd20b8daab42d63587f88d51fb43261d422b5d9993b'],
  };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
@@ -345,7 +355,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=packagedResolveStockSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});
@@ -354,10 +364,14 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    assert.equal(hash,successor.uhdSourceDeltas[name].historicalSha256);
    assert.equal(actual,successor.uhdSourceDeltas[name].currentSha256);
    changed++;
+  }else if(["src/preferences.cjs","src/vendor-preferences.cjs"].includes(name)){
+   const [bytesExpected,shaExpected]=currentOwnerWorkflowSourceDeltas[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,39);
+ assert.equal(changed,41);
  assert.equal(historicalOnly,1);
 });
 

@@ -51,6 +51,38 @@ async function harness(t, { target = 'matroska', count = 1, explicitAudio = fals
   await service.prepareRemuxBatch({ inputFolderId: a.id, outputFolderId: b.id, target });
   return { service, input, output, a, b };
 }
+
+test('one generated-source request retains protected collisions during MKV to MP4 preparation', async t => {
+  const sourceOutputId = randomUUID();
+  const { service, input, output, a, b } = await harness(t, { target: 'mp4', count: 2, change: value => {
+    value.streams.pop();
+    value.format.nb_streams = 1;
+    Object.assign(value.format.tags, { [MARKER_KEY]: '1', [OUTPUT_ID_KEY]: sourceOutputId });
+  } });
+  const originals = await Promise.all(['source-0.mkv', 'source-1.mkv'].map(name => fs.readFile(path.join(input,name))));
+  const initial = service.snapshot();
+  assert.ok(initial.items.every(row => row.status === 'generated'));
+  const protectedFile = path.join(output, initial.items[1].outputName);
+  await fs.writeFile(protectedFile, 'protected existing bytes', { flag: 'wx' });
+  const granted = await service.reencodeOutputs({ planId: initial.planId, fileIds: initial.items.map(row => row.id) });
+  assert.equal(granted.planId, initial.planId);
+  const [eligible, collision] = granted.items;
+  assert.equal(eligible.status, 'ready', eligible.reason);
+  assert.equal(eligible.origin.kind, 'generated');
+  assert.equal(eligible.remux.target, 'mp4');
+  const detail = service.getEncodingDetails({ planId: granted.planId, fileId: eligible.id });
+  assert.ok(detail.args.includes('copy'));
+  assert.equal(path.extname(detail.destination), '.mp4');
+  assert.match(collision.reason, /Output already exists/);
+  assert.equal(collision.status, 'skipped');
+  assert.throws(() => service.startBatch({ planId: granted.planId, fileIds: [collision.id] }), { code: 'INVALID_SELECTION' });
+  assert.deepEqual(await fs.readdir(output), [path.basename(protectedFile)]);
+  assert.equal(await fs.readFile(protectedFile,'utf8'), 'protected existing bytes');
+  assert.deepEqual(await Promise.all(['source-0.mkv', 'source-1.mkv'].map(name => fs.readFile(path.join(input,name)))), originals);
+  assert.ok((await service.prepareRemuxBatch({ inputFolderId: a.id, outputFolderId: b.id, target: 'mp4' })).items
+    .every(row => row.status === 'generated' && !row.reencodeAuthorized));
+});
+
 test('real service/storage uses the all-track forecast and an invalid allowance prevents invocation', async t => {
   const { openEvidenceStorage } = require('../src/operation-storage.cjs'), { deriveRemuxAssessmentBudget } = require('../src/remux-operation.cjs');
   const originalStatfs = fs.statfs; fs.statfs = async () => ({ bavail: 1024n ** 4n, bsize: 1n });

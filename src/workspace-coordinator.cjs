@@ -65,6 +65,12 @@ class WorkspaceCoordinator extends EventEmitter {
     return this.#maintenance || this.#pending.size > 0 || Object.values(this.#lanes).some(lane => lane.busy);
   }
 
+  get needsCloseConfirmation() {
+    const savingPreferences = ['saveSettings', 'rememberEncodeResolution', 'resetProfile', 'forgetPreferences'].includes(this.#maintenance);
+    return this.#pending.size > 0 || Object.values(this.#lanes).some(lane => lane.busy)
+      || Boolean(this.#maintenance && !savingPreferences);
+  }
+
   get admissionClosed() { return this.#closed; }
 
   snapshot() {
@@ -328,7 +334,7 @@ class WorkspaceCoordinator extends EventEmitter {
 
   async #manage(method, ...args) {
     this.requireIdle();
-    this.#maintenance = true;
+    this.#maintenance = method;
     try { return await this.#lanes.encode[method](...args); }
     finally {
       this.#maintenance = false;
@@ -350,11 +356,12 @@ class WorkspaceCoordinator extends EventEmitter {
   retainNativeInitialization(report) { return this.#lanes.encode.retainNativeInitialization(report); }
 
   saveSettings(request) { return this.#manage('saveSettings', request); }
+  rememberEncodeResolution(request) { return this.#manage('rememberEncodeResolution', request); }
   resetProfile(request) { return this.#manage('resetProfile', request); }
   clearInspectionCache() { return this.#manage('clearInspectionCache'); }
   async forgetPreferences() {
     this.requireIdle();
-    this.#maintenance = true;
+    this.#maintenance = 'forgetPreferences';
     try {
       const result = await this.#lanes.encode.forgetPreferences();
       this.#legacyFolders.clear();

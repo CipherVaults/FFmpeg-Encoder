@@ -18,12 +18,12 @@ const regularSource = path.resolve(__dirname, '..');
 const locale = 'ui/locale.js', localeCatalog = 'ui/locale-catalog.js', reader = 'src/packaged-resolve-projection.cjs';
 const candidateCatalog = path.join(regularSource,'src','encode-preservation-catalog.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
-const approvedCatalog = fs.readFileSync(candidateCatalog,'utf8');
-const currentPolicy = getResolvePolicyIdentity(approvedCatalog);
-const actualPins = getResolvePins(approvedCatalog);
+const productionCatalog = fs.readFileSync(candidateCatalog, 'utf8');
+const currentPolicy = getResolvePolicyIdentity(productionCatalog);
+const productionPins = getResolvePins(productionCatalog);
 const loader = require('../src/encode-preservation-catalog.cjs');
 
-async function fixture(t, mutateStage = () => {}, useCurrent = false) {
+async function fixture(t, mutateStage = () => {}, useStockScope = false) {
   const root = await fsp.mkdtemp(path.join(await fsp.realpath(os.tmpdir()), 'resolve-asar-'));
   t.after(async () => {
     assert.equal(await fsp.realpath(root), root);
@@ -41,16 +41,16 @@ async function fixture(t, mutateStage = () => {}, useCurrent = false) {
   await fsp.mkdir(resourcesPath);
   const raw = await fsp.readFile(path.join(regularSource, 'package.json'));
   const approvedHash = expectedPackagedManifest(raw, packager.defaultSanitizePackageJson);
-  const alreadyReviewed = getResolvePins(await fsp.readFile(path.join(regularSource, 'src', 'encode-preservation-catalog.cjs'), 'utf8'));
-  assert.equal(sha(raw), alreadyReviewed['package.json'], 'Current original manifest matches the existing known raw pin.');
+  assert.equal(sha(raw), productionPins['package.json'], 'Current original manifest matches the existing known raw pin.');
   assert.notEqual(sha(raw), sha(approvedHash), 'Portable sanitizer preserves an intentional raw-byte difference.');
 
-  const fixtureMembers = useCurrent ? Object.fromEntries(Object.keys(actualPins).map(name =>
-    [name,fs.readFileSync(path.join(regularSource,name))])) : {
+  // Exercise the stock member scope without borrowing mutable live producer bytes.
+  const fixtureMembers = useStockScope ? Object.fromEntries(Object.keys(productionPins).map(name =>
+    [name, name === 'package.json' ? raw : Buffer.from('stock test fixture for ' + name)])) : {
     'main.js': Buffer.from('src fixture entry bytes'), 'package.json': raw,
     [locale]: Buffer.from('fixed locale fixture'), [localeCatalog]: Buffer.from('fixed locale catalog fixture'),
   };
-  if (!useCurrent) for (let index = 0; index < 15; index++) fixtureMembers['src/test-' + index + '.cjs'] = Buffer.from('fixed fixture ' + index);
+  if (!useStockScope) for (let index = 0; index < 15; index++) fixtureMembers['src/test-' + index + '.cjs'] = Buffer.from('fixed fixture ' + index);
   fixtureMembers[reader] = fs.readFileSync(path.join(regularSource,reader));
   for (const [name, bytes] of Object.entries(fixtureMembers)) {
     await fsp.mkdir(path.dirname(path.join(loose, name)), { recursive: true });
@@ -59,7 +59,6 @@ async function fixture(t, mutateStage = () => {}, useCurrent = false) {
     await fsp.writeFile(path.join(stage, name), name === 'package.json' ? approvedHash : bytes);
   }
   const sourcePins = Object.fromEntries(Object.entries(fixtureMembers).filter(([name]) => name !== reader).map(([name, bytes]) => [name, sha(bytes)]));
-  if (useCurrent) assert.deepEqual(sourcePins, actualPins);
   assert(verifySourceCatalogSeals(sourcePins, loose));
   assert(!verifySourceCatalogSeals(sourcePins, stage), 'Sanitized metadata cannot satisfy original loose source pin.');
   const reference = projectResolveMembers(sourcePins, name => name === 'package.json' ? approvedHash : fixtureMembers[name]);
@@ -74,14 +73,15 @@ async function fixture(t, mutateStage = () => {}, useCurrent = false) {
     },
     readFileSync: member => asar.extractFile(archive, path.relative(archive, member), false),
   };
-  const runtimeIdentity = useCurrent ? REGULAR_WINDOWS_PAIR : 'f'.repeat(64);
-  const policyIdentity = useCurrent ? currentPolicy : 'synthetic-existing-policy';
+  const runtimeIdentity = useStockScope ? REGULAR_WINDOWS_PAIR : 'f'.repeat(64);
+  const policyIdentity = useStockScope ? currentPolicy : 'synthetic-existing-policy';
   const electronVersion = '44.7.0';
   const approval = { schema: 1, policyIdentity, runtimeIdentity, electronVersion,
     packagedEvidenceSha256: sha('hypothetical independent artifact proof, fixture only'), ...reference };
   const args = { approval, sourcePins, resourcesPath, runtimeIdentity, policyIdentity, electronVersion };
   const app = { isPackaged: true, getAppPath: () => archive };
-  return { args, archive, resourcesPath, app, virtualFs, approvedHash, packager, raw };
+  const fixtureSource = useStockScope ? { root: loose, pins: sourcePins } : null;
+  return { args, archive, resourcesPath, app, virtualFs, approvedHash, packager, raw, fixtureSource };
 }
 
 test('the exact sanitizer preserves its production transform, with separate immutable raw and ASAR identities', async t => {
@@ -127,16 +127,12 @@ test('tampered and de-sanitized package metadata are independently refused', asy
   }
 });
 
-test('catalog retains loose policy and the explicit reviewed stock approval', async () => {
-  const candidate = await fsp.readFile(path.join(regularSource, 'src', 'encode-preservation-catalog.cjs'), 'utf8');
-  const approved = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\((\{[\s\S]*?\})\);$/m.exec(candidate);
-  assert(approved, 'The final stock slot requires a compiled reviewed proof.');
-  assert.equal(JSON.parse(approved[1]).packagedEvidenceSha256, '1305b79630949df84d68c78a5ecaf35359aa80148b11dece8e31f124574af62c');
-  assert(!candidate.includes('process.env'));
-  assert.match(candidate, /else if \(!verifySourceCatalogSeals\(RESOLVE_PRODUCERS\)\)/);
-  assert.equal(loader.loadResolveEncodePolicies().length,1);
-  assert.equal(loader.loadResolveEncodePolicies()[0].evidenceIds.length,10);
-  assert.equal(loader.loadEncodePreservationPolicies().length,0);
+test('current catalog keeps both Resolve gates closed while the reviewed raw producers differ', () => {
+  assert.match(productionCatalog, /const RESOLVE_PACKAGED_APPROVAL = null;/);
+  assert(!productionCatalog.includes('process.env'));
+  assert.equal(verifySourceCatalogSeals(productionPins, regularSource), false);
+  assert.deepEqual(loader.loadResolveEncodePolicies(), []);
+  assert.deepEqual(loader.loadEncodePreservationPolicies(), []);
 });
 test('read-only inspector independently checks the portable report and every real ASAR member', async t => {
   const { inspect } = require('../scripts/inspect-packaged-resolve-binding.cjs');
@@ -206,20 +202,27 @@ test('read-only inspector independently checks the portable report and every rea
 });
 
 
-function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtualFs, host = {}, missingReader = false }) {
+function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtualFs, fixtureSource, host = {}, missingReader = false }) {
   const vm = require('node:vm');
   const requireFromCatalog = createRequire(candidateCatalog);
   const realReader = require('../src/packaged-resolve-projection.cjs');
   const module = { exports: {} };
-  const inertCatalog = approvedCatalog.replace(/^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\(\{[\s\S]*?\}\);$/m,'const RESOLVE_PACKAGED_APPROVAL = null;');
-  assert.notEqual(inertCatalog,approvedCatalog);
-  const source = approval ? inertCatalog.replace('const RESOLVE_PACKAGED_APPROVAL = null;',
-    'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval) + ';') : inertCatalog;
+  let source = productionCatalog;
+  if (fixtureSource) {
+    source = source.replace(/^const RESOLVE_PRODUCERS = Object\.freeze\(\{[\s\S]*?\}\);$/m,
+      'const RESOLVE_PRODUCERS = Object.freeze(' + JSON.stringify(fixtureSource.pins) + ');');
+    assert.notEqual(source, productionCatalog);
+  }
+  if (approval) source = source.replace('const RESOLVE_PACKAGED_APPROVAL = null;',
+    'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval) + ';');
   const processSnapshot = { type:'browser', platform:'win32', arch:'x64',
     resourcesPath:path.dirname(archive), versions:{ electron:'44.7.0' }, ...host };
   vm.compileFunction(source, ['require','module','exports','process'], { filename:candidateCatalog })(
     name => {
       if (name === 'electron') return { app };
+      if (name === './source-catalog-seals.cjs' && fixtureSource) return {
+        verifySourceCatalogSeals: pins => verifySourceCatalogSeals(pins, fixtureSource.root),
+      };
       if (name === './packaged-resolve-projection.cjs' && missingReader) throw Error('Missing reader module');
       if (name === './packaged-resolve-projection.cjs') return {
         readPackagedResolve: (args, current) => realReader.readPackagedResolve(args,current,originalFs,virtualFs),
@@ -229,7 +232,7 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
   return module.exports.loadResolveEncodePolicies();
 }
 
-test('current packaged stock loader binds 54 loose pins and requires independent packaged approval', async t => {
+test('stock loader binds 54 fixture producers and requires separate ASAR approval', async t => {
   const f = await fixture(t, () => {}, true);
   assert.equal(Object.keys(f.args.sourcePins).length,54);
   assert.equal(catalogInPackagedMain(f).length,0);
@@ -237,18 +240,21 @@ test('current packaged stock loader binds 54 loose pins and requires independent
   const rows = catalogInPackagedMain(approved);
   assert.equal(rows.length,1);
   assert.equal(rows[0].evidenceIds.length,11);
-  assert.deepEqual(rows[0].evidenceIds.slice(0,-1),loader.loadResolveEncodePolicies()[0].evidenceIds);
+  assert.equal(catalogInPackagedMain({ ...approved, fixtureSource: null }).length, 0,
+    'Fixture approval cannot enable the live catalog.');
   assert.equal(rows[0].evidenceIds.at(-1),'resolve-packaged:sha256:' + f.args.approval.packagedEvidenceSha256);
   for (const host of [{platform:'linux'},{arch:'arm64'},{versions:{electron:'44.7.1'}},{resourcesPath:'.'}])
     assert.equal(catalogInPackagedMain({...approved,host}).length,0);
   assert.equal(catalogInPackagedMain({...approved,app:{isPackaged:true,getAppPath:()=>f.resourcesPath}}).length,0);
   assert.equal(catalogInPackagedMain({...approved,missingReader:true}).length,0);
   const loose = catalogInPackagedMain({...approved,app:{isPackaged:false}});
-  assert.deepEqual(loose[0].evidenceIds,loader.loadResolveEncodePolicies()[0].evidenceIds);
+  assert.equal(loose.length, 1);
+  assert.equal(loose[0].evidenceIds.length, 10);
+  assert.deepEqual(loose[0].evidenceIds, rows[0].evidenceIds.slice(0, -1));
   assert.equal(catalogInPackagedMain({...approved,approval:{ ...f.args.approval, packagedReaderSha256:'0'.repeat(64) }}).length,0);
 });
 
-test('current stock rejects either tampered locale or wrapped reader and rejects noncanonical member names', async t => {
+test('stock fixture rejects either tampered locale or wrapped reader and rejects noncanonical member names', async t => {
   for (const name of [locale,localeCatalog,reader]) {
     const f = await fixture(t, async stage => {
       const file = path.join(stage,name);
@@ -259,5 +265,5 @@ test('current stock rejects either tampered locale or wrapped reader and rejects
   }
   const f = await fixture(t, () => {}, true);
   for (const name of ['ui/locale-extra.js','ui/locale.js\n','ui/../ui/locale.js','ui\\locale.js'])
-    assert.equal(readPackagedResolve({...f.args,sourcePins:{...actualPins,[name]:'a'.repeat(64)}},f.app,fs,f.virtualFs),false,name);
+    assert.equal(readPackagedResolve({...f.args,sourcePins:{...f.args.sourcePins,[name]:'a'.repeat(64)}},f.app,fs,f.virtualFs),false,name);
 });

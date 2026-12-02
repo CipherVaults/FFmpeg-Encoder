@@ -6,3 +6,22 @@ resources/regular-windows-engine-manifest.json -text
 # Keep the two R02 historical probe fixtures byte-exact across checkouts.
 linux-blue/calibration/remux-mov-095/historical-source-probe.json -text
 linux-blue/calibration/remux-mov-095/second-cell-historical-source-probe.json -text
+
+# Raw package inputs and producer seals use exact Git blob bytes on all platforms.
+main.js -text
+preload.js -text
+package.json -text
+package-lock.json -text
+packaging.config.cjs -text
+src/** -text
+ui/** -text
+linux-blue/** -text
+assets/app-icon/** -text
+resources/candidate-binary-manifest.json -text
+resources/hdr-content-producers.json -text
+resources/linux-inert-package-plan.json -text
+resources/linux-candidate/** -text
+scripts/build-portable.cjs -text
+scripts/build-windows-installer.cjs -text
+scripts/inspect-packaged-resolve-binding.cjs -text
+tests/ui-workbench.test.cjs -text

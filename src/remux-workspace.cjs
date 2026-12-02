@@ -10,6 +10,7 @@ const { fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget, hasWindowsM
 const { prepareTransport } = require('./remux-transport-evidence.cjs');
 const { observeRemuxSourcePlayback } = require('./remux-edit-lists.cjs');
 const { WINDOWS_TWO_AAC, observeTwoAacNative } = require('./remux-windows-two-aac.cjs');
+const { hasObsVideo } = require('./remux-obs-copy.cjs');
 const { observeAacTailSource } = require('./remux-windows-aac-tail.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { observeNativeInventory } = require('./remux-native-checks.cjs');
@@ -98,12 +99,23 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   if (resolveTimecode && (signal?.aborted || this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision)) {
     throw fail('REMUX_OMISSION_STALE', 'The preparation changed during Resolve timecode inspection.');
   }
-  let mkvAacClock, audioShift, clockRefusal;
+  let mkvAacClock, audioShift, clockRefusal, obsMp4;
   const chapterlessMkv = source.format.format_name === 'matroska,webm' && source.chapters.length === 0;
   const measuredAudioRoute = chapterlessMkv && this.remuxOperations.allowsMkvAacClock?.(request.target);
   const videoCopyRoute = chapterlessMkv && this.remuxOperations.allowsMkvVideoCopy?.(request.target);
   const firstAudio = source.streams.find(stream => stream.codec_type === 'audio');
-  if (measuredAudioRoute && firstAudio && !request.omissionRequestIds.length) {
+  const obsMp4Route = hasObsVideo(source) && this.remuxOperations.allowsObsMp4?.(request.target);
+  if (obsMp4Route) {
+    try {
+      if (request.omissionRequestIds.length) throw fail('REMUX_OBS_MP4_UNQUALIFIED', 'OBS MP4 must retain both original tracks.');
+      obsMp4 = await this.remuxOperations.observeObsMp4({ file, identity, probe: source, signal });
+    } catch (error) {
+      if (signal?.aborted || !['REMUX_OBS_MP4_LIMIT', 'REMUX_OBS_MP4_UNQUALIFIED', 'REMUX_OBS_SOURCE_UNQUALIFIED'].includes(error.code)) throw error;
+      clockRefusal = { code: error.code === 'REMUX_OBS_MP4_LIMIT' ? error.code : 'REMUX_OBS_MP4_UNQUALIFIED', message: error.message, streamIndex: null };
+    }
+    if (signal?.aborted || this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision)
+      throw fail('STALE_PLAN', 'OBS source selection changed during its complete native inspection.');
+  } else if (measuredAudioRoute && firstAudio && !request.omissionRequestIds.length) {
     try {
       mkvAacClock = await observeMkvAacClock({ file, identity, probe: source, signal });
     } catch (error) {
@@ -130,7 +142,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     }
   }
   const assessment = assessRemux({ request, probe, sourceFingerprint, resolveOmission: resolve,
-    ...(mp3Source ? { mp3Source } : {}), ...(mkvAacClock ? { mkvAacClock } : {}),
+    ...(mp3Source ? { mp3Source } : {}), ...(obsMp4 ? { obsMp4 } : {}), ...(mkvAacClock ? { mkvAacClock } : {}),
     ...(resolveTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}) });
   const primary = assessment.expectedOutput.selectedVideoInputIndex;
   // An individual main-process service can add a refusal, never a grant.
@@ -138,7 +150,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const localReason = this.additionalAncillaryRefusal?.({ assessment, source, request, file });
   const localBlocker = typeof localReason === 'string' && localReason.length
     ? { code: 'REMUX_ANCILLARY_NOT_QUALIFIED', message: localReason, streamIndex: null } : null;
-  const omissionsAvailable = this.remuxOmissionDecisionsSupported !== false
+  const omissionsAvailable = !obsMp4Route && this.remuxOmissionDecisionsSupported !== false
     && (videoCopyRoute ? hasWindowsMkvVideoShape(source) : !measuredAudioRoute);
   if (audioShift && (assessment.blockers.length || localBlocker)) {
     this.plan.remuxAudioOffers.delete(audioShift.id);
@@ -260,7 +272,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const qualificationSelection = this.remuxOperations.select(qualificationBindings);
   const entry = { remux: true, remuxOwner: this.plan, preparedPlanId: this.plan.id,
     remuxRequest: request, remuxAssessment: assessment, transportPreparation, ...(mp3Source ? { mp3Source } : {}),
-    ...(aacTail ? { aacTail } : {}),
+    ...(aacTail ? { aacTail } : {}), ...(obsMp4 ? { obsMp4 } : {}),
     ...(mkvAacClock ? { mkvAacClock } : {}), file, destination, inspection, fingerprint: identity,
     overridden: this.plan.overrides.has(item.id), reencodeAuthorized: item.reencodeAuthorized,
     sourceOutputId: marker.outputId || indexed?.outputId, outputId, operationPlan,

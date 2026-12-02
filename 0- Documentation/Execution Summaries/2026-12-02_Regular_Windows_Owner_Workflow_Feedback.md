@@ -1,0 +1,34 @@
+# Windows owner walkthrough feedback · December 2, 2026
+
+Ahmed tried the Windows executable and reported two failures in ordinary use. During Encode the file chooser stayed visible after it stopped accepting input. In Remux, recordings that the app had already encoded could not be selected for MKV to MP4. Treat these as product acceptance issues. Test what the operator sees in the Windows workbench.
+
+| User task | Expected result in the regular Windows app |
+| --- | --- |
+| Start a long Encode | Give the current filename, actual recipe, progress, speed, FPS, bytes written, expected size, ETA and elapsed time the active workspace. Hide the inactive source list and setup controls for this operation. The separate Remux workspace stays usable. |
+| Return after a batch | Show confirmed results, elapsed time and measured size change. Set up a new batch returns directly to input, destination, file selection and encoder settings. Keep the chosen folders and settings, clear the completed selection and keep its result in Activity. |
+| Reuse encoding settings | Restore the selected codec, backend, preset, quality, recipe and explicit resolution after a batch and after a normal restart. Make inherited app defaults distinguishable from an explicit choice. |
+| Apply Archive Quality | Put the recipe next to normal encoding settings on compatible NVIDIA H.264, HEVC and AV1 profiles. Explain in plain language what spending more encoding time can do for detail and file size, with results varying by recording. Show when a manual change modifies the active recipe. |
+| Select a library again | One deliberate Select all eligible action in Encode or Remux includes compatible prior outputs. Keep Start separate. Make hidden selections, existing destinations, collisions and incompatible tracks visible with actionable reasons. Preserve originals. Stream shifts and omissions still require the consequential choice on the file concerned. |
+| Remux already encoded recordings | Use the complete OBS folder as input in the Windows app, a separate project-owned output location and MP4 as target. Record found, shown, selected, excluded and unsupported. Follow a real generated HEVC MKV from its row through Start to the saved MP4 and verify the output against that encoded source. Verify behavior for an original and an encoded recording independently. |
+
+The approval was for the walkthrough design. The executable Ahmed tested was a development build. His hands-on feedback reopens these interactions for qualification on the real product. A direct service call can verify saved media, but cannot establish which files appear, which controls are usable, or the reason a person sees before Start.
+
+## Accessibility and media observations
+
+In the English Graphite portable from source 2f6fb2d, Windows Narrator Speech recap displayed “Activity tab item, 3 of 3, selected”, “Activity, tab panel”, “Saved activity region. Refresh history, button”, and “No completed batches have been saved yet.” Windows Narrator was restored to its original off state and the tested app closed normally.
+
+Two original OBS recordings passed MKV to MP4 in the prospective regular Windows service, each with one accepted Start, 13 closed media processes, and a confirmed MP4 save. The first preserved 11,421 video and 8,924 AAC packets. The second had 36,468 video and 28,492 AAC packets. These recordings did not have generated-output markers. Ahmed’s encoded library requires the separate desktop workflow above.
+
+## Whole-library check through the Windows interface
+
+The operator selected the top-level OBS folder through the packaged app's Add folder dialog. Windows and the app both counted 94 top-level MKVs. An independent project scratch folder was chosen as destination, and MP4 was visibly selected before Prepare. This test did not select a child folder. The previous portable showed 92 generated outputs, two unsupported, zero ready and a disabled Select all ready button. Explicitly authorizing the first generated recording still left it Unsupported with the message “The app could not verify this file’s audio timing for MP4. To try a stream copy, choose Matroska (.mkv) and prepare again.”
+
+The revised Windows workbench opened the same whole folder and destination through its native pickers. After Prepare it showed 94 total, two ready, 92 generated and zero needing attention before bulk authorization. One click on Select all eligible started inspection of the previous outputs. The first long generated recording received the more specific message “Complete OBS MP4 verification is limited to 4 GiB and 30 minutes per source.” Its displayed duration was 12:04:58. This is a material limit on ordinary recorded files. Final selection counts, one verified generated MP4 and the long-file path are separate evidence.
+
+## Integration checkpoint
+
+The revised setup hides the file picker during active Encode and returns the operator to folders and settings after the batch. Set up a new batch clears the completed selection. The primary Archive Quality action is available for supported NVIDIA profiles and explains the speed and compression tradeoff. New explicit resolution choices can be saved or returned to app defaults. The normal close workflow waits for pending preference writes. Select all eligible includes generated sources for the prepared operation and still requires an explicit Start.
+
+The previous whole-folder bulk check was cancelled after 17 minutes 27 seconds, with no Remux Start. The revised reader checks the same Matroska headers with a bounded 64 KiB read-ahead buffer. On one retained 28.86 MB recording, native reads fell from 61,785 to 330 and this part of inspection took 2.32 seconds before and 0.15 seconds after. The full file hash and packet records matched. This one-file measurement covers native header inspection only.
+
+On the integration checkout, 314 selected workbench, product service, preferences, lifecycle, packaged projection, and native media tests passed. The Linux source verifier checked 194 pins. The regular Resolve Full Encode route requires fresh proof on the changed workbench and media sources. Both exact Windows packages and product acceptance remain open. The earlier packaged projection is preserved at stock checkpoint 5b85cae.

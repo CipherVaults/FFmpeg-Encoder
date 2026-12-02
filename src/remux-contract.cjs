@@ -236,11 +236,16 @@ function resolveTimecodeLoss(observation, probe, target, sourceFingerprint) {
 }
 
 function assessRemux(options) {
-  record(options, ['request', 'probe', 'sourceFingerprint', 'resolveOmission', 'mp3Source', 'mkvAacClock', 'resolveTimecodeObservation'], 'Remux assessment', ['request', 'probe', 'sourceFingerprint']);
+  record(options, ['request', 'probe', 'sourceFingerprint', 'resolveOmission', 'mp3Source', 'mkvAacClock', 'resolveTimecodeObservation', 'obsMp4'], 'Remux assessment', ['request', 'probe', 'sourceFingerprint']);
   const request = validateRemuxRequest(options.request);
   if (typeof options.sourceFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(options.sourceFingerprint)) fail('INVALID_REMUX_REQUEST', 'Source fingerprint must be the current main-owned identity digest.');
   if (options.resolveOmission !== undefined && typeof options.resolveOmission !== 'function') fail('INVALID_REMUX_REQUEST', 'Omission resolver must be a main-owned function.');
-  const { mp3Source, mkvAacClock, resolveTimecodeObservation } = options;
+  const { mp3Source, mkvAacClock, resolveTimecodeObservation, obsMp4 } = options;
+  if (obsMp4 !== undefined) {
+    require('./remux-obs-mp4.cjs').requireObservation(obsMp4);
+    if (request.target !== 'mp4' || request.omissionRequestIds.length || mp3Source || mkvAacClock || resolveTimecodeObservation)
+      fail('REMUX_OBS_MP4_UNQUALIFIED', 'The OBS MP4 clock requires an explicit MP4 request retaining both original tracks.');
+  }
   if (mkvAacClock) {
     requireMkvAacClock(mkvAacClock);
     if (mp3Source || request.target !== 'mp4' || request.omissionRequestIds.length) {
@@ -261,6 +266,7 @@ function assessRemux(options) {
   if (resolveTimecodeObservation !== undefined && (family !== 'isobmff' || mp3Only || mkvAacClock)) {
     fail('REMUX_RESOLVE_TIMECODE_EVIDENCE', 'The linked timecode choice belongs to its original ISO source.');
   }
+  if (obsMp4 && family !== 'matroska') fail('REMUX_OBS_MP4_UNQUALIFIED', 'The OBS MP4 clock requires its native Matroska source.');
   const timecode = resolveTimecodeObservation === undefined ? null
     : resolveTimecodeLoss(resolveTimecodeObservation, probe, request.target, sourceFingerprint);
   if (family === 'mpegts') blockers.push(...transportSourceReasons(probe, request.target));
@@ -404,9 +410,9 @@ function assessRemux(options) {
       chapters, metadata: globalMetadata, metadataPolicy: REMUX_METADATA_POLICY, bitstream,
       auxiliaryStreams: { policy: 'no-unexpected-streams', chapterCarrierQualificationRequired: chapters.length > 0 && request.target !== 'matroska',
         qualifiedCarriers: null, automaticTimecodeTrack: false },
-      timeline: { policy: mkvAacClock?.shiftSamples ? 'explicit-matroska-aac-sample-clock-shift' : 'copy-input-timestamps-no-independent-stream-rebase',
+      timeline: { policy: obsMp4 ? 'exact-native-presentation-and-canonical-mp4-decode-clock' : mkvAacClock?.shiftSamples ? 'explicit-matroska-aac-sample-clock-shift' : 'copy-input-timestamps-no-independent-stream-rebase',
         trim: false, frameRateConversion: false,
-        validation: mkvAacClock ? 'complete-coded-and-decoded-essence-and-exact-sample-clock'
+        validation: obsMp4 ? 'all-packets-exact-presentation-complete-decoded-pcm-and-seek' : mkvAacClock ? 'complete-coded-and-decoded-essence-and-exact-sample-clock'
           : 'relative-offsets-content-and-full-interval; qualified-time-base-rounding-only',
         source: evidence.container, ...(mkvAacClock ? { audioShiftSamples: mkvAacClock.shiftSamples, audioSampleRate: mkvAacClock.sampleRate } : {}) },
       relationships: { sourcePrograms: structuredClone(probe.programs || []), sourceStreamGroups: structuredClone(probe.stream_groups || []),
@@ -423,7 +429,7 @@ function assessRemux(options) {
       'No encoder, scaling, color conversion, audio conversion or range operation is introduced.',
       'Metadata-only evidence cannot prove all packet relationships or dynamic HDR payloads.'],
   });
-  assessments.set(result, { probe, mp3Source, mkvAacClock, resolveTimecodeObservation: agreedTimecode ? resolveTimecodeObservation : undefined });
+  assessments.set(result, { probe, mp3Source, mkvAacClock, obsMp4, resolveTimecodeObservation: agreedTimecode ? resolveTimecodeObservation : undefined });
   return result;
 }
 
@@ -445,10 +451,12 @@ function buildRemuxQualificationArgs(options) {
   if (path.win32.normalize(input).toLowerCase() === path.win32.normalize(output).toLowerCase()) fail('INVALID_REMUX_PATH', 'Source and output must be different files.');
   const markerArgs = provenanceArgs(outputId);
   if (assessment.sourceAdmission.marker.outputId === String(outputId).toLowerCase()) fail('INVALID_REMUX_PROVENANCE', 'A remux needs a new output identity.');
-  const { probe, mp3Source, mkvAacClock } = privateState;
+  const { probe, mp3Source, mkvAacClock, obsMp4 } = privateState;
+  const { ENVELOPE: obsEnvelope } = require('./remux-obs-mp4.cjs');
   const { WINDOWS_TWO_AAC, VIDEO_SCALE, MOVIE_SCALE } = require('./remux-windows-two-aac.cjs');
   const timecode = assessment.expectedOutput.relationships.removedTimecode;
   if (timecode ? sourceEnvelope !== RESOLVE_TIMECODE_ENVELOPE || input !== privateState.resolveTimecodeObservation.identity.canonicalPath
+      : obsMp4 ? sourceEnvelope !== obsEnvelope || input !== obsMp4.file
       : sourceEnvelope !== undefined && (sourceEnvelope !== WINDOWS_TWO_AAC || assessment.inputFamily !== 'isobmff' || assessment.target !== 'mp4')) {
     fail('REMUX_NOT_PLANNABLE', 'The measured ISO-to-MP4 clock needs its matching source envelope and observed input.');
   }
@@ -484,6 +492,8 @@ function buildRemuxQualificationArgs(options) {
     const scale = String(requireResolveRemuxConsent(privateState.resolveTimecodeObservation, probe, assessment.target).videoClock.scale);
     args.push('-video_track_timescale', scale, '-movie_timescale', scale, '-use_editlist', '1');
   }
+  if (obsMp4) args.push('-bsf:v:0', obsMp4.videoFilter, '-bsf:a:0', obsMp4.audioFilter,
+    '-video_track_timescale', '500000000', '-movie_timescale', '1500000000', '-use_editlist', '1');
   if (mkvAacClock) args.push('-bsf:a:0', CLOCK_FILTER, '-video_track_timescale', '1000', '-movie_timescale', '48000', '-use_editlist', '1');
   // A copied old encode description must not be advertised as a new remux's
   // configuration. Clear original casing too, then write the existing v1 marker.
@@ -520,7 +530,14 @@ function getRemuxResolveTimecode(assessment) {
   return assessments.get(assessment)?.resolveTimecodeObservation;
 }
 
+function getRemuxObsMp4(assessment) {
+  return assessments.get(assessment)?.obsMp4;
+}
+
 function remuxVerificationDescription(method, inputFamily = null) {
+  if (method === require('./remux-obs-mp4-clock.cjs').METHOD && inputFamily === 'matroska') return freeze({ version: 1, method,
+    statement: 'Verify all copied packets, exact picture presentation and complete decoded audio. Verify selected seeks with the reconstructed MP4 decode clock.',
+    interiorVideoDecoded: true, completeAudioDecoded: true });
   if (method === require('./remux-obs-copy.cjs').OBS_METHOD && inputFamily === 'matroska') return freeze({ version: 1, method,
     statement: 'Verify every coded packet and its original timeline, native HEVC and AAC configuration, and all decoded audio samples.',
     interiorVideoDecoded: false, completeAudioDecoded: true });
@@ -543,5 +560,5 @@ function remuxVerificationDescription(method, inputFamily = null) {
     : 'Output packets identical to source; every header validated; start and end decoded.',
   interiorVideoDecoded: deep, completeAudioDecoded: true });
 }
-module.exports = { REMUX_CONTRACT_VERSION, REMUX_TARGETS: TARGETS, validateRemuxRequest, assessRemux, buildRemuxQualificationArgs, getRemuxAssessmentSource, getRemuxResolveTimecode,
+module.exports = { REMUX_CONTRACT_VERSION, REMUX_TARGETS: TARGETS, validateRemuxRequest, assessRemux, buildRemuxQualificationArgs, getRemuxAssessmentSource, getRemuxResolveTimecode, getRemuxObsMp4,
   getRemuxMp3Source, getRemuxMkvAacClock, remuxVerificationDescription };

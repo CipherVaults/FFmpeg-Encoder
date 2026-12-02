@@ -42,7 +42,7 @@ for (const [label, make] of [
 test('vendor settings persist atomically in a separate namespace and leave ordinary tuples intact', async t => {
   const h = await harness(t), prefs = new Preferences({ directory: h.root });
   await prefs.saveSettings({ profileId: 'h265-cpu', preset: 'veryslow', quality: 23 });
-  await prefs.saveSettings({ ...settings, quality: 21 });
+  assert.equal((await prefs.saveSettings({ ...settings, quality: 21 })).persisted, true);
   const main = JSON.parse(await fs.readFile(path.join(h.root, PREFERENCES_NAMESPACE, 'preferences.json')));
   assert.equal(main.version, 1); assert.equal(main.profileId, 'h265-amd');
   assert.equal(main.settingsByProfile['h265-amd'], undefined);
@@ -60,7 +60,9 @@ test('forged disk schema stays intact until explicit Forget, including a replace
   const h = await harness(t), prefs = new VendorPreferences({ directory: h.root });
   await prefs.saveSettings(settings);
   const forged = JSON.stringify({ ...record(), version: 99 }); await fs.writeFile(prefs.filename, forged);
-  assert.ok((await prefs.saveSettings({ ...settings, quality: 20 })).notices.length);
+  const result = await prefs.saveSettings({ ...settings, quality: 20 });
+  assert.equal(result.persisted, false);
+  assert.ok(result.notices.length);
   assert.equal(await fs.readFile(prefs.filename, 'utf8'), forged);
   const fresh = new VendorPreferences({ directory: h.root });
   assert.ok((await fresh.load()).notices.length);

@@ -11,6 +11,7 @@ const PREFERENCES_NAMESPACE = 'localpreferences-v1';
 const PREFERENCES_FILE = 'preferences.json';
 const MAX_PREFERENCES_BYTES = 256 * 1024;
 const MAX_PATH_LENGTH = 32768;
+const ENCODE_RESOLUTIONS = new Set(['source', '2160', '1440', '1080', '720']);
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const exactKeys = (value, keys) => object(value) && Reflect.ownKeys(value).length === keys.length
@@ -33,14 +34,19 @@ function validPath(value) {
 }
 
 function decodePreferences(record) {
-  const keys = ['namespace', 'version', 'inputPath', 'outputPath', 'profileId', 'settingsByProfile'];
-  if (!exactKeys(record, keys) || record.namespace !== PREFERENCES_NAMESPACE || ![1, 2].includes(record.version)
+  const keys = ['namespace', 'version', 'inputPath', 'outputPath', 'profileId', 'settingsByProfile',
+    ...(record?.version === 3 ? ['encodeResolution'] : [])];
+  if (!exactKeys(record, keys) || record.namespace !== PREFERENCES_NAMESPACE || ![1, 2, 3].includes(record.version)
       || !object(record.settingsByProfile)
       || Object.keys(record.settingsByProfile).some(key => !PROFILES.some(profile => profile.id === key))) {
     throw new Error('Unrecognized preference schema.');
   }
   const data = defaultPreferences();
   const notices = [];
+  if (record.version === 3) {
+    if (!ENCODE_RESOLUTIONS.has(record.encodeResolution)) throw new Error('Invalid remembered Encode resolution.');
+    data.encodeResolution = record.encodeResolution;
+  }
   for (const role of ['input', 'output']) {
     const key = `${role}Path`;
     if (record[key] === null || validPath(record[key])) data[key] = record[key];
@@ -51,7 +57,7 @@ function decodePreferences(record) {
   for (const profile of PROFILES) {
     const value = record.settingsByProfile[profile.id];
     try {
-      const recipe = record.version === 2 && value && Object.hasOwn(value, 'recipeId') ? { recipeId: value.recipeId } : {};
+      const recipe = record.version >= 2 && value && Object.hasOwn(value, 'recipeId') ? { recipeId: value.recipeId } : {};
       if (!exactKeys(value, ['preset', 'quality', ...Object.keys(recipe)])) throw new Error('Invalid profile settings.');
       const settings = validateSettings({ profileId: profile.id, preset: value.preset, quality: value.quality, ...recipe });
       const { profileId, ...saved } = settings;
@@ -143,10 +149,11 @@ class Preferences {
   }
 
   async #write() {
-    if (this.#readOnly) return;
-    // Version 2 prevents older builds from silently dropping compound settings.
-    // They preserve an unknown schema; this reader still accepts ordinary v1.
-    const version = Object.values(this.#data.settingsByProfile).some(settings => settings.recipeId) ? 2 : 1;
+    if (this.#readOnly) return false;
+    // Older readers preserve a schema they cannot represent. Read ordinary v1
+    // and recipe v2 records, and write v3 only with an explicit resolution.
+    const recipeSaved = Object.values(this.#data.settingsByProfile).some(settings => settings.recipeId);
+    const version = this.#data.encodeResolution !== undefined ? 3 : recipeSaved ? 2 : 1;
     const record = { namespace: PREFERENCES_NAMESPACE, version, ...this.#data };
     const serialized = JSON.stringify(record);
     if (Buffer.byteLength(serialized) > MAX_PREFERENCES_BYTES) throw new Error('Preferences exceed the bounded storage limit.');
@@ -158,7 +165,7 @@ class Preferences {
       if (error.code !== 'ENOENT') {
         this.#readOnly = true;
         this.#notice('Stored preferences changed or became unreadable. They are preserved; changes apply this session only until Forget remembered locations/settings is used.');
-        return;
+        return false;
       }
     }
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
@@ -175,15 +182,17 @@ class Preferences {
       await handle?.close().catch(() => {});
       await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
+    return true;
   }
 
   #change(mutate) {
     const pending = this.#pending.then(async () => {
       await this.load();
-      await mutate(this.#data);
-      try { await this.#write(); }
+      const vendorPersisted = await mutate(this.#data);
+      let persisted = false;
+      try { persisted = await this.#write() && vendorPersisted !== false; }
       catch { this.#notice('Preferences could not be saved. The current choices remain usable for this session.'); }
-      return this.snapshot();
+      return { ...this.snapshot(), persisted };
     });
     this.#pending = pending.then(() => undefined, () => undefined);
     return pending;
@@ -198,13 +207,24 @@ class Preferences {
     const resolved = resolveCatalogSettings(request);
     const settings = resolved.settings || resolved;
     if (resolved.twinSettings) return this.#change(async data => {
-      await this.#vendor.saveSettings(settings);
+      const saved = await this.#vendor.saveSettings(settings);
       data.profileId = settings.profileId;
+      return saved.persisted;
     });
     return this.#change(data => {
       data.profileId = settings.profileId;
       const { profileId, ...saved } = settings;
       data.settingsByProfile[settings.profileId] = saved;
+    });
+  }
+
+  rememberEncodeResolution(resolution) {
+    if (resolution !== null && !ENCODE_RESOLUTIONS.has(resolution)) {
+      throw Object.assign(new Error('Choose a supported Encode resolution or use App Settings.'), { code: 'INVALID_SETTINGS' });
+    }
+    return this.#change(data => {
+      if (resolution === null) delete data.encodeResolution;
+      else data.encodeResolution = resolution;
     });
   }
 

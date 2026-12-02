@@ -146,6 +146,7 @@ test('failed preference writes preserve the valid session settings and give a bo
   await fs.writeFile(h.directory, 'not a directory');
   const prefs = h.open();
   const value = await prefs.saveSettings(settings);
+  assert.equal(value.persisted, false);
   assert.equal(value.settingsByProfile['h265-cpu'].quality, 23);
   assert.ok(value.notices.length);
   assert.equal(await fs.readFile(h.directory, 'utf8'), 'not a directory');
@@ -227,4 +228,47 @@ test('unknown recipe data from disk degrades with notice and grants no recipe st
     assert.ok(restored.notices.some(notice => /H265.*NVIDIA.*invalid.*using Tested Default/.test(notice)));
     assert.deepEqual(await fs.readFile(h.filename), before);
   }
+});
+
+
+test('last explicit Encode resolution survives restart with an edited Archive recipe and clears independently', async t => {
+  const h = await fixture(t);
+  const archive = { profileId: ARCHIVE_RECIPE.profileId, preset: 'p6', quality: 32, recipeId: ARCHIVE_RECIPE.id };
+  const original = h.open();
+  await original.saveSettings(archive);
+  assert.equal(JSON.parse(await fs.readFile(h.filename)).version, 2);
+  assert.equal((await original.rememberEncodeResolution('1080')).persisted, true);
+  const disk = JSON.parse(await fs.readFile(h.filename));
+  assert.equal(disk.version, 3);
+  assert.equal(disk.encodeResolution, '1080');
+  const resumed = h.open();
+  const saved = await resumed.load();
+  assert.equal(saved.encodeResolution, '1080');
+  assert.deepEqual({ profileId: saved.profileId, ...saved.settingsByProfile[saved.profileId] }, archive);
+  const defaulted = await resumed.resetProfile(archive.profileId);
+  assert.equal(defaulted.encodeResolution, '1080');
+  assert.deepEqual(defaulted.settingsByProfile[archive.profileId], { preset: 'p5', quality: 25 });
+  const cleared = await resumed.rememberEncodeResolution(null);
+  assert.equal(Object.hasOwn(cleared, 'encodeResolution'), false);
+  assert.equal(JSON.parse(await fs.readFile(h.filename)).version, 1);
+  assert.equal(Object.hasOwn(await h.open().load(), 'encodeResolution'), false);
+});
+
+test('invalid remembered Encode resolutions keep the old preferences and unrelated App Settings intact', async t => {
+  const h = await fixture(t);
+  const { AppSettings } = require('../src/app-settings.cjs');
+  const app = new AppSettings({ directory: h.root });
+  const initial = await app.load();
+  const appSaved = await app.save({ revision: initial.revision, defaults: { ...initial.defaults, resolution: '720' } });
+  assert.equal(appSaved.defaults.resolution, '720');
+  const prefs = h.open();
+  await prefs.rememberEncodeResolution('source');
+  const original = await fs.readFile(h.filename);
+  for (const value of [undefined, '1441', 720, [], { source: '720' }]) {
+    assert.throws(() => prefs.rememberEncodeResolution(value), { code: 'INVALID_SETTINGS' });
+  }
+  assert.deepEqual(await fs.readFile(h.filename), original);
+  assert.equal((await h.open().load()).encodeResolution, 'source');
+  await prefs.rememberEncodeResolution(null);
+  assert.equal((await new AppSettings({ directory: h.root }).load()).defaults.resolution, '720');
 });

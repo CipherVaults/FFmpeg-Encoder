@@ -5,6 +5,8 @@ const { VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock
 const { isDeepStrictEqual } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe, normalizeMp3RemuxProbe } = require('./inspection.cjs');
+const { METHOD: OBS_MP4_METHOD, MAX_SOURCE_BYTES, MAX_DURATION_MS } = require('./remux-obs-mp4-clock.cjs');
+const { OBS_AUDIO_TRACK_FLAGS } = require('./remux-obs-mp4.cjs');
 const { OBS_METHOD, assertObsProbe } = require('./remux-obs-copy.cjs');
 const { getRemuxAssessmentSource, getRemuxMkvAacClock, getRemuxResolveTimecode, remuxVerificationDescription } = require('./remux-contract.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
@@ -179,6 +181,16 @@ function singletonDefaultWarning(source, output, assessment, stream, after) {
   return { code: 'REMUX_SINGLETON_DEFAULT_MARKED', key: 'disposition.default',
     message: `Stream ${stream.inputIndex} → ${stream.outputIndex}: the MP4 target marks this sole ${stream.codecType} track as default; it has no track-selection effect.` };
 }
+function obsSingletonAudioWarning(obs, stream, after, source, output) {
+  if (!obs || obs.audioEnabled !== 1 || obs.audioDefault !== 0
+    || stream.inputIndex !== 1 || stream.outputIndex !== 1 || stream.codecType !== 'audio'
+    || stream.codecName !== 'aac' || stream.disposition.length !== 0
+    || source.streams.length !== 2 || output.streams.length !== 2
+    || source.streams[0].codec_type !== 'video' || output.streams[0].codec_type !== 'video'
+    || !isDeepStrictEqual(dispositions(after), ['default'])) return null;
+  return { code: 'REMUX_OBS_MP4_SINGLETON_AUDIO_DEFAULT', key: 'disposition.default',
+    message: 'MP4 marks the only audio track as default. There is no alternate audio track to select.' };
+}
 function compareKnown(source, output, fields, label, errors) {
   for (const field of fields) if (source[field] !== undefined && String(source[field]) !== String(output[field])) errors.push(`${label}: ${field} changed or became unavailable.`);
 }
@@ -352,15 +364,18 @@ function createRemuxValidator({ requireQualification } = {}) {
       output = normalizeProbe(dataCopy(options.outputProbe));
       const evidence = dataCopy(options.essenceEvidence);
       const evidenceFields = ['version', 'runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId', 'outputEvidenceFingerprint', 'complete', 'streams'];
-      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy', 'resolveCopy', 'obsCopy'], 'Complete remux essence evidence', evidenceFields);
+      record(evidence, [...evidenceFields, 'outputFileSha256', 'verificationMethod', 'verificationClaim', 'mkvAacCopy', 'resolveCopy', 'obsCopy', 'obsMp4Copy'], 'Complete remux essence evidence', evidenceFields);
       verificationMethod = evidence.verificationMethod ?? 'complete-native-v1';
-      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
+      check(['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(verificationMethod), 'Unknown Remux verification method.');
       check((verificationMethod === RESOLVE_TIMECODE_METHOD) === Boolean(getRemuxResolveTimecode(assessment))
         && (verificationMethod === RESOLVE_TIMECODE_METHOD) === own(evidence, 'resolveCopy'),
       'The genuine linked-timecode assessment must use its matching complete verifier.');
+      const obs = require('./remux-contract.cjs').getRemuxObsMp4(assessment);
+      check((verificationMethod === OBS_MP4_METHOD) === Boolean(obs) && Boolean(obs) === own(evidence, 'obsMp4Copy'),
+        'The native OBS MP4 assessment requires its own current complete verifier.');
       check((verificationMethod === OBS_METHOD) === own(evidence, 'obsCopy'), 'OBS evidence must use its matching exact verifier.');
       check(verificationMethod === AAC_CLOCK_METHOD || !own(evidence, 'mkvAacCopy'), 'AAC sample-clock evidence cannot select a different verifier.');
-      check(!['packet-identity-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
+      check(!['packet-identity-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(verificationMethod) || isDeepStrictEqual(evidence.verificationClaim, remuxVerificationDescription(verificationMethod, assessment.inputFamily)),
         'Fast verification must disclose complete header checks and the absence of interior video decoding.');
       check(evidence.version === VERSION && evidence.complete === true && ['runtimeIdentity', 'sourceFingerprint', 'sourceEvidenceFingerprint', 'outputId'].every(key => evidence[key] === plan[key])
         && evidence.outputEvidenceFingerprint === hash(output) && (!own(evidence, 'outputFileSha256') || HASH.test(evidence.outputFileSha256)),
@@ -385,7 +400,8 @@ function createRemuxValidator({ requireQualification } = {}) {
         if (!after) { errors.push(`${label}: mapped stream is missing.`); continue; }
         if (after.codec_type !== stream.codecType || after.codec_name !== stream.codecName) errors.push(`${label}: copied stream type or codec changed.`);
         if (!isDeepStrictEqual(dispositions(after), stream.disposition)) {
-          const warning = singletonDefaultWarning(source, output, assessment, stream, after);
+          const warning = obsSingletonAudioWarning(obs, stream, after, source, output)
+            || singletonDefaultWarning(source, output, assessment, stream, after);
           if (warning) warnings.push(warning); else errors.push(`${label}: dispositions changed.`);
         }
         tagsMatch(stream.metadata, after.tags, label, errors, warnings, { movRepresentation, outputIndex: stream.outputIndex });
@@ -434,6 +450,29 @@ function createRemuxValidator({ requireQualification } = {}) {
           && Number.isSafeInteger(copy.seekChecks) && copy.seekChecks >= 1,
         'The Resolve verifier did not cover the complete packet map, decoded media and first-frame seeks.');
         warnings.push({ code: 'REMUX_LINKED_TIMECODE_OMITTED', message: RESOLVE_TIMECODE_NOTICE });
+      } else if (verificationMethod === OBS_MP4_METHOD) {
+        assertObsProbe(source, MAX_SOURCE_BYTES, MAX_DURATION_MS / 1000);
+        const copy = evidence.obsMp4Copy;
+        record(copy, ['sourceSha256', 'outputSha256', 'videoPackets', 'audioPackets', 'sampleFrames', 'movieEnd', 'tail',
+          'videoPacketSha256', 'audioPacketSha256', 'pcmSha256', 'frameWitness', 'seek', 'audioDisposition'], 'Exact OBS MP4 evidence');
+        const audioDisposition = copy.audioDisposition;
+        record(audioDisposition, ['sourceEnabled', 'sourceDefault', 'outputTrackFlags', 'outputDefault'], 'Exact OBS singleton audio disposition');
+        check(audioDisposition.sourceEnabled === 1 && audioDisposition.sourceEnabled === obs.audioEnabled
+          && [0, 1].includes(audioDisposition.sourceDefault) && audioDisposition.sourceDefault === obs.audioDefault
+          && audioDisposition.outputTrackFlags === OBS_AUDIO_TRACK_FLAGS && audioDisposition.outputDefault === 1
+          && String(source.streams[1]?.disposition?.default) === String(audioDisposition.sourceDefault)
+          && String(actual.get(1)?.disposition?.default) === String(audioDisposition.outputDefault),
+        'The sole enabled OBS audio track and its native default representation must both be verified.');
+        record(copy.frameWitness, ['frames', 'bytes', 'sha256'], 'Spool-backed exact OBS decoded picture timing');
+        check(assessment.target === 'mp4' && plan.runtimeIdentity === REGULAR_WINDOWS_PAIR && expected.streams.length === 2
+          && expected.omittedStreams.length === 0 && evidence.streams.length === 0 && copy.sourceSha256 === obs.sourceSha256
+          && copy.outputSha256 === evidence.outputFileSha256 && HASH.test(copy.outputSha256)
+          && ['videoPackets', 'audioPackets', 'sampleFrames', 'movieEnd', 'tail'].every(field => copy[field] === obs[field])
+          && ['videoPacketSha256', 'audioPacketSha256', 'pcmSha256'].every(field => HASH.test(copy[field]))
+          && copy.frameWitness.frames === obs.videoPackets && copy.frameWitness.bytes === obs.videoPackets * 16
+          && HASH.test(copy.frameWitness.sha256) && copy.seek.length === 3 && copy.seek.every(point => Number.isSafeInteger(point.at) && point.frames.length === 4
+            && point.frames[0].pts === point.at && point.frames.every(frame => HASH.test(frame.hash))),
+          'Exact native OBS MP4 presentation and copied payload evidence is incomplete.');
       } else if (verificationMethod === OBS_METHOD) {
         assertObsProbe(source);
         const copy = evidence.obsCopy;
@@ -504,7 +543,7 @@ function createRemuxValidator({ requireQualification } = {}) {
       }
     } catch (error) { errors.push(error.message || 'Remux validation failed.'); }
     return freeze({ valid: errors.length === 0, errors, warnings, version: VERSION, operation: 'remux', target: plan.target, verificationMethod,
-      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
+      verificationClaim: ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(verificationMethod) ? remuxVerificationDescription(verificationMethod, assessment.inputFamily) : null,
       qualificationEvidenceId: plan.qualificationEvidenceId,
       contentClaim: verificationMethod === 'packet-identity-v1' && assessment.inputFamily === 'mpegts'
         ? 'Complete ordered AVC NAL/raw AAC frame identity, exact source clocks, complete header checks and bounded video boundary decoding.'

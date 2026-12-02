@@ -1,6 +1,13 @@
+const { randomUUID } = require('node:crypto');
+
+const ENCODE_PREFERENCE_WRITES = new Set(['encoder:save-settings', 'encoder:remember-encode-resolution',
+  'encoder:reset-profile', 'encoder:forget-preferences']);
+const PREFERENCE_DRAIN_DONE = 'encoder:encode-preferences-drained';
+
 // Each channel has one purpose. Both WebContents and its top-level frame must
 // match; a compromised subframe must not inherit the application's privileges.
-function registerIpc({ ipcMain, window, service, appearance, language, dialogText = text => text, dialog, entryUrl, workbenchSession, batchResults }) {
+function registerIpc({ ipcMain, window, service, appearance, language, dialogText = text => text, dialog, entryUrl, workbenchSession, batchResults, preferenceDrainMs = 0 }) {
+  let preferenceClientReady = false, drainingPreferences = false, preferenceDrain;
   let pickingFolder = false, inFlight = 0, registered = true, accepting = true;
   const settlementWaiters = [], settlementFailures = [];
   const settleWaiters = () => {
@@ -11,8 +18,12 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     }
   };
   const workspaceAware = typeof service.selectWorkspace === 'function';
-  const choose = (role, files = false) => async selector => {
+  function requirePickerOpen(selector) {
+    if (!accepting || drainingPreferences) throw Object.assign(new Error('The application is shutting down.'), { code: 'SHUTTING_DOWN' });
     service.requireIdle(selector);
+  }
+  const choose = (role, files = false) => async selector => {
+    requirePickerOpen(selector);
     if (pickingFolder) throw Object.assign(new Error('A file or folder picker is already open.'), { code: 'BUSY' });
     pickingFolder = true;
     // Fixed enums only: never persist dialog paths, folder tokens or raw errors.
@@ -26,7 +37,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     try {
       await record('REQUESTED', 'requested');
       // Logging awaits must not open a dialog after admission closes.
-      service.requireIdle(selector);
+      requirePickerOpen(selector);
       if (window.isDestroyed()) throw Object.assign(new Error('The application window is closed.'), { code: 'SHUTTING_DOWN' });
       step = 'dialog';
       const selection = await dialog.showOpenDialog(window, files ? { title: dialogText('Select input files'), properties: ['openFile', 'multiSelections'] }
@@ -41,6 +52,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
           { code: files ? 'INVALID_FILE_SELECTION' : 'INVALID_FOLDER_SELECTION' });
       }
       step = 'registration';
+      requirePickerOpen(selector);
       const registered = files ? await service.registerInputFiles(selection.filePaths, selector)
         : await service.registerFolder(selection.filePaths[0], role, selector);
       await record('REGISTERED', 'registered');
@@ -58,7 +70,11 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     'encoder:native-refresh': [0, () => service.refreshNativeBackends()],
     'encoder:native-select': [1, request => service.selectNativeBackend(request)],
     'encoder:native-qualify': [1, request => service.qualifyNativeBackend(request)],
-    'encoder:preferences': [0, () => service.getPreferences()],
+    'encoder:preferences': [0, async () => {
+      const result = await service.getPreferences();
+      if (preferenceDrainMs > 0) preferenceClientReady = true;
+      return result;
+    }],
     'encoder:appearance': [0, () => appearance.load()],
     'encoder:save-appearance': [1, payload => appearance.set(payload)],
     'encoder:app-settings': [0, () => service.getAppSettings()],
@@ -67,6 +83,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     'encoder:runtime-information': [0, () => service.getRuntimeInformation()],
     'encoder:open-completed-output': [1, payload => service.openCompletedOutput(payload)],
     'encoder:save-settings': [1, payload => service.saveSettings(payload)],
+    'encoder:remember-encode-resolution': [1, payload => service.rememberEncodeResolution(payload)],
     'encoder:reset-profile': [1, payload => service.resetProfile(payload)],
     'encoder:forget-preferences': [0, () => service.forgetPreferences()],
     'encoder:clear-inspection-cache': [0, () => service.clearInspectionCache()],
@@ -92,6 +109,14 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     'encoder:diagnostic-record': [1, request => service.getDiagnosticRecord(request)],
     'encoder:diagnostic-export-preview': [1, request => service.getDiagnosticExport(request)],
   };
+  if (preferenceDrainMs > 0) {
+    methods[PREFERENCE_DRAIN_DONE] = [2, (token, persisted) => {
+      if (!preferenceDrain || token !== preferenceDrain.token || typeof persisted !== 'boolean') {
+        throw Object.assign(new Error('No matching preference drain is pending.'), { code: 'INVALID_REQUEST' });
+      }
+      finishPreferenceDrain(persisted ? undefined : new Error('Some Encode choices could not be confirmed saved.'));
+    }];
+  }
   if (language) {
     methods['encoder:language'] = [0, () => language.load()];
     methods['encoder:save-language'] = [1, request => language.set(request)];
@@ -122,7 +147,10 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
             || event.senderFrame !== window.webContents.mainFrame || event.senderFrame?.url !== entryUrl) {
           throw Object.assign(new Error('Request is not from the application window.'), { code: 'UNTRUSTED_SENDER' });
         }
-        if (!accepting) throw Object.assign(new Error('The application is shutting down.'), { code: 'SHUTTING_DOWN' });
+        const drainRequest = preferenceDrain && (channel === PREFERENCE_DRAIN_DONE || ENCODE_PREFERENCE_WRITES.has(channel));
+        if (!accepting || drainingPreferences && !drainRequest) {
+          throw Object.assign(new Error('The application is shutting down.'), { code: 'SHUTTING_DOWN' });
+        }
         // Count trusted admission, including rejection diagnostics, before any await.
         inFlight++; counted = true;
         const acceptsCount = Array.isArray(argumentCount) ? argumentCount.includes(args.length) : args.length === argumentCount;
@@ -133,7 +161,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
       } catch (error) {
         // Only trusted-window requests may produce admission diagnostics. Never
         // persist an attacker's raw IPC payload or give it filesystem authority.
-        if (counted && registered && accepting && !workbenchSession?.blocked() && service.admissionClosed !== true
+        if (counted && registered && accepting && !drainingPreferences && !workbenchSession?.blocked() && service.admissionClosed !== true
             && channel !== 'encoder:select-workbench-session' && error.code !== 'UNTRUSTED_SENDER'
             && typeof service.recordIncident === 'function') {
           try { await service.recordIncident({ stage: 'admission', reason: 'REQUEST_REJECTED', severity: 'warning', message: error.message,
@@ -145,9 +173,34 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
       } finally { if (counted) { inFlight--; settleWaiters(); } }
     });
   }
-  // Backward-compatible unregister function; only an opting-in main uses drainage.
-  const unregister = () => { accepting = false; registered = false; for (const channel of Object.keys(methods)) ipcMain.removeHandler(channel); };
-  unregister.closeAdmission = () => { accepting = false; };
+  function finishPreferenceDrain(error) {
+    if (!preferenceDrain) return;
+    const { timer, resolve, reject } = preferenceDrain;
+    preferenceDrain = null;
+    clearTimeout(timer);
+    if (error) reject(error);
+    else resolve();
+  }
+  function closeAdmission() {
+    accepting = false;
+    finishPreferenceDrain(new Error('The window closed before Encode preferences could be confirmed saved.'));
+  }
+  // Only the regular window owner can request this drain. Freeze unrelated
+  // IPC immediately and leave only existing typed preference writes available
+  // until the renderer reports settlement or the acknowledgement deadline.
+  const unregister = () => { closeAdmission(); registered = false; for (const channel of Object.keys(methods)) ipcMain.removeHandler(channel); };
+  unregister.closeAdmission = closeAdmission;
+  unregister.drainEncodePreferences = () => {
+    if (!accepting || !preferenceClientReady || drainingPreferences) return null;
+    drainingPreferences = true;
+    return new Promise((resolve, reject) => {
+      const token = randomUUID();
+      const timer = setTimeout(() => finishPreferenceDrain(new Error('The Encode preference drain did not respond in time.')), preferenceDrainMs);
+      preferenceDrain = { token, timer, resolve, reject };
+      try { window.webContents.send('encoder:drain-encode-preferences', token); }
+      catch { finishPreferenceDrain(new Error('The Encode preference drain could not reach the application window.')); }
+    });
+  };
   unregister.whenIdle = () => new Promise((resolve, reject) => {
     settlementWaiters.push({ resolve, reject }); settleWaiters();
   });

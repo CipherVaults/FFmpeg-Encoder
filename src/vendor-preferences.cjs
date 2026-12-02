@@ -88,12 +88,12 @@ class VendorPreferences {
     return this.#loaded.then(() => this.snapshot());
   }
   async #write() {
-    if (this.#readOnly) return;
+    if (this.#readOnly) return false;
     const serialized = JSON.stringify({ namespace: VENDOR_PREFERENCES_NAMESPACE, version: 1, ...this.#data });
     if (Buffer.byteLength(serialized) > MAX_BYTES) throw new Error('Vendor preferences exceed the storage bound.');
     await this.#ensureDirectory(true);
     try { decodeVendorPreferences(await this.#read()); }
-    catch (error) { if (error.code !== 'ENOENT') { this.#readOnly = true; this.#notice(); return; } }
+    catch (error) { if (error.code !== 'ENOENT') { this.#readOnly = true; this.#notice(); return false; } }
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     let handle;
     try {
@@ -105,14 +105,16 @@ class VendorPreferences {
       await handle?.close().catch(() => {});
       await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
+    return true;
   }
   saveSettings(request) {
     const settings = validateVendorSettings(request);
     const pending = this.#pending.then(async () => {
       await this.load();
       this.#data.settingsByProfile[settings.profileId] = { preset: settings.preset, quality: settings.quality };
-      try { await this.#write(); } catch { this.#notice(); }
-      return this.snapshot();
+      let persisted = false;
+      try { persisted = await this.#write(); } catch { this.#notice(); }
+      return { ...this.snapshot(), persisted };
     });
     this.#pending = pending.then(() => undefined, () => undefined);
     return pending;

@@ -73,16 +73,16 @@ const SOURCE_PINS = {
     "sha256": "6e68df2eb93ddda8282b0a7cec8d6dbedff00871222a1f58ed7bc7e0a6d0c10f"
   },
   "main.js": {
-    "bytes": 20410,
-    "sha256": "c7c38c3c472f1f0db1904092838bd6f0a721618d31abb1bc2cd0f8f8363dceac"
+    "bytes": 21154,
+    "sha256": "7d0b7f3799e1d908ebdf24683bfccbb2852e0a004b002e2e4df7450da75c7370"
   },
   "package.json": {
     "bytes": 991,
     "sha256": "b5678dc133c1e5fb8da250bfe828c9da55f50d89dac3728af1f0870693e69a82"
   },
   "preload.js": {
-    "bytes": 4322,
-    "sha256": "a72fef5987b7f9d21bc0828d9cb0c47ac90ce5341edb304d54d22df5a3ed8cac"
+    "bytes": 5106,
+    "sha256": "254c70e51868d79eb9cdeaabb4ecc08e7f6ac4d6596ebd53ba7291a849426d70"
   },
   "src/app-settings.cjs": {
     "bytes": 19769,
@@ -137,8 +137,8 @@ const SOURCE_PINS = {
     "sha256": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 14950,
-    "sha256": "a9bfed59ebc3e56f3ca3529cf05c156e887350f74cc4d3fa9b26c987d6255795"
+    "bytes": 14194,
+    "sha256": "fa3d76cab9b2c3d51c16743cb70e7220e2c9ae3ea1013432302f57ee9a3d44b0"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 205453,
-    "sha256": "888243214c70f9e158d1757e413ecc92a623fae2ff301789c82d36ccc3eeb268"
+    "bytes": 207416,
+    "sha256": "8823da94e20e11025e1857325d76a53a244ad752b4e55c3472898f7a6b8712d6"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -213,8 +213,8 @@ const SOURCE_PINS = {
     "sha256": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6"
   },
   "src/ipc.cjs": {
-    "bytes": 10599,
-    "sha256": "acac7afb9630c0aa2982d1d6fb784def2fcc246bd546a6fba9cb9ef22d76296e"
+    "bytes": 13321,
+    "sha256": "a6a5b780572cc2a3b17f3a5d4c4a397e1a65522d452ff0a286833f411115d2f9"
   },
   "src/language-settings.cjs": {
     "bytes": 10063,
@@ -369,8 +369,8 @@ const SOURCE_PINS = {
     "sha256": "ca628313e864121f6da4b46c23cf8f541d6f971cb98410d736c8229ef356838b"
   },
   "src/preferences.cjs": {
-    "bytes": 10834,
-    "sha256": "ba49926594e97665064f63b5db440ef9e3144c5b4eee6e60404af5dfde2f82c9"
+    "bytes": 11845,
+    "sha256": "d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db"
   },
   "src/process-runner.cjs": {
     "bytes": 18389,
@@ -385,12 +385,12 @@ const SOURCE_PINS = {
     "sha256": "6a4ff865f95b55b4afeeccc85781c1c213121f94c3bffdb23deff5a811d4fe76"
   },
   "src/remux-catalog.cjs": {
-    "bytes": 13825,
-    "sha256": "55795a24138086423ec9a69a46c6ceb499bc95842dfa8172233e31d9b0bf997b"
+    "bytes": 14534,
+    "sha256": "958d92cbe306e42eefee0820df91a935e09e4966f10ada7d9807230e5c3d909f"
   },
   "src/remux-contract.cjs": {
-    "bytes": 44165,
-    "sha256": "627349d0e49fd93407c182741b84d66506406bdb6ebb8273b9ff36d24bc1a1da"
+    "bytes": 45614,
+    "sha256": "6152378b7ae275fa9cc57c16ef3adb379905797e4e3fd5a9d36e8918dd71ce38"
   },
   "src/remux-ebml-reader.cjs": {
     "bytes": 12806,
@@ -401,8 +401,8 @@ const SOURCE_PINS = {
     "sha256": "8c8026b9220ed11bf040d87ed2ef9f43d918b0b3ad3ae8e08540c1923907e19b"
   },
   "src/remux-evidence.cjs": {
-    "bytes": 175553,
-    "sha256": "d8ae60fe2a3883e26bcff13e4d7ab01088d9bbc51b7a006b308d1e28b8dcdc5e"
+    "bytes": 176319,
+    "sha256": "d08784a66d72876edb86419f9589d57c6e78446f9e4c661d52f5ce096c105250"
   },
   "src/remux-fragments.cjs": {
     "bytes": 5772,
@@ -461,8 +461,8 @@ const SOURCE_PINS = {
     "sha256": "e6b2b011ca6b840cd1540f3491cace78f506e92a4c81dd2956e15d29a82e6a14"
   },
   "src/remux-native-reader.cjs": {
-    "bytes": 9274,
-    "sha256": "cc8fcbc03c2cb862d2cf4da765a27fcaeba276ba041ad19b35fdbbaf91ec4767"
+    "bytes": 11517,
+    "sha256": "530419eb441590297f48b7c8b5650e1539d1a106ebe95eba07db4713932c4250"
   },
   "src/remux-native-samples.cjs": {
     "bytes": 13302,
@@ -473,12 +473,12 @@ const SOURCE_PINS = {
     "sha256": "9d24c8191d1ea6d35dee7f7727643def30c0a0b3def2b1c81dfdd00174da05c7"
   },
   "src/remux-obs-copy.cjs": {
-    "bytes": 17104,
-    "sha256": "5d5fb1e60942371c04c4ca1c141e5337f037c0f4f06de34b3df652037cbd96a6"
+    "bytes": 17137,
+    "sha256": "f0b3c2b05681a0d105305284c6a8d4a9e632fd830743e3a50a9419ec65e997cb"
   },
   "src/remux-operation.cjs": {
-    "bytes": 63659,
-    "sha256": "cec348a066994867c2c922f7ae01c2873fc00dc624a9d2690641322bdc843b0f"
+    "bytes": 66553,
+    "sha256": "88dcda52ebb45e78912088eb5d86bb1857b5b9e5108f42a669ff32ab5fa57f08"
   },
   "src/remux-resolve-consent.cjs": {
     "bytes": 1789,
@@ -505,8 +505,8 @@ const SOURCE_PINS = {
     "sha256": "135e7fb9e46fa2825fa61105fa628c495545d374afd72f2b328167fc7bcf0c78"
   },
   "src/remux-validation.cjs": {
-    "bytes": 46771,
-    "sha256": "02f9fea5409113aaa2144c745d100eed76dbad0cc8820fbb25d5bcdb209900f9"
+    "bytes": 50529,
+    "sha256": "b158fd1dfac5d2d256517789626a3c40b8a8699da9e3cc3b7f2e724081a6903e"
   },
   "src/remux-windows-aac-tail.cjs": {
     "bytes": 10845,
@@ -525,8 +525,8 @@ const SOURCE_PINS = {
     "sha256": "d30b5379e88b501c87751078054468198dd1f141c9f006c0b8840a8b183fcb76"
   },
   "src/remux-workspace.cjs": {
-    "bytes": 27972,
-    "sha256": "3d31c39d3cda3e7917adba7a4bd169de64f5fc47d837ed3f5e544f486479b960"
+    "bytes": 29035,
+    "sha256": "1c5d3eb3d31bbf02e65501c45db0a90c3bb062766de05bb984f2fbde5a0cc471"
   },
   "src/source-catalog-seals.cjs": {
     "bytes": 2737,
@@ -553,8 +553,8 @@ const SOURCE_PINS = {
     "sha256": "4f9d08432499e3840e7b6c867f5b965c4466d58e8644a84d9655fcb323342f78"
   },
   "src/vendor-preferences.cjs": {
-    "bytes": 6813,
-    "sha256": "820033d07a8f0cef5de7bfd071537d0d26e4d778bb2e3cc82bc0699a4cbfad11"
+    "bytes": 6901,
+    "sha256": "17ee8b330ab397121cd46bd20b8daab42d63587f88d51fb43261d422b5d9993b"
   },
   "src/vendor-profiles.cjs": {
     "bytes": 8517,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 53140,
-    "sha256": "62cbd8c1a1eb7f98114d0c42ec402e584d513070c4dfc30da729d78eca2b59a1"
+    "bytes": 53679,
+    "sha256": "ac8dccfc4b0d61285e12f8f90e5c968a6dc609a36ddc3769bd52eb57f92a025d"
   },
   "ui/locale-catalog.js": {
-    "bytes": 499127,
-    "sha256": "e44bfc5dad0f629c8dfef6338bb017540ddb801e568fc8691980519a15f34373"
+    "bytes": 505466,
+    "sha256": "5aa73b1ec84ef289d6e6fe16b758f0aef9efcfd48ccae4569320c9b0c9e0183c"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 256396,
-    "sha256": "bc9bcfa8306b0e4876d62b8fa5eed0de0fc305c34d8ce7136919bbd3ff6ffaed"
+    "bytes": 262443,
+    "sha256": "f9213541303046ddd0dad71b8dcacdfb0be2c6e9acafa863f96b7f7ae4925b3d"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -761,8 +761,8 @@ const SOURCE_PINS = {
     "sha256": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1"
   },
   "src/workspace-coordinator.cjs": {
-    "bytes": 19059,
-    "sha256": "e8224e1e95fd58699ea373d7b948b089e5df9c7bb61aa57c53f8335b70ca3ddf"
+    "bytes": 19500,
+    "sha256": "adf465c35e850825c58785da485543e61e84dcedd4e8537568a518c78b75df72"
   },
   "src/workspace-storage-monitor.cjs": {
     "bytes": 7169,
@@ -773,8 +773,16 @@ const SOURCE_PINS = {
     "sha256": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716"
   },
   "ui/styles.css": {
-    "bytes": 67329,
-    "sha256": "28f3bee9d75772035c06ad0b717174b7ed38ff31318a57993ed03f4745302f5a"
+    "bytes": 67946,
+    "sha256": "aa4784d8ebfa336785dd8bfc7a72f28697700bd2a88acd81bdb788f2643f917e"
+  },
+  "src/remux-obs-mp4-clock.cjs": {
+    "bytes": 3496,
+    "sha256": "664ca899b30736e9a411d94b5e9d5b9ebd8b70b6cf522caaa839aaee43f09282"
+  },
+  "src/remux-obs-mp4.cjs": {
+    "bytes": 33410,
+    "sha256": "9ab2cfef8b3fa73f3e6bc30d55d3c2ec358d0be925c9f5d784f679777229b2c8"
   }
 };
 const CLOSED_RECORD = {

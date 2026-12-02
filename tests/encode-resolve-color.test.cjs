@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { createRequire } = require('node:module');
+const { compileFunction } = require('node:vm');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -16,12 +19,46 @@ async function fixture(t) {
   return root;
 }
 
-test('the exact Windows Resolve Encode row activates and service-byte drift fails closed', async () => {
-  const { loadResolveEncodePolicies, RESOLVE_ENCODE_PRESERVATION_POLICY_ID } = require('../src/encode-preservation-catalog.cjs');
+const catalogPath = path.resolve(__dirname, '../src/encode-preservation-catalog.cjs');
+const { loadResolveEncodePolicies, RESOLVE_ENCODE_PRESERVATION_POLICY_ID } = require(catalogPath);
+const { verifySourceCatalogSeals } = require('../src/source-catalog-seals.cjs');
+
+async function readCatalog() {
+  const catalog = await fs.readFile(catalogPath, 'utf8');
+  const declaration = /const RESOLVE_PRODUCERS = Object\.freeze\((\{[\s\S]*?\n\})\);/.exec(catalog);
+  assert(declaration, 'The reviewed loose producer manifest is present.');
+  return { catalog, declaration: declaration[0], pins: JSON.parse(declaration[1]) };
+}
+
+test('the live Windows Resolve Encode row stays suspended while loose producers differ', async () => {
+  const { pins } = await readCatalog();
+  assert.equal(Object.keys(pins).length, 54);
+  assert.equal(verifySourceCatalogSeals(pins), false);
+  assert.deepEqual(loadResolveEncodePolicies(), []);
+});
+
+test('the Windows Resolve Encode loader accepts a complete loose fixture and refuses producer drift', async t => {
   const { EncodePreservationOperations } = require('../src/encode-preservation.cjs');
   const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
-  const { verifySourceCatalogSeals } = require('../src/source-catalog-seals.cjs');
-  const policies = loadResolveEncodePolicies();
+  const { catalog, declaration, pins } = await readCatalog();
+  const root = await fixture(t);
+  const fixturePins = {};
+  for (const name of Object.keys(pins)) {
+    const file = path.join(root, name);
+    const bytes = Buffer.from('Isolated Resolve loader fixture ' + name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes, { flag: 'wx' });
+    fixturePins[name] = createHash('sha256').update(bytes).digest('hex');
+  }
+  assert.equal(verifySourceCatalogSeals(fixturePins, root), true);
+  const source = catalog.replace(declaration, 'const RESOLVE_PRODUCERS = Object.freeze(' + JSON.stringify(fixturePins) + ');');
+  const load = compileFunction(source, ['require', 'module', 'exports'], { filename: catalogPath });
+  const catalogRequire = createRequire(catalogPath);
+  const loaded = { exports: {} };
+  load(name => name === './source-catalog-seals.cjs'
+    ? { verifySourceCatalogSeals: entries => verifySourceCatalogSeals(entries, root) }
+    : catalogRequire(name), loaded, loaded.exports);
+  const policies = loaded.exports.loadResolveEncodePolicies();
   assert.equal(policies.length, 1);
   assert.equal(policies[0].runtimeIdentity, REGULAR_WINDOWS_PAIR);
   assert.equal(policies[0].evidenceIds.length, 10);
@@ -32,13 +69,14 @@ test('the exact Windows Resolve Encode row activates and service-byte drift fail
   assert.throws(() => new EncodePreservationOperations({
     runtimeIdentity: '1'.repeat(64), policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID, policies,
   }), /unbound Full preservation policy/);
-  const catalog = await fs.readFile(path.join(__dirname, '../src/encode-preservation-catalog.cjs'), 'utf8');
-  const [, entries] = /const RESOLVE_PRODUCERS = Object\.freeze\((\{[\s\S]*?\n\})\);/.exec(catalog);
-  const pins = JSON.parse(entries);
-  assert.equal(Object.keys(pins).length, 54);
-  assert.equal(verifySourceCatalogSeals(pins), true);
-  assert.equal(verifySourceCatalogSeals({ ...pins, 'ui/index.html': '83fa82be247743d1c08ae9eed1def4ad194c6375dc55cc1855c18abd44d41550' }), false);
-  assert.equal(verifySourceCatalogSeals({ ...pins, 'src/encoder-service.cjs': '0'.repeat(64) }), false);
+  for (const name of ['ui/index.html', 'src/encoder-service.cjs']) {
+    const file = path.join(root, name);
+    const original = await fs.readFile(file);
+    await fs.writeFile(file, 'Changed source after sealing');
+    assert.deepEqual(loaded.exports.loadResolveEncodePolicies(), []);
+    await fs.writeFile(file, original);
+  }
+  assert.deepEqual(loaded.exports.loadResolveEncodePolicies(), policies);
 });
 
 function nativeSample({ matrix = 1, reference = 1 } = {}) {

@@ -53,10 +53,12 @@ jobs:
           tests/operation-subrip.test.cjs
           tests/diagnostics.test.cjs
           tests/remux-transport-seeking.test.cjs
-      - name: Check OBS stream copy and Windows batch workflows
+      - name: Check OBS MP4 and the native read-ahead cache
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
-        run: |
-          node --test tests/remux-obs-mp4.test.cjs tests/remux-native-read-ahead.test.cjs
+        run: node --test tests/remux-obs-mp4.test.cjs tests/remux-native-read-ahead.test.cjs
+      - name: Check Windows batch workflows
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
           node --test --test-name-pattern='Select all eligible|Encode progress and new-batch setup|Archive Quality stays separately editable|normal close drains a pending' tests/ui-workbench.test.cjs tests/main-lifecycle.test.cjs
       - name: Check subtitle range disclosure and scratch storage admission
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'

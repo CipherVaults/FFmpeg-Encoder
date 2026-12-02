@@ -27,7 +27,7 @@ async function fixture(t, bytes) {
   await fs.writeFile(file, bytes, { flag: 'wx' });
   t.after(async () => { await fs.unlink(file); await fs.rmdir(directory); });
   const identity = await readSourceIdentity(file);
-  return { file, identity, family: 'matroska', seekRecords: true, maxRecords: 4600,
+  return { file: identity.canonicalPath, identity, family: 'matroska', seekRecords: true, maxRecords: 4600,
     completeContent: { maxBytes: 8 * 1024 * 1024, maxElements: 30000, maxNodes: 4096 } };
 }
 

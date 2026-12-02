@@ -41,6 +41,7 @@ class WorkspaceCoordinator extends EventEmitter {
   #revision = 0;
   #pending = new Set();
   #maintenance = false;
+  #encodePreferenceTail = null;
   #closed = false;
   #cancelling;
   #resources;
@@ -62,13 +63,13 @@ class WorkspaceCoordinator extends EventEmitter {
   }
 
   get busy() {
-    return this.#maintenance || this.#pending.size > 0 || Object.values(this.#lanes).some(lane => lane.busy);
+    return this.#maintenance || this.#encodePreferenceTail !== null
+      || this.#pending.size > 0 || Object.values(this.#lanes).some(lane => lane.busy);
   }
 
   get needsCloseConfirmation() {
-    const savingPreferences = ['saveSettings', 'rememberEncodeResolution', 'resetProfile', 'forgetPreferences'].includes(this.#maintenance);
     return this.#pending.size > 0 || Object.values(this.#lanes).some(lane => lane.busy)
-      || Boolean(this.#maintenance && !savingPreferences);
+      || Boolean(this.#maintenance && this.#maintenance !== 'forgetPreferences');
   }
 
   get admissionClosed() { return this.#closed; }
@@ -96,7 +97,7 @@ class WorkspaceCoordinator extends EventEmitter {
 
   #requireWorkspace(operation) {
     this.#requireOpen();
-    if (this.#maintenance || this.#pending.has(operation)) {
+    if (this.#maintenance || this.#encodePreferenceTail || this.#pending.has(operation)) {
       throw failure('BUSY', 'Wait for the current workspace request and cleanup to finish.');
     }
     this.#lanes[operation].requireIdle();
@@ -342,6 +343,31 @@ class WorkspaceCoordinator extends EventEmitter {
     }
   }
 
+  async #saveEncodePreference(method, request) {
+    this.#requireOpen();
+    const encode = this.#lanes.encode;
+    const previous = this.#encodePreferenceTail;
+    if (!previous) this.#requireWorkspace('encode');
+    // This queue holds new workspace admission until the saves settle. Work
+    // already owned by Remux uses its frozen plan and can keep running.
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const tail = promise.catch(() => {});
+    this.#encodePreferenceTail = tail;
+    const start = () => {
+      try {
+        this.#requireOpen();
+        resolve(encode[method](request));
+      } catch (error) { reject(error); }
+    };
+    if (previous) void previous.then(start);
+    else start();
+    try { return await promise; }
+    finally {
+      if (this.#encodePreferenceTail === tail) this.#encodePreferenceTail = null;
+      this.#publish();
+    }
+  }
+
   getCapabilities() {
     const encode = this.#lanes.encode;
     if (encode.capabilityResult || encode.state.phase === 'checking') return encode.getCapabilities();
@@ -355,9 +381,9 @@ class WorkspaceCoordinator extends EventEmitter {
   acquireNativeMediaSlot(request) { return this.#lanes.encode.acquireNativeMediaSlot(request); }
   retainNativeInitialization(report) { return this.#lanes.encode.retainNativeInitialization(report); }
 
-  saveSettings(request) { return this.#manage('saveSettings', request); }
-  rememberEncodeResolution(request) { return this.#manage('rememberEncodeResolution', request); }
-  resetProfile(request) { return this.#manage('resetProfile', request); }
+  saveSettings(request) { return this.#saveEncodePreference('saveSettings', request); }
+  rememberEncodeResolution(request) { return this.#saveEncodePreference('rememberEncodeResolution', request); }
+  resetProfile(request) { return this.#saveEncodePreference('resetProfile', request); }
   clearInspectionCache() { return this.#manage('clearInspectionCache'); }
   async forgetPreferences() {
     this.requireIdle();
@@ -417,6 +443,7 @@ class WorkspaceCoordinator extends EventEmitter {
       const failures = [];
       try { await this.cancelCurrent(); }
       catch (error) { failures.push(error); }
+      await this.#encodePreferenceTail;
       try {
         await settleAll(callAll(Object.values(this.#lanes), 'closeOperationResources'), 'Workspace resources did not fully close.');
       } catch (error) { failures.push(error); }

@@ -95,3 +95,22 @@ test('all authored translations preserve every template placeholder in every lan
   }
 });
 
+
+test('Archive Quality explains its purpose and moves hardware details into help in every language', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const html = await fs.readFile(path.join(__dirname, '../ui/index.html'), 'utf8');
+  const purpose = /<p id="archive-tradeoff"[^>]*>([^<]+)<\/p>/.exec(html)[1];
+  const hardware = /<p id="archive-help-text"[^>]*>([^<]+)<\/p>/.exec(html)[1];
+  assert.match(purpose, /^Use this for recordings you plan to keep\./);
+  assert.doesNotMatch(purpose, /NVIDIA/);
+  const purposes = new Set(), qualifications = new Set();
+  for (const translations of Object.values(catalog.messages)) {
+    assert.match(translations[purpose], /CQ/);
+    assert.match(translations[hardware], /NVIDIA.*Ada.*Blackwell/);
+    purposes.add(translations[purpose]);
+    qualifications.add(translations[hardware]);
+  }
+  assert.equal(purposes.size, 8);
+  assert.equal(qualifications.size, 8);
+});

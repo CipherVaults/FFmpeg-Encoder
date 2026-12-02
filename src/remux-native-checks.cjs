@@ -30,7 +30,11 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     quicktimeResolve=current.videoClock.rate===24;
   }
   if(family==='mpegts')return {version:1,family,fields:[],encountered:[],coverage:'PAT/PMT/PCR/PES/ADTS/AVC transport preparation'};
-  return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,withMetadata:async meta=>{
+  // This second OBS MP4 source walk still checks the full generic inventory.
+  // OBS clock admission already required a complete read of this bound source.
+  const matroskaReadAheadMaxBytes = family === 'matroska' && target === 'mp4' && identity?.canonicalPath === file
+    && sourceEnvelope === require('./remux-obs-mp4.cjs').ENVELOPE ? require('./remux-obs-mp4-clock.cjs').MAX_SOURCE_BYTES : undefined;
+  return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,matroskaReadAheadMaxBytes,withMetadata:async meta=>{
     const records=[],tracks=[],typeRows=INVENTORY.filter(r=>r.container===family),known=new Set(typeRows.map(r=>family==='matroska'?r.element:r.atom).filter(Boolean)),byType=new Map();
     for(const n of meta.nodes){let list=byType.get(n.type);if(!list)byType.set(n.type,list=[]);list.push(n);}
     for(const type of meta.seenTypes)if(!known.has(type))throw new ToolError('REMUX_NATIVE_UNCLASSIFIED',`${family}: unclassified native type ${JSON.stringify(type)}; its playback meaning has not been verified.`);
@@ -304,7 +308,8 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     const subtitleBlocks=kind==='subrip'?await readWindowsSubtitleBlocks({meta,tracks,integer,text}):null;
     const subtitleTracks=rich?await readWindowsRichSubtitleTracks({meta,tracks,integer,text}):null;
     const subtitleIndexes=subtitleTracks?subtitleTracks.map(track=>track.index):subtitleBlocks?[1]:[];
-    const randomAccess=await require('./remux-native-cues.cjs').matroskaSeeking({meta,tracks,integer,subtitleIndexes}),{packets,...headerWalk}=meta.ebmlWalk;
+    const seekMeta = meta.readPacketHeaders ? { ...meta, read: meta.readPacketHeaders } : meta;
+    const randomAccess=await require('./remux-native-cues.cjs').matroskaSeeking({meta:seekMeta,tracks,integer,subtitleIndexes}),{packets,...headerWalk}=meta.ebmlWalk;
     return{version:1,family,fields:records,randomAccess,encountered:[...meta.seenTypes],metadataBytesRead:meta.bytesRead(),headerWalk,
       ...(chapterDisplays?{chapterDisplays}:{}),...(subtitleBlocks?{subtitleBlocks}:{}),...(subtitleTracks?{subtitleTracks}:{})};
   }});

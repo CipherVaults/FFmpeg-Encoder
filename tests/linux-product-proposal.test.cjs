@@ -298,7 +298,8 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  };
  // Current integration bytes leave the historical native evidence intact.
  const currentOwnerWorkflowSourceDeltas={
-   'src/remux-native-reader.cjs': [11517,'530419eb441590297f48b7c8b5650e1539d1a106ebe95eba07db4713932c4250'],
+   'src/remux-native-reader.cjs': [12374,'8d4514f7e42b3cf013a6e28da4b4e460aa2c20319369ad9c41857af932e52615'],
+   'src/remux-native-checks.cjs': [38284,'65c7ea09044bb11bfe0b0df7f4b6068e85e344c016a318365ce296a04401a49e'],
    'src/encoder-service.cjs': [207416,'8823da94e20e11025e1857325d76a53a244ad752b4e55c3472898f7a6b8712d6'],
    'src/preferences.cjs': [11845,'d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db'],
    'src/remux-catalog.cjs': [14534,'958d92cbe306e42eefee0820df91a935e09e4966f10ada7d9807230e5c3d909f'],

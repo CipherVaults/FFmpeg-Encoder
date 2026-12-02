@@ -35,19 +35,29 @@ test('pathless catalogue comments do not change policy, evidence IDs, device bin
     let priorCatalogue = value;
     if (source === 'src/remux-catalog.cjs') {
       const { OBS_MKV, OBS_METHOD } = require('../src/remux-obs-copy.cjs');
+      const { ENVELOPE: obsMp4Envelope, METHOD: obsMp4Method } = require('../src/remux-obs-mp4.cjs');
       const rows = value.REGULAR_WINDOWS_REMUX_POLICIES;
       const obs = rows.filter(row => row.sourceEnvelope === OBS_MKV);
       assert.equal(obs.length, 1);
       assert.equal(obs[0].verificationMethod, OBS_METHOD);
       assert.equal(obs[0].target, 'matroska');
-      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-v15:2026-12-01:obs-matroska-resolve-quicktime24');
+      const obsMp4Rows = rows.filter(row => row.sourceEnvelope === obsMp4Envelope);
+      assert.equal(obsMp4Rows.length, 1);
+      assert.equal(obsMp4Rows[0].verificationMethod, obsMp4Method);
+      assert.equal(obsMp4Rows[0].inputFamily, 'matroska');
+      assert.equal(obsMp4Rows[0].target, 'mp4');
+      assert.deepEqual(obsMp4Rows[0].evidenceIds, [
+        'obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3',
+        'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
+      ]);
+      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02');
       const quicktime = rows.filter(row => Object.hasOwn(row, 'resolve24EvidenceId'));
       assert.equal(quicktime.length, 1);
       assert.equal(quicktime[0].inputFamily, 'isobmff');
       assert.equal(quicktime[0].target, 'mp4');
       assert.ok(quicktime[0].evidenceIds.includes(quicktime[0].resolve24EvidenceId));
       assert.notEqual(quicktime[0].resolve24EvidenceId, quicktime[0].resolve60EvidenceId);
-      const predecessorRows = rows.filter(row => row.sourceEnvelope !== OBS_MKV).map(row => {
+      const predecessorRows = rows.filter(row => row !== obs[0] && row !== obsMp4Rows[0]).map(row => {
         if (row !== quicktime[0]) return row;
         const { resolve24EvidenceId, ...predecessor } = row;
         return { ...predecessor, evidenceIds: row.evidenceIds.filter(id => id !== resolve24EvidenceId) };

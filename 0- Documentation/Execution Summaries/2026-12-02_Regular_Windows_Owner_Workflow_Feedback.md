@@ -25,6 +25,14 @@ The operator selected the top-level OBS folder through the packaged app's Add fo
 
 The revised Windows workbench opened the same whole folder and destination through its native pickers. After Prepare it showed 94 total, two ready, 92 generated and zero needing attention before bulk authorization. One click on Select all eligible started inspection of the previous outputs. The first long generated recording received the more specific message “Complete OBS MP4 verification is limited to 4 GiB and 30 minutes per source.” Its displayed duration was 12:04:58. This is a material limit on ordinary recorded files. Final selection counts, one verified generated MP4 and the long-file path are separate evidence.
 
+### Completed folder check and protected save
+
+The revised workbench reached 49 Ready files out of 94, compared with zero Ready in the earlier portable. The 49 comprised two originals and 47 previously encoded files. One Select all eligible action checked the 92 generated sources. The initial folder Prepare took 64.012 s. The subsequent bulk action took 19 min 20.838 s. Of the 45 withheld files, 28 exceeded the current 4 GiB or 30-minute verification limit, and 17 had an ending outside the current video-led MP4 timing rule.
+
+The operator cleared the bulk selection, reviewed one previously encoded MKV and started only that file. The recorded single-file batch took 19.023 s, including validation and protected publication. The remaining 48 Ready files were left unprocessed. Independent native readback matched all 11,421 HEVC packets and 8,924 AAC packets, including packet boundaries and presentation timing, and matched the sealed source and output hashes to the successful job. The readback also checked the complete video timing witness and correlated the app’s decoded-audio and three seek checks. The source and saved output stayed intact.
+
+Bulk preparation speed, support beyond the size and duration thresholds, and support for those recording endings remain in qualification. The desktop save verifies the one reviewed generated source.
+
 ## Integration checkpoint
 
 The revised setup hides the file picker during active Encode and returns the operator to folders and settings after the batch. Set up a new batch clears the completed selection. The primary Archive Quality action is available for supported NVIDIA profiles and explains the speed and compression tradeoff. New explicit resolution choices can be saved or returned to app defaults. The normal close workflow waits for pending preference writes. Select all eligible includes generated sources for the prepared operation and still requires an explicit Start.

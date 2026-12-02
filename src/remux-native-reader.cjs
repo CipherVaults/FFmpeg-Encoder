@@ -12,7 +12,7 @@ const FIELDS = ['dev','ino','size','nlink','mtimeNs','ctimeNs','birthtimeNs'];
 const MATROSKA_READ_AHEAD_BYTES = 64 * 1024;
 const MATROSKA_READ_BATCH = 1024;
 const need = (v, text) => { if (!v) throw new ToolError('REMUX_NATIVE_STRUCTURE', text); };
-async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent}) {
+async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent,matroskaReadAheadMaxBytes}) {
   need(Number.isSafeInteger(maxRecords)&&maxRecords>0&&Number.isSafeInteger(maxRecords*256+8388608), 'Invalid native metadata budget.');
   need(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&Number.isSafeInteger(Date.now()+timeoutMs), 'Invalid native metadata deadline.');
   if (completeContent !== undefined) need(['matroska', 'isobmff'].includes(family) && completeContent && identity?.canonicalPath === file
@@ -20,10 +20,14 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       .every(value => Number.isSafeInteger(value) && value > 0)
     && (completeContent.matroskaReadAhead !== true || family === 'matroska'),
     'A complete native observation needs a bound identity and a finite file size.');
+  if (matroskaReadAheadMaxBytes !== undefined) need(family === 'matroska' && seekRecords && identity?.canonicalPath === file
+    && Number.isSafeInteger(matroskaReadAheadMaxBytes) && matroskaReadAheadMaxBytes > 0,
+  'Matroska read-ahead needs bound source identity and a finite file size.');
   const deadline=Date.now()+timeoutMs,limit=maxRecords*256+8388608;
   const stop=()=>{if(signal?.aborted)throw new ToolError('CANCELLED','Native metadata inspection cancelled.');
     if(Date.now()>deadline)throw new ToolError('REMUX_NATIVE_TIMEOUT','Native metadata inspection exceeded its deadline.');};stop();
   await assertOrdinaryPath(file);const named=await fs.lstat(file,{bigint:true}),handle=await fs.open(file,'r');
+  let held = true;
   try{
     const before=await handle.stat({bigint:true});need(before.isFile()&&before.nlink===1n&&before.size>0n&&before.size<=BigInt(Number.MAX_SAFE_INTEGER)
       &&FIELDS.every(k=>before[k]===named[k])&&(!identity||FIELDS.filter(k=>k!=='nlink').every(k=>String(before[k])===identity[k])), 'Native metadata file identity changed.');
@@ -52,6 +56,40 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       const bytes = Buffer.alloc(length);
       await readExtent(bytes, at, length);
       return bytes;
+    }
+    function readAheadPass(page) {
+      let pageStart = -1, pageEnd = -1, remaining = fileBytes, readsSinceYield = 0;
+      // Serve only the charged extent and bound page fills to one file's
+      // worth of bytes per pass even when a check jumps back to an old page.
+      return async (at, length) => {
+        need(held, 'Native metadata handle is closed.');
+        chargeMetadataRead(at, length);
+        if (++readsSinceYield === MATROSKA_READ_BATCH) {
+          readsSinceYield = 0;
+          await yieldToEventLoop();
+          stop();
+        }
+        const bytes = Buffer.alloc(length);
+        const end = at + length;
+        for (let offset = at; offset < end;) {
+          if (offset < pageStart || offset >= pageEnd) {
+            const start = Math.floor(offset / page.length) * page.length;
+            const pageLength = Math.min(page.length, fileBytes - start);
+            if (pageLength > remaining) {
+              await readExtent(bytes.subarray(offset - at), offset, end - offset);
+              break;
+            }
+            remaining -= pageLength;
+            await readExtent(page, start, pageLength);
+            pageStart = start;
+            pageEnd = start + pageLength;
+          }
+          const next = Math.min(end, pageEnd);
+          page.copy(bytes, offset - at, offset - pageStart, next - pageStart);
+          offset = next;
+        }
+        return bytes;
+      };
     }
     const add=(type,body,end,path,parent)=>{
       need(++count<=(completeContent?.maxNodes ?? maxRecords*16+8192),'Native metadata element count exceeded.');
@@ -98,7 +136,7 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       // family, validated against keys by the native metadata comparison.
       at=node.end;
     }}
-    let ebmlWalk;
+    let ebmlWalk, readPacketHeaders;
     if(family==='isobmff')await iso(0,Number(before.size),0);
     else if(family==='matroska'){
       let elements = 0;
@@ -106,42 +144,13 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
         need(++elements <= completeContent.maxElements, 'The complete file exceeds its native element limit.');
         seenTypes.add(type); typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
       } } : seenTypes;
-      let walkRead = read;
-      if (completeContent?.matroskaReadAhead === true) {
-        const page = Buffer.alloc(Math.min(fileBytes, MATROSKA_READ_AHEAD_BYTES));
-        let pageStart = -1, pageEnd = -1, remaining = fileBytes, readsSinceYield = 0;
-        // The parser still sees only the charged extent. Bound physical
-        // read-ahead to one file's worth of bytes even if the walk revisits pages.
-        walkRead = async (at, length) => {
-          chargeMetadataRead(at, length);
-          if (++readsSinceYield === MATROSKA_READ_BATCH) {
-            readsSinceYield = 0;
-            await yieldToEventLoop();
-            stop();
-          }
-          const bytes = Buffer.alloc(length);
-          const end = at + length;
-          for (let offset = at; offset < end;) {
-            if (offset < pageStart || offset >= pageEnd) {
-              const start = Math.floor(offset / page.length) * page.length;
-              const pageLength = Math.min(page.length, fileBytes - start);
-              if (pageLength > remaining) {
-                await readExtent(bytes.subarray(offset - at), offset, end - offset);
-                break;
-              }
-              remaining -= pageLength;
-              await readExtent(page, start, pageLength);
-              pageStart = start;
-              pageEnd = start + pageLength;
-            }
-            const next = Math.min(end, pageEnd);
-            page.copy(bytes, offset - at, offset - pageStart, next - pageStart);
-            offset = next;
-          }
-          return bytes;
-        };
-      }
-      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:fileBytes,maxRecords,read:walkRead,add,seenTypes:seen,stop,seekRecords});
+      const readAheadBound = completeContent?.matroskaReadAhead === true ? completeContent.maxBytes : matroskaReadAheadMaxBytes;
+      const canPrefetch = readAheadBound && before.dev && before.ino && fileBytes <= readAheadBound;
+      const page = canPrefetch ? Buffer.alloc(Math.min(fileBytes, MATROSKA_READ_AHEAD_BYTES)) : null;
+      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:fileBytes,maxRecords,read:page ? readAheadPass(page) : read,add,seenTypes:seen,stop,seekRecords});
+      // Packet header corroboration runs later, after the walk is done. It
+      // reuses the page with a fresh bound and its own sequential access phase.
+      if (page && matroskaReadAheadMaxBytes !== undefined) readPacketHeaders = readAheadPass(page);
     }
     else need(false,'Unknown native metadata family.');
     let contentSha256;
@@ -158,13 +167,13 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       }
       contentSha256 = digest.digest('hex');
     }
-    const result=await arguments[0].withMetadata({nodes,seenTypes,typeCounts,read,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords,contentSha256});
+    const result=await arguments[0].withMetadata({nodes,seenTypes,typeCounts,read,readPacketHeaders,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords,contentSha256});
     if (completeContent) await assertOrdinaryPath(file);
     stop();const after=await handle.stat({bigint:true}),namedAfter=await fs.lstat(file,{bigint:true});need(FIELDS.every(k=>before[k]===after[k]&&after[k]===namedAfter[k]),'Native metadata changed during inspection.');
     // Read callbacks cannot outlive the identity-bound handle. Consumers run
     // inside withMetadata; no writable or unbranded file capability is exposed.
     return result;
-  }finally{await handle.close();}
+  }finally{held = false;await handle.close();}
 }
 function ancestor(node,type){for(let p=node.parent;p;p=p.parent)if(p.type===type)return p;return null;}
 module.exports={readNativeMetadata,ancestor};

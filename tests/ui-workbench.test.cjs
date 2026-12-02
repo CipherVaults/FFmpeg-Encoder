@@ -906,7 +906,7 @@ test('remembered Encode choices prepare the next and reopened batches and can re
   assert.ok(first.byId('setup-panel').contains(button));
   assert.equal(first.byId('advanced-encoding-dialog').contains(button), false);
   assert.equal(button.getAttribute('aria-describedby'), 'archive-tradeoff');
-  assert.match(first.byId('archive-tradeoff').textContent, /Ada and Blackwell.*Lower CQ.*larger files/);
+  assert.match(first.byId('archive-tradeoff').textContent, /recordings you plan to keep.*preserve detail with fewer bits.*Lower CQ.*larger file/);
   assert.match(first.byId('active-recipe').textContent, /active.*modified preset\/quality/);
   assert.equal(first.byId('workbench-resolution').value, '1080');
   await first.byId('prepare-batch').click();

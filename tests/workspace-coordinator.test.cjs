@@ -3,8 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { registerIpc } = require('../src/ipc.cjs');
 const { WorkspaceCoordinator } = require('../src/workspace-coordinator.cjs');
+const { EncoderService } = require('../src/encoder-service.cjs');
+const { Preferences, PREFERENCES_NAMESPACE, PREFERENCES_FILE } = require('../src/preferences.cjs');
+const { ARCHIVE_RECIPE, PROFILES } = require('../src/media.cjs');
 
 class ControlledLane extends EventEmitter {
   constructor(kind) {
@@ -92,6 +98,136 @@ async function selectFolders(service, kind, prefix) {
   const target = await service.registerFolder(prefix + '/target', 'output', selector);
   return { inputFolderId: source.id, outputFolderId: target.id };
 }
+
+const archiveSettings = { profileId: 'h265-nvidia', preset: 'p7', quality: 29, recipeId: ARCHIVE_RECIPE.id };
+
+async function durableEncode(t) {
+  const parent = await fs.realpath(os.tmpdir());
+  const stateDir = await fs.mkdtemp(path.join(parent, 'coordinated-preferences-'));
+  t.after(async () => {
+    try { await fs.unlink(path.join(stateDir, PREFERENCES_NAMESPACE, PREFERENCES_FILE)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { await fs.rmdir(path.join(stateDir, PREFERENCES_NAMESPACE)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    await fs.rmdir(stateDir);
+  });
+  return {
+    encode: new EncoderService({ ffmpeg: 'fixture-ffmpeg.exe', ffprobe: 'fixture-ffprobe.exe', stateDir,
+      run: () => assert.fail('Preferences must not start any media tool.') }),
+    restart: () => new Preferences({ directory: stateDir }).load(),
+  };
+}
+
+test('archive choices persist during Remux preparation and running without changing its plan', async t => {
+  const { encode, restart } = await durableEncode(t), remux = new ControlledLane('remux');
+  const service = new WorkspaceCoordinator({ encode, remux });
+  const folders = await selectFolders(service, 'remux', 'peer');
+  const hold = deferred(), entered = deferred(), prepare = remux.prepareRemuxBatch.bind(remux);
+  remux.prepareGate = hold.promise;
+  remux.prepareRemuxBatch = async request => {
+    const pending = prepare(request);
+    entered.release();
+    return pending;
+  };
+  const preparing = service.prepareRemuxBatch(folders);
+  await entered.promise;
+  const frozenPreparing = remux.snapshot();
+  try {
+    assert.equal((await service.saveSettings(archiveSettings)).persisted, true);
+    assert.equal((await service.rememberEncodeResolution({ resolution: '1080' })).persisted, true);
+    assert.deepEqual(remux.snapshot(), frozenPreparing);
+    assert.equal(service.needsCloseConfirmation, true);
+    await assert.rejects(service.forgetPreferences(), { code: 'BUSY' });
+  } finally { hold.release(); }
+  const ready = (await preparing).workspaces.remux;
+  service.startBatch({ planId: ready.planId });
+  const frozenRunning = remux.snapshot();
+  const adjusted = { ...archiveSettings, quality: 27 };
+  assert.equal((await service.saveSettings(adjusted)).persisted, true);
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+  const restored = await restart();
+  assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p7', quality: 27, recipeId: ARCHIVE_RECIPE.id });
+  assert.equal(restored.encodeResolution, '1080');
+});
+
+test('idle Encode preference writes stay ordered after a failure and keep picker and start boundaries', async t => {
+  const { encode, restart } = await durableEncode(t), remux = new ControlledLane('remux');
+  const service = new WorkspaceCoordinator({ encode, remux });
+  const ready = (await service.prepareRemuxBatch(await selectFolders(service, 'remux', 'peer'))).workspaces.remux;
+  const hold = deferred(), entered = deferred(), disk = encode.preferences.saveSettings.bind(encode.preferences), calls = [];
+  const resetDisk = encode.preferences.resetProfile.bind(encode.preferences);
+  encode.preferences.resetProfile = profileId => { calls.push('reset'); return resetDisk(profileId); };
+  encode.preferences.saveSettings = async settings => {
+    calls.push(settings.quality);
+    if (calls.length === 1) {
+      entered.release();
+      await hold.promise;
+      throw Object.assign(new Error('Fixture write failure'), { code: 'EIO' });
+    }
+    return disk(settings);
+  };
+  const older = service.saveSettings({ ...archiveSettings, quality: 28 });
+  const failed = assert.rejects(older, { code: 'EIO' });
+  await entered.promise;
+  const reset = service.resetProfile({ profileId: 'h265-nvidia' });
+  const newer = service.saveSettings(archiveSettings);
+  const resolution = service.rememberEncodeResolution({ resolution: 'source' });
+  try {
+    assert.deepEqual(calls, [28]);
+    assert.equal(service.busy, true);
+    assert.equal(service.needsCloseConfirmation, false);
+    await assert.rejects(service.registerFolder('fixture/new', 'input', { operation: 'remux' }), { code: 'BUSY' });
+    assert.throws(() => service.startBatch({ planId: ready.planId }), { code: 'BUSY' });
+    await assert.rejects(service.clearInspectionCache(), { code: 'BUSY' });
+  } finally { hold.release(); }
+  await failed;
+  assert.equal((await reset).persisted, true);
+  assert.equal((await newer).persisted, true);
+  assert.equal((await resolution).persisted, true);
+  const defaultQuality = PROFILES.find(profile => profile.id === archiveSettings.profileId).quality.default;
+  assert.deepEqual(calls, [28, 'reset', defaultQuality, 29]);
+  assert.equal(service.busy, false);
+  assert.equal((await restart()).settingsByProfile['h265-nvidia'].quality, 29);
+  service.startBatch({ planId: ready.planId });
+  assert.equal(remux.state.phase, 'running');
+  encode.state.phase = 'running';
+  await assert.rejects(service.saveSettings(archiveSettings), { code: 'BUSY' });
+});
+
+test('normal close preference drain settles the latest Encode writes before closing new admission', async t => {
+  const { encode, restart } = await durableEncode(t), remux = new ControlledLane('remux');
+  const service = new WorkspaceCoordinator({ encode, remux });
+  const handlers = new Map(), entryUrl = 'app://fixture/index.html', frame = { url: entryUrl };
+  const dispatched = deferred();
+  const webContents = { mainFrame: frame, send(channel, token) {
+    assert.equal(channel, 'encoder:drain-encode-preferences');
+    dispatched.release(token);
+  } };
+  const event = { sender: webContents, senderFrame: frame };
+  const unregister = registerIpc({ ipcMain: { handle(channel, handler) { handlers.set(channel, handler); },
+    removeHandler(channel) { handlers.delete(channel); } }, window: { webContents, isDestroyed: () => false }, service,
+    appearance: {}, dialog: {}, entryUrl, preferenceDrainMs: 1000 });
+  t.after(unregister);
+  const invoke = (name, ...args) => handlers.get('encoder:' + name)(event, ...args);
+  assert.equal((await invoke('preferences')).ok, true);
+  const first = invoke('save-settings', { ...archiveSettings, quality: 28 });
+  assert.equal(service.needsCloseConfirmation, false);
+  const draining = unregister.drainEncodePreferences();
+  const token = await dispatched.promise;
+  const final = invoke('save-settings', archiveSettings);
+  const choice = invoke('remember-encode-resolution', { resolution: '720' });
+  assert.equal((await invoke('prepare-remux', {})).error.code, 'SHUTTING_DOWN');
+  for (const save of [first, final, choice]) assert.equal((await save).value.persisted, true);
+  assert.equal((await invoke('encode-preferences-drained', token, true)).ok, true);
+  await draining;
+  unregister.closeAdmission();
+  service.closeAdmission();
+  await unregister.whenIdle();
+  assert.equal((await invoke('save-settings', { ...archiveSettings, quality: 25 })).error.code, 'SHUTTING_DOWN');
+  const restored = await restart();
+  assert.equal(restored.settingsByProfile['h265-nvidia'].quality, 29);
+  assert.equal(restored.encodeResolution, '720');
+});
 
 test('independent drafts route Start and Cancel by exact prior identities', async () => {
   const encode = new ControlledLane('encode'), remux = new ControlledLane('remux');

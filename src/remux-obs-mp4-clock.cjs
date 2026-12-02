@@ -55,7 +55,13 @@ function compileClock({ videoMs, audioMs, segmentMs }) {
   const audioEnd = presentedAudioSamples * (MOVIE_SCALE / AUDIO_RATE);
   const movieEnd = segmentMs * (MOVIE_SCALE / 1_000);
   const terminalEmpty = movieEnd - videoEnd;
-  requireSource(videoEnd >= audioEnd && terminalEmpty >= 0 && terminalEmpty < MOVIE_SCALE / 60,
+  const oneFrame = MOVIE_SCALE / 60;
+  // Some OBS captures declare the whole coded AAC duration in integer
+  // milliseconds. The final empty video edit preserves that declaration;
+  // the independent AAC edit still skips precisely the existing priming.
+  const untrimmedAacEndMs = Math.floor(audioMs.length * AAC_UNIT * 1_000 / AUDIO_RATE);
+  const exactAacDeclaredTail = segmentMs === untrimmedAacEndMs && terminalEmpty < 2 * oneFrame;
+  requireSource(videoEnd >= audioEnd && terminalEmpty >= 0 && (terminalEmpty < oneFrame || exactAacDeclaredTail),
     'The declared segment duration cannot be expressed by this qualified video-led terminal edit.');
 
   return Object.freeze({ videoPts: Object.freeze(videoPts), videoPackets: videoPts.length, audioPackets: audioMs.length,

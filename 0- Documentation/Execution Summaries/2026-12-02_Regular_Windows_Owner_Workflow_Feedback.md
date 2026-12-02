@@ -35,6 +35,16 @@ Bulk preparation speed, support beyond the size and duration thresholds, and sup
 
 ## Integration checkpoint
 
+At source 47d1922 the extracted Windows portable completed a ten-second H.265 NVIDIA Encode. The running view showed the current file, progress, speed and FPS, with the picker out of the active workspace. The result reported 15.68 MB input and 20.92 MB output, a 5.23 MB increase. Set up a new batch returned directly to both chosen folders and the p7 / CQ 29 Archive recipe. After selecting 720p and restarting the same portable, the setup displayed both saved folders, 720p and the same recipe. A separate Remux draft reached Ready in this package and was discarded on close before Start. It provided no execution or concurrent preference-save evidence.
+
+### Recordings whose declared ending follows the last frame
+
+All 17 short refusals had one measurable timing pattern. The declared Matroska duration equals the integer-millisecond duration of the coded AAC packets, while the presented audio excludes its encoder delay. That leaves 19.333334–29.333334 ms of empty movie time after the last video frame. The updated route records this exact end in the MP4 edit list and verifies both tracks, every packet, the complete decoded timing, presented audio and selected seek positions.
+
+The normal Windows service saved protected MP4s for the two sampled ends of that range. The 1.536-second case retained 91 video packets, 72 AAC packets and 71,616 stereo sample frames. The 23.829-second case retained 1,428 video packets, 1,117 AAC packets and 1,141,696 stereo sample frames. The remaining 15 matched the source timing rule and have no individual saved-output result. The catalogue records the two immutable service reports. Its predecessor remains identifiable, and old prepared selections must be inspected again.
+
+The 28 other whole-folder refusals all exceed 30 minutes. None of the 94 inputs exceeded 4 GiB. A separate prospective 36-minute run completed the copy and media checks, then stopped at a final guard that still applied the old duration limit. Its retained stages are not published outputs. The served long-recording path, 12-hour recordings and real files above 4 GiB remain separate checks.
+
 The revised setup hides the file picker during active Encode and returns the operator to folders and settings after the batch. Set up a new batch clears the completed selection. The primary Archive Quality action is available for supported NVIDIA profiles and explains the speed and compression tradeoff. New explicit resolution choices can be saved or returned to app defaults. The normal close workflow waits for pending preference writes. Select all eligible includes generated sources for the prepared operation and still requires an explicit Start.
 
 The previous whole-folder bulk check was cancelled after 17 minutes 27 seconds, with no Remux Start. The revised reader checks the same Matroska headers with a bounded 64 KiB read-ahead buffer. On one retained 28.86 MB recording, native reads fell from 61,785 to 330 and this part of inspection took 2.32 seconds before and 0.15 seconds after. The full file hash and packet records matched. This one-file measurement covers native header inspection only.

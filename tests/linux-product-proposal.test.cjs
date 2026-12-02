@@ -302,7 +302,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-native-checks.cjs': [38284,'65c7ea09044bb11bfe0b0df7f4b6068e85e344c016a318365ce296a04401a49e'],
    'src/encoder-service.cjs': [207416,'8823da94e20e11025e1857325d76a53a244ad752b4e55c3472898f7a6b8712d6'],
    'src/preferences.cjs': [11845,'d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db'],
-   'src/remux-catalog.cjs': [14534,'958d92cbe306e42eefee0820df91a935e09e4966f10ada7d9807230e5c3d909f'],
+   'src/remux-catalog.cjs': [14774,'2d12769c2b719992c75077306087c7bbbc269d507d64c52b375c426c28647c2f'],
    'src/remux-contract.cjs': [45614,'6152378b7ae275fa9cc57c16ef3adb379905797e4e3fd5a9d36e8918dd71ce38'],
    'src/remux-evidence.cjs': [176319,'d08784a66d72876edb86419f9589d57c6e78446f9e4c661d52f5ce096c105250'],
    'src/remux-operation.cjs': [66553,'88dcda52ebb45e78912088eb5d86bb1857b5b9e5108f42a669ff32ab5fa57f08'],

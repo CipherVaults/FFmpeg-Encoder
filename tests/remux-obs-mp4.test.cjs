@@ -10,14 +10,19 @@ const { cluster, element, streamingFile, uint } = require('./helpers/ebml-fixtur
 const { describeRecipe } = require('../src/media.cjs');
 const { classifyMarker, provenanceArgs } = require('../src/provenance.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
+const { readNativeMetadata, ancestor } = require('../src/remux-native-reader.cjs');
+const { createStage, sealStage } = require('../src/outputs.cjs');
+const { atom } = require('./helpers/mov-fixture.cjs');
 const { assessRemux, remuxVerificationDescription } = require('../src/remux-contract.cjs');
-const { fingerprintRemuxSourceIdentity } = require('../src/remux-operation.cjs');
+const { RemuxOperations, fingerprintRemuxSourceIdentity } = require('../src/remux-operation.cjs');
 const { remuxProbeFingerprint, validateRemuxMediaQualification } = require('../src/remux-validation.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
-const { REGULAR_WINDOWS_REMUX_POLICIES, REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+const { REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID, REMUX_POLICIES } = require('../src/remux-catalog.cjs');
+const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
 const { AUDIO_RATE, AAC_UNIT, AAC_PRIMING, MAX_DURATION_MS, MAX_SOURCE_BYTES, VIDEO_SCALE,
   VIDEO_DURATION, MOVIE_SCALE, METHOD, compileClock } = require('../src/remux-obs-mp4-clock.cjs');
-const { ENVELOPE, observeSource, requireObservation, writeFrameWitness, locateMoov } = require('../src/remux-obs-mp4.cjs');
+const { ENVELOPE, observeSource, requireObservation, writeFrameWitness, locateMoov, planRestoration, verifyObsMovieTiming } =
+  require('../src/remux-obs-mp4.cjs');
 
 const videoMs = [0, 50, 17, 33, 67, 83];
 const audioMs = [0, 21, 43, 64, 85];
@@ -59,9 +64,10 @@ function markerTags(args) {
 
 // Minimal owned headers and inert one-byte payloads. The supplied probe is
 // synthetic. No tool or decoder is invoked by these parser and contract checks.
-async function source(t, { audioPositions = audioMs, audioEnabled = 1, nativeDefault = 0, probeDefault = nativeDefault, generated = false } = {}) {
+async function source(t, { audioPositions = audioMs, videoPositions = videoMs, durationMs = segmentMs,
+  audioEnabled = 1, nativeDefault = 0, probeDefault = nativeDefault, generated = false } = {}) {
   const duration = Buffer.alloc(8);
-  duration.writeDoubleBE(segmentMs);
+  duration.writeDoubleBE(durationMs);
   const track = (number, type, codec, config, fields) => joined(0xae,
     [u(0xd7, number), u(0x73c5, number), u(0x83, type), s(0x86, codec), element(0x63a2, config), ...fields]);
   const bytes = streamingFile([
@@ -70,7 +76,7 @@ async function source(t, { audioPositions = audioMs, audioEnabled = 1, nativeDef
       track(1, 1, 'V_MPEGH/ISO/HEVC', videoConfig, [u(0x88, 1), u(0x23e383, VIDEO_DURATION * 2)]),
       track(2, 2, 'A_AAC', audioConfig, [u(0xb9, audioEnabled), u(0x88, nativeDefault), u(0x56aa, 44_000_000), u(0x23e383, 21_333_333)]),
     ]),
-    cluster([...videoMs.map((time, index) => block(1, time, index, index === 0)),
+    cluster([...videoPositions.map((time, index) => block(1, time, index, index === 0)),
       ...audioPositions.map((time, index) => block(2, time, index, true))]),
   ], false);
   const file = await owned(t, 'clock.mkv', bytes);
@@ -79,7 +85,7 @@ async function source(t, { audioPositions = audioMs, audioEnabled = 1, nativeDef
   const generation = { version: 1, ...choice, codec, backend, encoder, qualityMode, encoderArgs, bitDepth: 8,
     appVersion: '0.7.0-alpha.1', createdAt: '2026-01-01T00:00:00.000Z' };
   const probe = {
-    format: { format_name: 'matroska,webm', duration: '0.105000', size: String(bytes.length), nb_streams: 2,
+    format: { format_name: 'matroska,webm', duration: (durationMs / 1000).toFixed(6), size: String(bytes.length), nb_streams: 2,
       tags: generated ? markerTags(provenanceArgs(oldId, generation)) : {} },
     chapters: [], programs: [], stream_groups: [],
     streams: [
@@ -127,6 +133,105 @@ test('OBS MP4 clock limits apply before a large source or overlong recording is 
   const probe = structuredClone(input.probe);
   probe.format.duration = String((MAX_DURATION_MS + 1) / 1000);
   await assert.rejects(observeSource({ ...input, probe }), { code: 'REMUX_OBS_MP4_LIMIT' });
+});
+
+const shortTails = [
+  { video: 91, audio: 72, durationMs: 1536, tail: 29_000_001 },
+  { video: 1428, audio: 1117, durationMs: 23829, tail: 44_000_001 },
+];
+
+function obsFixtureClocks({ video, audio, durationMs }) {
+  return { videoPositions: Array.from({ length: video }, (_, index) => Math.floor(index * 1000 / 60)),
+    audioPositions: Array.from({ length: audio }, (_, index) => Math.floor((index * AAC_UNIT + 24) / 48)), durationMs };
+}
+
+test('longer OBS tail requires the exact untrimmed AAC declaration and remains shorter than two frames', async t => {
+  const refused = { code: 'REMUX_OBS_MP4_UNQUALIFIED', message: /qualified video-led terminal edit/ };
+  for (const row of shortTails) {
+    const sourceClocks = obsFixtureClocks(row);
+    const observed = await observeSource(await source(t, sourceClocks));
+    assert.deepEqual([observed.videoPackets, observed.audioPackets, observed.movieEnd, observed.tail],
+      [row.video, row.audio, row.durationMs * 1_500_000, row.tail]);
+    for (const wrong of [row.durationMs - 1, row.durationMs + 1]) {
+      await assert.rejects(observeSource(await source(t, { ...sourceClocks, durationMs: wrong })), refused);
+    }
+  }
+  const exact = obsFixtureClocks(shortTails[1]);
+  const compile = (pictures, declared) => compileClock({ videoMs: pictures, audioMs: exact.audioPositions, segmentMs: declared });
+  assert.throws(() => compile(exact.videoPositions, 23792), refused, 'Declared movie ends before the physical video track');
+  const earlier = exact.videoPositions.map((value, index) => index > 1200 ? value - 5 : value);
+  assert.throws(() => compile(earlier, exact.durationMs), refused, 'Exact AAC declaration alone cannot exceed the two-frame tail cap');
+  const audioLed = exact.videoPositions.map((value, index) => index > 1200 ? value - 15 : value);
+  assert.throws(() => compile(audioLed, exact.durationMs), refused, 'An audio-led timeline stays outside the permitted case');
+});
+
+function inertMuxBeforeRestoration(clock) {
+  function container(type, entries) { return atom(type, Buffer.concat(entries)); }
+  function durationBox(type, ticks, scale, trackId) {
+    const body = Buffer.alloc(40);
+    body[0] = 1;
+    if (trackId) {
+      body.writeUIntBE(3, 1, 3);
+      body.writeUInt32BE(trackId, 20);
+      body.writeBigUInt64BE(BigInt(ticks), 28);
+    } else {
+      body.writeUInt32BE(scale, 20);
+      body.writeBigUInt64BE(BigInt(ticks), 24);
+    }
+    return atom(type, body);
+  }
+  const tracks = [false, true].map((audio, index) => {
+    const handler = Buffer.alloc(24), edit = Buffer.alloc(28), timing = Buffer.alloc(16);
+    const packets = audio ? clock.audioPackets : clock.videoPackets;
+    const bound = audio ? clock.audioEnd : clock.videoEnd, step = audio ? AAC_UNIT : VIDEO_DURATION;
+    handler.write(audio ? 'soun' : 'vide', 8);
+    edit[0] = 1;
+    edit.writeUInt32BE(1, 4);
+    edit.writeBigUInt64BE(BigInt(bound), 8);
+    edit.writeBigInt64BE(BigInt(audio ? AAC_PRIMING : clock.lead), 16);
+    edit.writeUInt32BE(65536, 24);
+    timing.writeUInt32BE(1, 4);
+    timing.writeUInt32BE(packets, 8);
+    timing.writeUInt32BE(step, 12);
+    return container('trak', [durationBox('tkhd', bound, null, index + 1), container('edts', [atom('elst', edit)]),
+      container('mdia', [atom('hdlr', handler), durationBox('mdhd', packets * step, audio ? AUDIO_RATE : VIDEO_SCALE),
+        container('minf', [container('stbl', [atom('stts', timing)])])])]);
+  });
+  return Buffer.concat([atom('ftyp', Buffer.from('isom')), atom('free', Buffer.alloc(0)), atom('mdat', Buffer.from('inert')),
+    container('moov', [durationBox('mvhd', clock.videoEnd, MOVIE_SCALE), ...tracks])]);
+}
+
+test('OBS restoration and the native verifier bind exact movie edits and track durations for both longer tails', async t => {
+  for (const row of shortTails) {
+    const input = await source(t, obsFixtureClocks(row));
+    const witnessed = await observeSource(input), { clock } = requireObservation(witnessed);
+    const stage = await createStage(await fs.realpath(os.tmpdir()));
+    t.after(async () => { await fs.unlink(stage.file); await fs.rmdir(stage.directory); });
+    const original = inertMuxBeforeRestoration(clock);
+    await fs.writeFile(stage.file, original, { flag: 'wx' });
+    await sealStage(stage);
+    const correction = await planRestoration(stage, witnessed, undefined, 64 * 1024);
+    assert.equal(correction.bytes, original.length + 20);
+    assert.deepEqual(await fs.readFile(stage.file), original);
+    const corrected = Buffer.concat([original.subarray(0, correction.prefixBytes), correction.tail]);
+    const read = (name, bytes, withMetadata) => owned(t, name, bytes).then(file =>
+      readNativeMetadata({ file, family: 'isobmff', withMetadata }));
+    const check = meta => verifyObsMovieTiming(meta, clock, { id: '2', disposition: { default: 1 } });
+    const positions = await read('corrected.mp4', corrected, async meta => {
+      const verified = await check(meta);
+      assert.equal(verified.expectedVideoHeader, row.durationMs * 1_500_000);
+      assert.equal(verified.audioTrackFlags, 3);
+      const [video, audio] = verified.tracks;
+      const at = (type, track) => meta.nodes.find(node => node.type === type && (!track || ancestor(node, 'trak') === track)).body;
+      return [at('mvhd') + 31, at('tkhd', video) + 35, at('tkhd', audio) + 35, at('mdhd', video) + 31, at('mdhd', audio) + 31,
+        at('elst', video) + 15, at('elst', video) + 35, at('elst', video) + 43, at('elst', audio) + 23, at('stts', audio) + 11];
+    });
+    for (const [index, position] of positions.entries()) {
+      const changed = Buffer.from(corrected);
+      changed[position] ^= 1;
+      await assert.rejects(read('changed-' + index + '.mp4', changed, check), assert.AssertionError);
+    }
+  }
 });
 
 test('OBS MP4 decoded frame spool demands complete presentation and exact per-frame durations', async t => {
@@ -241,4 +346,43 @@ test('OBS MP4 stays in the exact regular Windows catalog envelope', () => {
     ['matroska', 'mp4', REGULAR_WINDOWS_PAIR, METHOD]);
   assert.equal(rows[0].allowAncillary, false);
   assert.equal(rows[0].allowRotation90, false);
+});
+
+test('OBS terminal-tail catalogue binds both measured reports and refuses predecessor plans and observations', async t => {
+  const input = await source(t);
+  const runtimeIdentity = REGULAR_WINDOWS_PAIR;
+  const route = REGULAR_WINDOWS_REMUX_POLICIES.find(row => row.sourceEnvelope === ENVELOPE);
+  const oldRoute = { ...route, id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
+    evidenceIds: route.evidenceIds.slice(2) };
+  const previous = new RemuxOperations({ runtimeIdentity, policies: [oldRoute],
+    policyIdentity: 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02' });
+  const current = new RemuxOperations({ runtimeIdentity, policies: [route], policyIdentity: REGULAR_WINDOWS_REMUX_POLICY_ID });
+  const request = { operation: 'remux', target: 'mp4', range: null, fileId: 'fixture',
+    identityRevision: 1, draftRevision: 1, omissionRequestIds: [] };
+  const sourceIdentity = input.identity;
+  const preparation = obsMp4 => {
+    const assessment = assessRemux({ request, probe: input.probe, sourceFingerprint: fingerprintRemuxSourceIdentity(sourceIdentity), obsMp4 });
+    return { request, assessment, sourceIdentity, input: input.file, output: path.join(path.dirname(input.file), 'saved.mp4'), outputId: newId };
+  };
+  const bind = plan => ({ plan, sourceIdentity, sourceProbeFingerprint: plan.sourceProbeFingerprint, settings: null,
+    environment: null, runtimeIdentity, budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS });
+  const previousEvidence = await previous.observeObsMp4(input);
+  const previousPlan = previous.prepare(preparation(previousEvidence));
+  const previousSelection = previous.select(bind(previousPlan));
+  assert.throws(() => current.prepare(preparation(previousEvidence)), { code: 'REMUX_QUALIFICATION_REQUIRED' });
+  const currentEvidence = await current.observeObsMp4(input);
+  const currentPlan = current.prepare(preparation(currentEvidence));
+  const currentBinding = bind(currentPlan);
+  const currentSelection = current.select(currentBinding);
+  const qualification = current.requireCurrent(currentSelection, currentBinding);
+  assert.equal(qualification.policyIdentity, REGULAR_WINDOWS_REMUX_POLICY_ID);
+  assert.equal(qualification.qualification.cellId, route.id);
+  assert.equal(qualification.qualification.evidenceId, currentEvidence.evidenceId);
+  assert.deepEqual(qualification.evidenceIds, route.evidenceIds);
+  assert.notEqual(previousEvidence.evidenceId, currentEvidence.evidenceId);
+  assert.notEqual(previousPlan.planFingerprint, currentPlan.planFingerprint);
+  assert.throws(() => current.requireCurrent(previousSelection, bind(previousPlan)), { code: 'REMUX_OPERATION_STALE' });
+  assert.throws(() => current.requireCurrent(currentSelection, bind(structuredClone(previousPlan))), { code: 'REMUX_OPERATION_STALE' });
+  assert.throws(() => current.resolveInvocation(previousPlan, { output: path.join(path.dirname(input.file), 'stage.mp4') }),
+    { code: 'REMUX_OPERATION_PLAN_REQUIRED' });
 });

@@ -385,8 +385,8 @@ const SOURCE_PINS = {
     "sha256": "6a4ff865f95b55b4afeeccc85781c1c213121f94c3bffdb23deff5a811d4fe76"
   },
   "src/remux-catalog.cjs": {
-    "bytes": 14534,
-    "sha256": "958d92cbe306e42eefee0820df91a935e09e4966f10ada7d9807230e5c3d909f"
+    "bytes": 14774,
+    "sha256": "2d12769c2b719992c75077306087c7bbbc269d507d64c52b375c426c28647c2f"
   },
   "src/remux-contract.cjs": {
     "bytes": 45614,
@@ -777,12 +777,12 @@ const SOURCE_PINS = {
     "sha256": "aa4784d8ebfa336785dd8bfc7a72f28697700bd2a88acd81bdb788f2643f917e"
   },
   "src/remux-obs-mp4-clock.cjs": {
-    "bytes": 3496,
-    "sha256": "664ca899b30736e9a411d94b5e9d5b9ebd8b70b6cf522caaa839aaee43f09282"
+    "bytes": 3954,
+    "sha256": "d1f34d7ac1b973f072301d8201e1dd76f1847bb27880e1e2a4a8b2a849bc540c"
   },
   "src/remux-obs-mp4.cjs": {
-    "bytes": 33410,
-    "sha256": "9ab2cfef8b3fa73f3e6bc30d55d3c2ec358d0be925c9f5d784f679777229b2c8"
+    "bytes": 33625,
+    "sha256": "788d3f3b88aac874f339a14c683e90d7f95d044bc2cd6a9494a75b7d99ac1955"
   }
 };
 const CLOSED_RECORD = {

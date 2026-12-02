@@ -46,11 +46,25 @@ test('pathless catalogue comments do not change policy, evidence IDs, device bin
       assert.equal(obsMp4Rows[0].verificationMethod, obsMp4Method);
       assert.equal(obsMp4Rows[0].inputFamily, 'matroska');
       assert.equal(obsMp4Rows[0].target, 'mp4');
-      assert.deepEqual(obsMp4Rows[0].evidenceIds, [
+      const previousObsEvidence = [
         'obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3',
         'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
+      ];
+      assert.deepEqual(obsMp4Rows[0].evidenceIds, [
+        'obs-mp4-terminal-tail-short-min:sha256:7a899e4bdf084556847d0e4cf655a49df70a61597896c240cc2c46f69b79e920',
+        'obs-mp4-terminal-tail-short-max:sha256:8a17118dccbf1bb542610ac5fec3aa2f3e929cb6c9dba324bda3ff8323c2d9fc',
+        ...previousObsEvidence,
       ]);
-      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02');
+      assert.equal(obsMp4Rows[0].id, 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-v2');
+      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02');
+      const previousObsRow = { ...obsMp4Rows[0], id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
+        evidenceIds: previousObsEvidence };
+      const previousWindowsCatalogue = { ...value,
+        REGULAR_WINDOWS_REMUX_POLICIES: rows.map(row => row === obsMp4Rows[0] ? previousObsRow : row),
+        REGULAR_WINDOWS_REMUX_POLICY_ID: 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02',
+      };
+      assert.equal(createHash('sha256').update(JSON.stringify(previousWindowsCatalogue)).digest('hex'),
+        '694a4b952d0cf9c5aa296e72e079e23037367a70e740f5366345a41bb16f1a0a');
       const quicktime = rows.filter(row => Object.hasOwn(row, 'resolve24EvidenceId'));
       assert.equal(quicktime.length, 1);
       assert.equal(quicktime[0].inputFamily, 'isobmff');

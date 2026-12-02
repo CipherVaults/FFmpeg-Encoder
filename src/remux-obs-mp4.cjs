@@ -159,6 +159,69 @@ function equalClock(plan, nativeVideo, nativeAudio) {
   }
 }
 
+async function verifyObsMovieTiming(meta, clock, audio) {
+  const { nodes } = meta;
+  function only(type, track) {
+    const matches = nodes.filter(node => node.type === type && (!track || ancestor(node, 'trak') === track));
+    assert.equal(matches.length, 1, type);
+    return matches[0];
+  }
+  async function integer(node, offset, width, signed = false) {
+    assert.ok(offset >= 0 && node.body + offset + width <= node.end);
+    const bytes = await meta.read(node.body + offset, width);
+    if (width === 8) return signed ? bytes.readBigInt64BE() : bytes.readBigUInt64BE();
+    return BigInt(signed ? bytes.readIntBE(0, width) : bytes.readUIntBE(0, width));
+  }
+  async function durationHeader(node, scaled) {
+    const version = await integer(node, 0, 1);
+    assert.ok([0n, 1n].includes(version));
+    const offset = version ? 20 : 12;
+    if (scaled) assert.equal(await integer(node, offset, 4), BigInt(scaled));
+    return integer(node, offset + (scaled ? 4 : 8), version ? 8 : 4);
+  }
+  const tracks = nodes.filter(node => node.type === 'trak');
+  assert.equal(tracks.length, 2);
+  const expectedVideoHeader = clock.movieEnd;
+  assert.equal(await durationHeader(only('mvhd'), MOVIE_SCALE), BigInt(expectedVideoHeader));
+  assert.equal(await durationHeader(only('tkhd', tracks[0])), BigInt(expectedVideoHeader));
+  const audioTrack = only('tkhd', tracks[1]);
+  assert.equal(await durationHeader(audioTrack), BigInt(clock.audioEnd));
+  const audioTrackId = await integer(audioTrack, (await integer(audioTrack, 0, 1)) === 1n ? 20 : 12, 4);
+  const audioTrackFlags = Number(await integer(audioTrack, 1, 3));
+  assert.equal(audioTrackId, 2n);
+  assert.equal(audioTrackId, BigInt(audio.id));
+  assert.equal(audioTrackFlags, OBS_AUDIO_TRACK_FLAGS, 'Expected the sole MP4 audio track enabled in the movie.');
+  assert.equal(String(audio.disposition?.default), '1', 'Pinned inspection must report the sole MP4 audio track as default.');
+  assert.equal(await durationHeader(only('mdhd', tracks[0]), VIDEO_SCALE), BigInt(clock.videoPackets * FRAME));
+  assert.equal(await durationHeader(only('mdhd', tracks[1]), AUDIO_SCALE), BigInt(clock.audioPackets * AAC_DURATION));
+  for (const [index, track] of tracks.entries()) {
+    const stts = only('stts', track);
+    assert.equal(stts.end - stts.body, 16);
+    assert.equal(await integer(stts, 0, 4), 0n);
+    assert.equal(await integer(stts, 4, 4), 1n);
+    assert.equal(await integer(stts, 8, 4), BigInt(index === 0 ? clock.videoPackets : clock.audioPackets));
+    assert.equal(await integer(stts, 12, 4), BigInt(index === 0 ? FRAME : AAC_DURATION));
+    const edit = only('elst', track), version = await integer(edit, 0, 1);
+    assert.ok([0n, 1n].includes(version));
+    const width = version === 1n ? 8 : 4;
+    const appendTail = index === 0 && clock.terminalEmpty > 0;
+    const editCount = appendTail ? 2 : 1;
+    assert.equal(edit.end - edit.body, 8 + editCount * (2 * width + 4));
+    assert.equal(await integer(edit, 1, 3), 0n);
+    assert.equal(await integer(edit, 4, 4), BigInt(editCount));
+    assert.equal(await integer(edit, 8, width), BigInt(index === 0 ? clock.videoEnd : clock.audioEnd));
+    assert.equal(await integer(edit, 8 + width, width, true), BigInt(index === 0 ? clock.lead : PRIMING));
+    assert.equal(await integer(edit, 8 + width * 2, 4), 65536n);
+    if (appendTail) {
+      const next = 8 + width * 2 + 4;
+      assert.equal(await integer(edit, next, width), BigInt(clock.terminalEmpty));
+      assert.equal(await integer(edit, next + width, width, true), -1n);
+      assert.equal(await integer(edit, next + width * 2, 4), 65536n);
+    }
+  }
+  return { tracks, integer, expectedVideoHeader, audioTrackFlags };
+}
+
 async function observeOutput(file, plan, probe, { budget, signal }) {
   const identity = await readSourceIdentity(file, { signal });
   assert.equal(probe.format?.format_name, 'mov,mp4,m4a,3gp,3g2,mj2');
@@ -179,60 +242,7 @@ async function observeOutput(file, plan, probe, { budget, signal }) {
       const ftyp = nodes.find(node => node.type === 'ftyp');
       assert.ok(ftyp && (await meta.read(ftyp.body, 4)).toString('ascii') === 'isom');
       assert.ok(!nodes.some(node => ['moof', 'traf', 'sinf', 'tmcd', 'tref', 'chap'].includes(node.type)));
-      function only(type, track) {
-        const matches = nodes.filter(node => node.type === type && (!track || ancestor(node, 'trak') === track));
-        assert.equal(matches.length, 1, type);
-        return matches[0];
-      }
-      async function integer(node, offset, width, signed = false) {
-        assert.ok(offset >= 0 && node.body + offset + width <= node.end);
-        const bytes = await meta.read(node.body + offset, width);
-        if (width === 8) return signed ? bytes.readBigInt64BE() : bytes.readBigUInt64BE();
-        return BigInt(signed ? bytes.readIntBE(0, width) : bytes.readUIntBE(0, width));
-      }
-      async function durationHeader(node, scaled) {
-        const version = await integer(node, 0, 1);
-        assert.ok([0n, 1n].includes(version));
-        const offset = version ? 20 : 12;
-        if (scaled) assert.equal(await integer(node, offset, 4), BigInt(scaled));
-        return integer(node, offset + (scaled ? 4 : 8), version ? 8 : 4);
-      }
-      const tracks = nodes.filter(node => node.type === 'trak');
-      assert.equal(tracks.length, 2);
-      const expectedVideoHeader = plan.clock.movieEnd;
-      assert.equal(await durationHeader(only('mvhd'), MOVIE_SCALE), BigInt(expectedVideoHeader));
-      assert.equal(await durationHeader(only('tkhd', tracks[0])), BigInt(expectedVideoHeader));
-      const audioTrack = only('tkhd', tracks[1]);
-      assert.equal(await durationHeader(audioTrack), BigInt(plan.clock.audioEnd));
-      const audioTrackId = await integer(audioTrack, (await integer(audioTrack, 0, 1)) === 1n ? 20 : 12, 4);
-      const audioTrackFlags = Number(await integer(audioTrack, 1, 3));
-      assert.equal(audioTrackId, 2n);
-      assert.equal(audioTrackId, BigInt(audio.id));
-      assert.equal(audioTrackFlags, OBS_AUDIO_TRACK_FLAGS, 'Expected the sole MP4 audio track enabled in the movie.');
-      assert.equal(String(audio.disposition?.default), '1', 'Pinned inspection must report the sole MP4 audio track as default.');
-      assert.equal(await durationHeader(only('mdhd', tracks[0]), VIDEO_SCALE), BigInt(plan.clock.videoPackets * FRAME));
-      assert.equal(await durationHeader(only('mdhd', tracks[1]), AUDIO_SCALE), BigInt(plan.clock.audioPackets * AAC_DURATION));
-      for (const [index, track] of tracks.entries()) {
-        const stts = only('stts', track);
-        assert.equal(stts.end - stts.body, 16);
-        assert.equal(await integer(stts, 0, 4), 0n);
-        assert.equal(await integer(stts, 4, 4), 1n);
-        assert.equal(await integer(stts, 8, 4), BigInt(index === 0 ? plan.clock.videoPackets : plan.clock.audioPackets));
-        assert.equal(await integer(stts, 12, 4), BigInt(index === 0 ? FRAME : AAC_DURATION));
-        const edit = only('elst', track), width = await integer(edit, 0, 1) === 1n ? 8 : 4;
-        const appendTail = index === 0 && plan.clock.terminalEmpty > 0;
-        assert.equal(await integer(edit, 1, 3), 0n);
-        assert.equal(await integer(edit, 4, 4), appendTail ? 2n : 1n);
-        assert.equal(await integer(edit, 8, width), BigInt(index === 0 ? plan.clock.videoEnd : plan.clock.audioEnd));
-        assert.equal(await integer(edit, 8 + width, width, true), BigInt(index === 0 ? plan.clock.lead : PRIMING));
-        assert.equal(await integer(edit, 8 + width * 2, 4), 65536n);
-        if (appendTail) {
-          const next = 8 + width * 2 + 4;
-          assert.equal(await integer(edit, next, width), BigInt(plan.clock.terminalEmpty));
-          assert.equal(await integer(edit, next + width, width, true), -1n);
-          assert.equal(await integer(edit, next + width * 2, 4), 65536n);
-        }
-      }
+      const { tracks, integer, expectedVideoHeader, audioTrackFlags } = await verifyObsMovieTiming(meta, plan.clock, audio);
       const seek = await isoSeeking({ meta, integer, tracks: [video, audio].map((stream, index) =>
         ({ stream, index, trackId: BigInt(stream.id), kind: stream.codec_type, node: tracks[index], selected: true })) });
       const [picture, sound] = [...seek.states.values()].map(state => state.packets);
@@ -549,4 +559,4 @@ async function requirePublication(witness, sealedStage, receipt, signal) {
   await recheckSource(witness, signal);
 }
 
-module.exports = { ENVELOPE, METHOD, OBS_AUDIO_TRACK_FLAGS, observeSource, requireObservation, recheckSource, planRestoration, collectObsMp4, requirePublication, writeFrameWitness, locateMoov };
+module.exports = { ENVELOPE, METHOD, OBS_AUDIO_TRACK_FLAGS, observeSource, requireObservation, recheckSource, planRestoration, verifyObsMovieTiming, collectObsMp4, requirePublication, writeFrameWitness, locateMoov };

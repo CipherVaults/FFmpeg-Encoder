@@ -60,7 +60,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02';
 const { OBS_MKV, OBS_METHOD } = require('./remux-obs-copy.cjs');
 const { ENVELOPE: OBS_MP4, METHOD: OBS_MP4_METHOD } = require('./remux-obs-mp4.cjs');
 // The protected prospective qualification preserved this source shape through
@@ -166,12 +166,17 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
   sourceEnvelope: OBS_MKV, verificationMethod: OBS_METHOD, evidenceIds: Object.freeze([OBS_MKV_PROOF]),
 }), Object.freeze({
-  // F-drive qualification candidate. These are component proofs pending the
-  // regular-stock service and desktop runs on this exact catalog.
-  id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1', inputFamily: 'matroska', target: 'mp4',
+  // The two terminal-tail reports cover normal service Prepare, Start and
+  // publication. The earlier component proofs retain the sub-frame cases.
+  id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-v2', inputFamily: 'matroska', target: 'mp4',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
   sourceEnvelope: OBS_MP4, verificationMethod: OBS_MP4_METHOD,
-  evidenceIds: Object.freeze(['obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3', 'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082']),
+  evidenceIds: Object.freeze([
+    'obs-mp4-terminal-tail-short-min:sha256:7a899e4bdf084556847d0e4cf655a49df70a61597896c240cc2c46f69b79e920',
+    'obs-mp4-terminal-tail-short-max:sha256:8a17118dccbf1bb542610ac5fec3aa2f3e929cb6c9dba324bda3ff8323c2d9fc',
+    'obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3',
+    'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
+  ]),
 })]);
 
 module.exports = { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID };

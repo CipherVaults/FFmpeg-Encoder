@@ -127,9 +127,11 @@ test('tampered and de-sanitized package metadata are independently refused', asy
   }
 });
 
-test('catalog changes preserve raw producer lists and leave the actual packaged gate disabled', async () => {
+test('catalog retains loose policy and the explicit reviewed stock approval', async () => {
   const candidate = await fsp.readFile(path.join(regularSource, 'src', 'encode-preservation-catalog.cjs'), 'utf8');
-  assert.match(candidate, /const RESOLVE_PACKAGED_APPROVAL = null;/);
+  const approved = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\((\{[\s\S]*?\})\);$/m.exec(candidate);
+  assert(approved, 'The final stock slot requires a compiled reviewed proof.');
+  assert.equal(JSON.parse(approved[1]).packagedEvidenceSha256, '1305b79630949df84d68c78a5ecaf35359aa80148b11dece8e31f124574af62c');
   assert(!candidate.includes('process.env'));
   assert.match(candidate, /else if \(!verifySourceCatalogSeals\(RESOLVE_PRODUCERS\)\)/);
   assert.equal(loader.loadResolveEncodePolicies().length,1);
@@ -209,8 +211,10 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
   const requireFromCatalog = createRequire(candidateCatalog);
   const realReader = require('../src/packaged-resolve-projection.cjs');
   const module = { exports: {} };
-  const source = approval ? approvedCatalog.replace('const RESOLVE_PACKAGED_APPROVAL = null;',
-    'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval) + ';') : approvedCatalog;
+  const inertCatalog = approvedCatalog.replace(/^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\(\{[\s\S]*?\}\);$/m,'const RESOLVE_PACKAGED_APPROVAL = null;');
+  assert.notEqual(inertCatalog,approvedCatalog);
+  const source = approval ? inertCatalog.replace('const RESOLVE_PACKAGED_APPROVAL = null;',
+    'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval) + ';') : inertCatalog;
   const processSnapshot = { type:'browser', platform:'win32', arch:'x64',
     resourcesPath:path.dirname(archive), versions:{ electron:'44.7.0' }, ...host };
   vm.compileFunction(source, ['require','module','exports','process'], { filename:candidateCatalog })(

@@ -293,6 +293,9 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  };
  // The ARIA-only source review changes the shared Windows catalog identity.
  // Preserve the exact earlier Workbench pin and the historical producer map.
+ const packagedResolveStockSourceDeltas={
+   'src/encode-preservation-catalog.cjs': [14950,'a9bfed59ebc3e56f3ca3529cf05c156e887350f74cc4d3fa9b26c987d6255795'],
+ };
  const currentAccessiblePanelSourceDeltas={
    'src/encode-preservation-catalog.cjs': [14194,'fa3d76cab9b2c3d51c16743cb70e7220e2c9ae3ea1013432302f57ee9a3d44b0'],
  };
@@ -342,7 +345,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=packagedResolveStockSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

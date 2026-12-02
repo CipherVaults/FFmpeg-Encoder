@@ -129,7 +129,17 @@ const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color
   + RESOLVE_ASSEMBLED_MAINTENANCE;
 
 // Only an independently verified packaged artifact can justify filling this reviewed source slot.
-const RESOLVE_PACKAGED_APPROVAL = null;
+const RESOLVE_PACKAGED_APPROVAL = Object.freeze({
+  "schema": 1,
+  "sourcePinsSha256": "5fc935e93b9f70afedf3e3cc0b6a4e55175e4140eb39ab3f12e0dedca3fe0804",
+  "packagedManifestSha256": "eb67dd10b8008b6c78558c69643877aa673e3bc1e2be3d1a7222375c8c3befd3",
+  "packagedReaderSha256": "2da1498885beab85cf07e99252fdeeb10ee1ca2a5b2f267f1e1306f8f307efd5",
+  "projectionSha256": "11dc37283b211a673bce3226dc3d8a661651e5bcfc3a18cac20ead5b1ce07ae2",
+  "policyIdentity": "regular-windows-9.1-resolve-color-v2:workbench-sha256:d2c7449e97b0810c88e0b2d414053a85b74df278715dc456fe27f5341371f687",
+  "electronVersion": "44.7.0",
+  "runtimeIdentity": "faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590",
+  "packagedEvidenceSha256": "1305b79630949df84d68c78a5ecaf35359aa80148b11dece8e31f124574af62c"
+});
 
 function loadResolveEncodePolicies() {
   const electronMain = process.type === 'browser' && Boolean(process.versions.electron);

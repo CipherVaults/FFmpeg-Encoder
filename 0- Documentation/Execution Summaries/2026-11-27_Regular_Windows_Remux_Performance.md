@@ -1,5 +1,9 @@
 # Regular Windows 9.1 Remux timing
 
+## December 2 · Windows candidate review decision
+
+Ahmed approved taking the Windows v0.7 candidate to review with the TS-to-MP4 speed miss visible. The handoff must show the measured 3.750 s fixed plus 14.964 s per decimal GB alongside the target of 3 s fixed plus 6 s/GB. On the 287.5 MB example the measured interval was 8.052 s, 3.327 s above the 4.725 s target, with stream copying excluded. All 24 first-frame seek comparisons matched in picture and timestamp. The recorded timing verdict remains `measured-target-miss`. Final candidate acceptance and release publication require separate owner decisions.
+
 ## December 1 Windows workbench timing and first-frame seeking
 
 The Windows desktop also completed the visible source-check cancellation. It showed **Checking source · ts-av.ts** and an enabled **Cancel Remux** button. The test clicked that button after the application read 262,144 bytes from the source of the active job. Its own abort signal closed the held read. The verified 13,561,426-byte private stage was retained and no final output was published. The app exited with code 0 and released the media lease. The test temporarily held one successful source read to make the action reproducible. It gives no measurement of unassisted click latency. Receipt `249f29b0-a2b1-4685-ab78-07b48f5d24c2`, SHA-256 `d4e595f7024a8ff9ec237e3ad45c3b1a1c2c110c4e1a636db8efe53fe1cc42a5`.

@@ -352,8 +352,9 @@ test('OBS terminal-tail catalogue binds both measured reports and refuses predec
   const input = await source(t);
   const runtimeIdentity = REGULAR_WINDOWS_PAIR;
   const route = REGULAR_WINDOWS_REMUX_POLICIES.find(row => row.sourceEnvelope === ENVELOPE);
-  const oldRoute = { ...route, id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
-    evidenceIds: route.evidenceIds.slice(2) };
+  const { obsLongEvidenceId, ...shortRoute } = route;
+  const oldRoute = { ...shortRoute, id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
+    evidenceIds: shortRoute.evidenceIds.slice(2).filter(id => id !== obsLongEvidenceId) };
   const previous = new RemuxOperations({ runtimeIdentity, policies: [oldRoute],
     policyIdentity: 'full-remux-windows-9.1-obs-mp4-prospect:2026-12-02' });
   const current = new RemuxOperations({ runtimeIdentity, policies: [route], policyIdentity: REGULAR_WINDOWS_REMUX_POLICY_ID });

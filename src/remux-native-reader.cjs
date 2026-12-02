@@ -12,7 +12,7 @@ const FIELDS = ['dev','ino','size','nlink','mtimeNs','ctimeNs','birthtimeNs'];
 const MATROSKA_READ_AHEAD_BYTES = 64 * 1024;
 const MATROSKA_READ_BATCH = 1024;
 const need = (v, text) => { if (!v) throw new ToolError('REMUX_NATIVE_STRUCTURE', text); };
-async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent,matroskaReadAheadMaxBytes}) {
+async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=120000,signal,family,seekRecords=false,completeContent,matroskaReadAheadMaxBytes,onMatroskaPacket,onContentProgress,onMatroskaCuePoint,onMatroskaCluster}) {
   need(Number.isSafeInteger(maxRecords)&&maxRecords>0&&Number.isSafeInteger(maxRecords*256+8388608), 'Invalid native metadata budget.');
   need(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&Number.isSafeInteger(Date.now()+timeoutMs), 'Invalid native metadata deadline.');
   if (completeContent !== undefined) need(['matroska', 'isobmff'].includes(family) && completeContent && identity?.canonicalPath === file
@@ -23,6 +23,11 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
   if (matroskaReadAheadMaxBytes !== undefined) need(family === 'matroska' && seekRecords && identity?.canonicalPath === file
     && Number.isSafeInteger(matroskaReadAheadMaxBytes) && matroskaReadAheadMaxBytes > 0,
   'Matroska read-ahead needs bound source identity and a finite file size.');
+  if (onMatroskaPacket !== undefined) need(family === 'matroska' && seekRecords && completeContent
+    && typeof onMatroskaPacket === 'function', 'Streaming native packets require a bounded complete Matroska observation.');
+  if (onMatroskaCuePoint || onMatroskaCluster) need(onMatroskaPacket &&
+    (!onMatroskaCuePoint || typeof onMatroskaCuePoint === 'function') && (!onMatroskaCluster || typeof onMatroskaCluster === 'function'),
+  'Streaming native locators require the bounded complete packet walk.');
   const deadline=Date.now()+timeoutMs,limit=maxRecords*256+8388608;
   const stop=()=>{if(signal?.aborted)throw new ToolError('CANCELLED','Native metadata inspection cancelled.');
     if(Date.now()>deadline)throw new ToolError('REMUX_NATIVE_TIMEOUT','Native metadata inspection exceeded its deadline.');};stop();
@@ -147,7 +152,11 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       const readAheadBound = completeContent?.matroskaReadAhead === true ? completeContent.maxBytes : matroskaReadAheadMaxBytes;
       const canPrefetch = readAheadBound && before.dev && before.ino && fileBytes <= readAheadBound;
       const page = canPrefetch ? Buffer.alloc(Math.min(fileBytes, MATROSKA_READ_AHEAD_BYTES)) : null;
-      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:fileBytes,maxRecords,read:page ? readAheadPass(page) : read,add,seenTypes:seen,stop,seekRecords});
+      const walkingRead = page ? readAheadPass(page) : read;
+      ebmlWalk=await require('./remux-ebml-reader.cjs').walkMatroskaMetadata({end:fileBytes,maxRecords,read:walkingRead,add,seenTypes:seen,stop,seekRecords,
+        ...(onMatroskaPacket ? { onPacket: packet => onMatroskaPacket(packet, { nodes, read: walkingRead }) } : {}),
+        ...(onMatroskaCuePoint ? { onCuePoint: point => onMatroskaCuePoint(point, walkingRead) } : {}),
+        onCluster: onMatroskaCluster});
       // Packet header corroboration runs later, after the walk is done. It
       // reuses the page with a fresh bound and its own sequential access phase.
       if (page && matroskaReadAheadMaxBytes !== undefined) readPacketHeaders = readAheadPass(page);
@@ -164,6 +173,7 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
         need(bytesRead > 0, 'Truncated complete native file read.');
         digest.update(scratch.subarray(0, bytesRead));
         offset += bytesRead;
+        onContentProgress?.(offset);
       }
       contentSha256 = digest.digest('hex');
     }

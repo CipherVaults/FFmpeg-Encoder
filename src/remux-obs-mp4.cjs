@@ -12,6 +12,10 @@ const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { assertObsProbe } = require('./remux-obs-copy.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { readSealedStageContent } = require('./outputs.cjs');
+const { compareTrack } = require('./remux-obs-source-index.cjs');
+const { compareHeldPayloads } = require('./remux-obs-held-packets.cjs');
+const { orderedVideoPts, compareDecodedFrames } = require('./remux-obs-paged-presentation.cjs');
+const { planMovieTail } = require('./remux-obs-paged-tail.cjs');
 const { METHOD, VIDEO_SCALE, VIDEO_DURATION: FRAME, MOVIE_SCALE, AUDIO_RATE: AUDIO_SCALE, AAC_UNIT: AAC_DURATION,
   AAC_PRIMING: PRIMING, MAX_RECORDS, MAX_SOURCE_BYTES, MAX_DURATION_MS, MAX_MOOV_BYTES, compileClock } = require('./remux-obs-mp4-clock.cjs');
 
@@ -26,7 +30,8 @@ function requireCondition(ok, reason) {
 
 function requireObservation(witness, identity) {
   const observation = observations.get(witness);
-  requireCondition(observation && (identity === undefined || sameIdentity(identity, observation.identity)),
+  requireCondition(observation && (!observation.longOwner || observation.longOwner.current(observation.ticket))
+    && (identity === undefined || sameIdentity(identity, observation.identity)),
     'The exact main-owned OBS MP4 source observation is required.');
   return observation;
 }
@@ -36,7 +41,7 @@ function checkHeld(stat, identity) {
     .every(key => String(stat[key]) === identity[key]), 'A held OBS MP4 media file changed.');
 }
 
-async function recheckSource(witness, signal) {
+async function recheckSource(witness, signal, onProgress) {
   const { identity, file, sourceSha256 } = requireObservation(witness);
   const handle = await fs.open(file, 'r');
   try {
@@ -47,6 +52,7 @@ async function recheckSource(witness, signal) {
       await readExact(handle, buffer, offset, length, signal);
       digest.update(buffer.subarray(0, length));
       offset += length;
+      onProgress?.(offset);
     }
     checkHeld(await handle.stat({ bigint: true }), identity);
     requireCondition(sameIdentity(identity, await readSourceIdentity(file, { signal })) && digest.digest('hex') === sourceSha256,
@@ -62,9 +68,75 @@ function compactRanges(rows, start, end) {
   return result;
 }
 
-async function observeSource({ file, identity, probe, evidenceId, signal }) {
+async function inspectNativeObsShape(meta, probe) {
+  requireCondition(/^[a-f0-9]{64}$/.test(meta.contentSha256 || ''), 'The held source lacks a complete digest for later currentness checks.');
+  assert.ok(!meta.nodes.some(node => ['TrackTimestampScale', 'TrackOffset', 'ContentEncodings', 'DiscardPadding', 'BlockAdditions'].includes(node.name)));
+  async function scalar(nodes, name) {
+    const matches = nodes.filter(node => node.name === name);
+    assert.equal(matches.length, 1, name);
+    const { body, end } = matches[0];
+    assert.ok(end - body >= 1 && end - body <= 1024);
+    return meta.read(body, end - body);
+  }
+  const unsigned = async (nodes, name, optional = false) => {
+    if (optional && !nodes.some(node => node.name === name)) return null;
+    const value = await scalar(nodes, name);
+    assert.ok(value.length <= 6);
+    return value.readUIntBE(0, value.length);
+  };
+  const tracks = meta.nodes.filter(node => node.name === 'TrackEntry').map(node => node.children);
+  assert.equal(tracks.length, 2);
+  const [v, a] = tracks;
+  assert.equal(await unsigned(meta.nodes, 'TimestampScale'), 1000000);
+  assert.equal(await unsigned(v, 'TrackNumber'), 1);
+  assert.equal(await unsigned(v, 'TrackType'), 1);
+  assert.equal(await unsigned(a, 'TrackNumber'), 2);
+  assert.equal(await unsigned(a, 'TrackType'), 2);
+  // Matroska defaults both elements to 1 when absent. Default eligibility
+  // is distinct from whether this single audio track is playable.
+  const audioEnabled = (await unsigned(a, 'FlagEnabled', true)) ?? 1;
+  const audioDefault = (await unsigned(a, 'FlagDefault', true)) ?? 1;
+  requireCondition(audioEnabled === 1 && [0, 1].includes(audioDefault)
+    && String(probe.streams[1].disposition?.default) === String(audioDefault),
+  'The sole OBS audio track must be enabled and its physical default flag must agree with inspection.');
+  assert.equal((await scalar(v, 'CodecID')).toString('ascii'), 'V_MPEGH/ISO/HEVC');
+  assert.equal((await scalar(a, 'CodecID')).toString('ascii'), 'A_AAC');
+  assert.equal(await unsigned(v, 'DefaultDuration'), FRAME * 2);
+  assert.equal(await unsigned(a, 'CodecDelay'), 44000000);
+  assert.ok([null, 21333333].includes(await unsigned(a, 'DefaultDuration', true)));
+  assert.ok([null, 0].includes(await unsigned(a, 'SeekPreRoll', true)));
+  assert.ok([null, 2].includes(await unsigned(v, 'FlagInterlaced', true)));
+  assert.deepEqual(meta.ebmlWalk.paddings, []);
+  assert.equal(meta.ebmlWalk.references, 0);
+  const duration = await scalar(meta.nodes, 'Duration');
+  assert.ok([4, 8].includes(duration.length));
+  const segmentMs = duration.length === 4 ? duration.readFloatBE() : duration.readDoubleBE();
+  assert.ok(Number.isSafeInteger(segmentMs));
+  const durationText = /^([0-9]+)(?:\.([0-9]{1,6}))?$/.exec(probe.format.duration || '');
+  assert.ok(durationText);
+  assert.equal(BigInt(durationText[1]) * 1_000_000n + BigInt((durationText[2] || '').padEnd(6, '0')), BigInt(segmentMs) * 1_000n);
+  const configs = [sha(await scalar(v, 'CodecPrivate')), sha(await scalar(a, 'CodecPrivate'))];
+  assert.deepEqual(probe.streams.map(stream => stream.extradata_hash), configs.map(hash => 'SHA256:' + hash));
+  return { segmentMs, configs, audioEnabled, audioDefault };
+}
+
+async function observeSource({ file, identity, probe, evidenceId, signal, longOwner, longEvidenceId }) {
+  if (longOwner) requireCondition(require('./remux-obs-long-preparation.cjs').isObsLongPreparation(longOwner),
+    'The paged OBS clock requires main-owned preparation.');
+  if (longEvidenceId && longOwner?.allows(identity, probe)) {
+    const { proof, budget, ticket } = await longOwner.prepare({ file, identity, probe, signal });
+    const { timeline } = proof;
+    const witness = Object.freeze({ file, sourceSha256: proof.sourceSha256, evidenceId: longEvidenceId, videoFilter: proof.videoFilter,
+      audioFilter: proof.audioFilter, videoPackets: Number(timeline.videoCount), audioPackets: Number(timeline.audioCount),
+      sampleFrames: Number(timeline.presentedAudioSamples), movieEnd: Number(timeline.movieEnd), tail: Number(timeline.tail),
+      audioEnabled: proof.audioEnabled, audioDefault: proof.audioDefault });
+    const clock = { videoPackets: witness.videoPackets, audioPackets: witness.audioPackets, movieEnd: witness.movieEnd,
+      videoEnd: Number(timeline.videoEnd), audioEnd: Number(timeline.audioEnd), lead: Number(timeline.lead), terminalEmpty: witness.tail };
+    observations.set(witness, { ...proof, file, identity, clock, longOwner, budget, ticket });
+    return witness;
+  }
   if (Number(identity.size) > MAX_SOURCE_BYTES || Number(probe.format.duration) > MAX_DURATION_MS / 1000)
-    throw new ToolError('REMUX_OBS_MP4_LIMIT', 'Complete OBS MP4 verification is limited to 4 GiB and 30 minutes per source.');
+    throw new ToolError('REMUX_OBS_MP4_LIMIT', 'This recording is outside the size and duration range currently verified for an MP4 stream copy.');
   assertObsProbe(probe, MAX_SOURCE_BYTES, MAX_DURATION_MS / 1000);
   requireCondition(typeof evidenceId === 'string' && evidenceId.length > 0 && Number(identity.size) <= MAX_SOURCE_BYTES
     && Number(probe.format.size) === Number(identity.size), 'OBS MP4 needs a qualified native profile and its actual bounded source file.');
@@ -74,58 +146,11 @@ async function observeSource({ file, identity, probe, evidenceId, signal }) {
       maxRecords: Math.min(MAX_RECORDS, Math.ceil(Number(probe.format.duration) * 110) + 4096), timeoutMs: 180000,
       completeContent: { maxBytes: MAX_SOURCE_BYTES, maxNodes: 32768, maxElements: MAX_RECORDS * 6 + 32768, matroskaReadAhead: true },
       async withMetadata(meta) {
-        requireCondition(/^[a-f0-9]{64}$/.test(meta.contentSha256 || ''), 'The held source lacks a complete digest for later currentness checks.');
-        assert.ok(!meta.nodes.some(node => ['TrackTimestampScale', 'TrackOffset', 'ContentEncodings', 'DiscardPadding', 'BlockAdditions'].includes(node.name)));
-        async function scalar(nodes, name) {
-          const matches = nodes.filter(node => node.name === name);
-          assert.equal(matches.length, 1, name);
-          const { body, end } = matches[0];
-          assert.ok(end - body >= 1 && end - body <= 1024);
-          return meta.read(body, end - body);
-        }
-        const unsigned = async (nodes, name, optional = false) => {
-          if (optional && !nodes.some(node => node.name === name)) return null;
-          const value = await scalar(nodes, name);
-          assert.ok(value.length <= 6);
-          return value.readUIntBE(0, value.length);
-        };
-        const tracks = meta.nodes.filter(node => node.name === 'TrackEntry').map(node => node.children);
-        assert.equal(tracks.length, 2);
-        const [v, a] = tracks;
-        assert.equal(await unsigned(meta.nodes, 'TimestampScale'), 1000000);
-        assert.equal(await unsigned(v, 'TrackNumber'), 1);
-        assert.equal(await unsigned(v, 'TrackType'), 1);
-        assert.equal(await unsigned(a, 'TrackNumber'), 2);
-        assert.equal(await unsigned(a, 'TrackType'), 2);
-        // Matroska defaults both elements to 1 when absent. Default eligibility
-        // is distinct from whether this single audio track is playable.
-        const audioEnabled = (await unsigned(a, 'FlagEnabled', true)) ?? 1;
-        const audioDefault = (await unsigned(a, 'FlagDefault', true)) ?? 1;
-        requireCondition(audioEnabled === 1 && [0, 1].includes(audioDefault)
-          && String(probe.streams[1].disposition?.default) === String(audioDefault),
-        'The sole OBS audio track must be enabled and its physical default flag must agree with inspection.');
-        assert.equal((await scalar(v, 'CodecID')).toString('ascii'), 'V_MPEGH/ISO/HEVC');
-        assert.equal((await scalar(a, 'CodecID')).toString('ascii'), 'A_AAC');
-        assert.equal(await unsigned(v, 'DefaultDuration'), FRAME * 2);
-        assert.equal(await unsigned(a, 'CodecDelay'), 44000000);
-        assert.ok([null, 21333333].includes(await unsigned(a, 'DefaultDuration', true)));
-        assert.ok([null, 0].includes(await unsigned(a, 'SeekPreRoll', true)));
-        assert.ok([null, 2].includes(await unsigned(v, 'FlagInterlaced', true)));
-        assert.deepEqual(meta.ebmlWalk.paddings, []);
-        assert.equal(meta.ebmlWalk.references, 0);
+        const { segmentMs, configs, audioEnabled, audioDefault } = await inspectNativeObsShape(meta, probe);
         assert.ok(meta.ebmlWalk.packets.every(row => row.lacing === 0 && row.duration === null));
-        const duration = await scalar(meta.nodes, 'Duration');
-        assert.ok([4, 8].includes(duration.length));
-        const segmentMs = duration.length === 4 ? duration.readFloatBE() : duration.readDoubleBE();
-        assert.ok(Number.isSafeInteger(segmentMs));
-        const durationText = /^([0-9]+)(?:\.([0-9]{1,6}))?$/.exec(probe.format.duration || '');
-        assert.ok(durationText);
-        assert.equal(BigInt(durationText[1]) * 1_000_000n + BigInt((durationText[2] || '').padEnd(6, '0')), BigInt(segmentMs) * 1_000n);
         const video = meta.ebmlWalk.packets.filter(row => row.trackId === '1');
         const audio = meta.ebmlWalk.packets.filter(row => row.trackId === '2');
         const clock = compileClock({ videoMs: video.map(row => Number(row.pts)), audioMs: audio.map(row => Number(row.pts)), segmentMs });
-        const configs = [sha(await scalar(v, 'CodecPrivate')), sha(await scalar(a, 'CodecPrivate'))];
-        assert.deepEqual(probe.streams.map(stream => stream.extradata_hash), configs.map(hash => 'SHA256:' + hash));
         assert.equal(meta.ebmlWalk.packets.length, clock.videoPackets + clock.audioPackets);
         return { file, identity, sourceSha256: meta.contentSha256, evidenceId, clock, configs, audioEnabled, audioDefault,
           videoKeys: Uint8Array.from(video.map(row => Number(row.key))),
@@ -222,7 +247,7 @@ async function verifyObsMovieTiming(meta, clock, audio) {
   return { tracks, integer, expectedVideoHeader, audioTrackFlags };
 }
 
-async function observeOutput(file, plan, probe, { budget, signal }) {
+async function observeOutput(file, plan, probe, { budget, signal, onProgress }) {
   const identity = await readSourceIdentity(file, { signal });
   assert.equal(probe.format?.format_name, 'mov,mp4,m4a,3gp,3g2,mj2');
   assert.equal(probe.streams.length, 2);
@@ -235,14 +260,32 @@ async function observeOutput(file, plan, probe, { budget, signal }) {
     [1, 'aac', 'LC', '48000', 2, 'stereo', '1/' + AUDIO_SCALE]);
   assert.deepEqual([video.extradata_hash, audio.extradata_hash], plan.configs.map(hash => 'SHA256:' + hash));
   const witness = await readNativeMetadata({ file: identity.canonicalPath, identity, signal, family: 'isobmff', seekRecords: true,
-    maxRecords: Math.min(MAX_RECORDS, budget.maxRecords), timeoutMs: Math.min(budget.timeoutMs, 300000),
-    completeContent: { maxBytes: budget.maxOutputBytes, maxNodes: 32768, maxElements: MAX_RECORDS * 6 + 32768 },
+    maxRecords: Math.min(plan.budget?.maxRecords ?? MAX_RECORDS, budget.maxRecords), timeoutMs: Math.min(budget.timeoutMs, plan.budget?.timeoutMs ?? 300000),
+    ...(plan.indexes && onProgress ? { onContentProgress: completed => onProgress({ stage: 'obs-mp4-output-native-hash', completed }) } : {}),
+    completeContent: { maxBytes: budget.maxOutputBytes, maxNodes: 32768, maxElements: (plan.budget?.maxRecords ?? MAX_RECORDS) * 6 + 32768 },
     async withMetadata(meta) {
       const { nodes } = meta;
       const ftyp = nodes.find(node => node.type === 'ftyp');
       assert.ok(ftyp && (await meta.read(ftyp.body, 4)).toString('ascii') === 'isom');
       assert.ok(!nodes.some(node => ['moof', 'traf', 'sinf', 'tmcd', 'tref', 'chap'].includes(node.type)));
       const { tracks, integer, expectedVideoHeader, audioTrackFlags } = await verifyObsMovieTiming(meta, plan.clock, audio);
+      if (plan.indexes) {
+        const config = only('hvcC', tracks[0]);
+        assert.ok(config.end - config.body <= 65536);
+        const hevcConfig = await meta.read(config.body, config.end - config.body);
+        assert.equal(sha(hevcConfig), plan.configs[0]);
+        let completed = 0;
+        const packetCheck = await compareHeldPayloads({ source: plan.identity, output: identity, hevcConfig, signal, async compare(readPayload) {
+          for (let i = 0; i < tracks.length; i++) await compareTrack({ meta, track: tracks[i], index: plan.indexes[i],
+            timeline: plan.timeline, signal, async readPayload(packet) {
+              await readPayload(packet);
+              if (++completed % 1024 === 0) onProgress?.({ stage: 'obs-mp4-paged-packets', completed, total: plan.clock.videoPackets + plan.clock.audioPackets });
+            } });
+        } });
+        return { sourceSha256: plan.sourceSha256, stageSha256: meta.contentSha256, pictureCount: plan.clock.videoPackets,
+          audioCount: plan.clock.audioPackets, movieEndTicks: expectedVideoHeader, tailTicks: plan.clock.terminalEmpty, audioTrackFlags,
+          packetHashes: [packetCheck.videoPacketSha256, packetCheck.audioPacketSha256] };
+      }
       const seek = await isoSeeking({ meta, integer, tracks: [video, audio].map((stream, index) =>
         ({ stream, index, trackId: BigInt(stream.id), kind: stream.codec_type, node: tracks[index], selected: true })) });
       const [picture, sound] = [...seek.states.values()].map(state => state.packets);
@@ -342,15 +385,22 @@ async function locateMoov(handle, length, signal) {
   throw new ToolError('REMUX_OBS_MP4_UNQUALIFIED', 'The MP4 stage lacks a final movie box.');
 }
 
-async function planRestoration(stage, witness, signal, maxOutputBytes) {
-  const { clock } = requireObservation(witness);
+async function planRestoration(stage, witness, signal, maxOutputBytes, onProgress) {
+  const { clock, timeline } = requireObservation(witness);
   if (!witness.tail) return null;
-  const seal = await readSealedStageContent(stage, { signal });
+  const seal = await readSealedStageContent(stage, { signal, onProgress, progressStage: 'obs-mp4-muxer-stage-hash' });
   const length = Number(seal.identity.size);
   requireCondition(Number.isSafeInteger(length) && length > 0 && length + 20 <= maxOutputBytes, 'The sealed OBS MP4 exceeds the output budget.');
   const handle = await fs.open(stage.file, 'r');
   try {
     checkHeld(await handle.stat({ bigint: true }), seal.identity);
+    if (timeline) {
+      const rewrite = await planMovieTail({ length, movieEnd: timeline.movieEnd, videoEnd: timeline.videoEnd,
+        audioEnd: timeline.audioEnd, tail: timeline.tail, lead: timeline.lead, maxOutputBytes, signal,
+        async read(at,n) { const bytes=Buffer.alloc(n); await readExact(handle,bytes,at,n,signal); return bytes; } });
+      checkHeld(await handle.stat({ bigint: true }), seal.identity);
+      return { rewrite, originalIdentity: seal.identity, bytes: rewrite.outputBytes };
+    }
     const { offset, size } = await locateMoov(handle, length, signal);
     const bytes = Buffer.alloc(size);
     await readExact(handle, bytes, offset, size, signal);
@@ -492,21 +542,41 @@ async function collectObsMp4(options, witness) {
     } finally { call.ended = Date.now(); }
   }
   try {
-    await recheckSource(witness, signal);
-    const output = await observeOutput(outputPath, source, outputProbe, { budget, signal });
-    const [videoPacketSha256, audioPacketSha256] = await comparePayloads(source, output, outputPath, signal);
-    const sortedPts = [...source.clock.videoPts].sort((a, b) => a - b);
-    const frameWitness = await writeFrameWitness(path.join(directory, 'decoded-presentation.bin'), sortedPts, signal, push =>
-      invoke('obs-mp4-complete-picture-clock', ffprobe, ['-v', 'error', '-threads', '4', '-protocol_whitelist', 'file,pipe',
-        '-format_whitelist', 'mov', '-select_streams', 'v:0', '-show_frames', '-show_entries',
-        'frame=stream_index,best_effort_timestamp,duration,interlaced_frame', '-of', 'compact=p=1:nk=0', '-i', outputPath],
-      Math.min(budget.maxTextBytes, sortedPts.length * 512), push));
+    await recheckSource(witness, signal, completed => onProgress?.({ stage: 'obs-mp4-source-hash-before-validation', completed }));
+    const output = await observeOutput(outputPath, source, outputProbe, { budget, signal, onProgress });
+    const [videoPacketSha256, audioPacketSha256] = output.packetHashes ?? await comparePayloads(source, output, outputPath, signal);
+    const sortedPts = source.indexes ? null : [...source.clock.videoPts].sort((a, b) => a - b);
+    const witnessPath = path.join(directory, 'decoded-presentation.bin');
+    const readFrames = push => invoke('obs-mp4-complete-picture-clock', ffprobe, ['-v', 'error', '-threads', '4', '-protocol_whitelist', 'file,pipe',
+      '-format_whitelist', 'mov', '-select_streams', 'v:0', '-show_frames', '-show_entries',
+      'frame=stream_index,best_effort_timestamp,duration,interlaced_frame', '-of', 'compact=p=1:nk=0', '-i', outputPath],
+      Math.min(budget.maxTextBytes, witness.videoPackets * 512), push);
+    let frameWitness;
+    if (source.indexes) {
+      const spool = await fs.open(witnessPath, 'wx');
+      let progressed = 0;
+      try {
+        frameWitness = await compareDecodedFrames({ index: source.indexes[0], signal, read: readFrames, async write(bytes) {
+          for(let at=0;at<bytes.length;) {
+            const {bytesWritten}=await spool.write(bytes,at,bytes.length-at);
+            assert.ok(bytesWritten>0);at+=bytesWritten;
+          }
+          progressed += bytes.length / 16;
+          onProgress?.({stage:'obs-mp4-paged-presentation',completed:progressed,total:witness.videoPackets});
+        } });
+        await spool.sync();
+        assert.equal((await spool.stat()).size, frameWitness.bytes);
+      } finally { await spool.close(); }
+    } else frameWitness = await writeFrameWitness(witnessPath, sortedPts, signal, readFrames);
     const readPcm = async (file, family) => {
       let bytes = 0;
       const digest = createHash('sha256');
       const result = await invoke('obs-mp4-' + family + '-pcm', ffmpeg, ['-hide_banner', '-nostdin', '-v', 'error', '-xerror',
         '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', family, '-i', file, '-map', '0:a:0',
-        '-c:a:0', 'pcm_f32le', '-f', 'f32le', 'pipe:1'], budget.maxPcmBytes, chunk => { digest.update(chunk); bytes += chunk.length; });
+        '-c:a:0', 'pcm_f32le', '-f', 'f32le', 'pipe:1'], budget.maxPcmBytes, chunk => {
+          digest.update(chunk); bytes += chunk.length;
+          if (source.indexes && bytes % (1 << 20) < chunk.length) onProgress?.({stage:'obs-mp4-'+family+'-pcm-bytes',completed:bytes,total:witness.sampleFrames*8});
+        });
       assert.equal(bytes, result.stdoutCapture.totalBytes);
       assert.equal(bytes, witness.sampleFrames * 8);
       return digest.digest('hex');
@@ -518,15 +588,24 @@ async function collectObsMp4(options, witness) {
         '-seek_timestamp', '1', '-ss', (at / VIDEO_SCALE).toFixed(3), '-i', file, '-map', '0:v:0', '-frames:v', '4',
         '-c:v:0', 'rawvideo', '-pix_fmt', 'yuv420p', '-fps_mode:v:0', 'passthrough', '-enc_time_base:v:0', 'demux',
         '-hash', 'sha256', '-f', 'framehash', 'pipe:1'], 1 << 20)).stdout);
-    const seek = [];
-    for (const i of [0, Math.floor(sortedPts.length / 2), sortedPts.length - 4]) {
-      const at = sortedPts[i];
+    const seek = [], starts = [0, Math.floor(witness.videoPackets / 2), witness.videoPackets - 4];
+    const windows = starts.map(i => sortedPts?.slice(i, i + 4) ?? []);
+    if (source.indexes) {
+      let ordinal = 0;
+      for await (const point of orderedVideoPts(source.indexes[0], signal)) {
+        for (const [index, start] of starts.entries()) if (ordinal >= start && ordinal < start + 4) windows[index].push(Number(point));
+        ordinal++;
+      }
+    }
+    for (const window of windows) {
+      assert.equal(window.length, 4);
+      const at = window[0];
       const inputFrames = await seekRead(sourcePath, 'matroska', at);
-      assert.deepEqual(inputFrames.map(row => row.pts), sortedPts.slice(i, i + 4));
+      assert.deepEqual(inputFrames.map(row => row.pts), window);
       assert.deepEqual(await seekRead(outputPath, 'mov', at), inputFrames, 'The selected exact seek presentation changed.');
       seek.push({ at, frames: inputFrames });
     }
-    await recheckSource(witness, signal);
+    await recheckSource(witness, signal, completed => onProgress?.({ stage: 'obs-mp4-source-hash-after-validation', completed }));
     const finalIdentity = await readSourceIdentity(outputPath, { signal });
     assert.ok(sameIdentity(finalIdentity, output.identity));
     const audioDisposition = { sourceEnabled: source.audioEnabled, sourceDefault: source.audioDefault,
@@ -552,11 +631,11 @@ async function collectObsMp4(options, witness) {
   return receipt;
 }
 
-async function requirePublication(witness, sealedStage, receipt, signal) {
+async function requirePublication(witness, sealedStage, receipt, signal, onProgress) {
   const checked = receipt?.essenceEvidence?.obsMp4Copy;
   requireCondition(checked?.sourceSha256 === witness.sourceSha256 && checked.outputSha256 === sealedStage.sha256,
     'The checked OBS MP4 stage seal changed before publication.');
-  await recheckSource(witness, signal);
+  await recheckSource(witness, signal, onProgress);
 }
 
-module.exports = { ENVELOPE, METHOD, OBS_AUDIO_TRACK_FLAGS, observeSource, requireObservation, recheckSource, planRestoration, verifyObsMovieTiming, collectObsMp4, requirePublication, writeFrameWitness, locateMoov };
+module.exports = { ENVELOPE, METHOD, OBS_AUDIO_TRACK_FLAGS, inspectNativeObsShape, observeSource, requireObservation, recheckSource, planRestoration, verifyObsMovieTiming, collectObsMp4, requirePublication, writeFrameWitness, locateMoov };

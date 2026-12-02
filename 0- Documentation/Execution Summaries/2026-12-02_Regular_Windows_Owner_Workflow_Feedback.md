@@ -13,6 +13,16 @@ Ahmed tried the Windows executable and reported two failures in ordinary use. Du
 
 The approval was for the walkthrough design. The executable Ahmed tested was a development build. His hands-on feedback reopens these interactions for qualification on the real product. A direct service call can verify saved media, but cannot establish which files appear, which controls are usable, or the reason a person sees before Start.
 
+## Automatic file checking and longer MP4 recordings
+
+Ahmed asked to remove the extra Prepare Remux batch action and the fixed 30-minute rejection. In the regular Windows workbench, selecting sources, an output folder and a container checks the files automatically. Start remains a deliberate action. Changing the target during an inspection cancels the superseded check. Retry appears after an interrupted check. Tabs, language changes and opening file details do not start a copy. An explicit audio shift or track omission still belongs to the file concerned.
+
+The former 30-minute and 4 GiB thresholds choose the small in-memory verifier for the supported OBS HEVC and stereo AAC source family. Longer or larger matching recordings use disk-backed packet indexes. The verifier still checks packet data, timing, decoded audio and seeks. Structural tests exercised version-1 movie durations, chunk offsets beyond 4 GiB and a movie metadata box beyond the earlier memory threshold. Those structural tests and the earlier 36-minute service output do not establish that the new executable has saved a 12-hour recording.
+
+Working-source verification covered the eight supported languages in three themes, changing the target mid-check, switching to a running Encode and returning to file selection without an implicit Start. The first combined test exposed 24 translated messages still expecting the old preparation instructions. The next run exposed a test using the checkout drive for its capacity check and one preference-drain timeout under concurrent test load. The corrected targeted run passed all 199 renderer, coordinator and paged-verifier checks sequentially. Full ordinary-service indexing, a direct walkthrough of the rebuilt portable and final package qualification follow.
+
+The final integrated Windows source passed 234 focused checks. Native Matroska cue verification now reads packet records through a bounded disk index. An independent source run exercised 2.61 million records. A separate 20-test Linux source-projection suite passed with 204 pinned files. All 230 source entries in the package plan match the working files. The plan still blocks Linux distribution. The rebuilt Windows portable needs an ordinary visible Start and saved-file readback on the held 36-minute recording.
+
 ## Accessibility and media observations
 
 In the English Graphite portable from source 2f6fb2d, Windows Narrator Speech recap displayed “Activity tab item, 3 of 3, selected”, “Activity, tab panel”, “Saved activity region. Refresh history, button”, and “No completed batches have been saved yet.” Windows Narrator was restored to its original off state and the tested app closed normally.

@@ -310,6 +310,26 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-workspace.cjs': [29035,'1c5d3eb3d31bbf02e65501c45db0a90c3bb062766de05bb984f2fbde5a0cc471'],
    'src/vendor-preferences.cjs': [6901,'17ee8b330ab397121cd46bd20b8daab42d63587f88d51fb43261d422b5d9993b'],
  };
+// The Windows paged OBS verifier adds no Linux media route; current byte pins are separate from the earlier native proof.
+ const currentPagedObsSourceDeltas={
+   'src/encoder-service.cjs': [208889,'88460f829023b6b3e5aab08b7171936381e2945fa16786bfac6584a803aa3953'],
+   'src/operation-controls.cjs': [18845,'a589ce4c8d6cac910549a2378b6dbd407ed92db0f437d68bd8d93961acdd3373'],
+   'src/outputs.cjs': [31572,'42225119ed876322f541037b024689024f57ff23d0521f00b1c70893b9e5d383'],
+   'src/remux-catalog.cjs': [14985,'741b2c069b667fd47a2f0f5abb82588a8193b5ba4d008e47942a55e0db0445d4'],
+   'src/remux-ebml-reader.cjs': [13086,'da9a814ea6e809d0b7547f61b74cae567eb669ad069cfc9ca87e99d9fb7ef998'],
+   'src/remux-native-reader.cjs': [12696,'fe508bd1c75aba0dd550badd306ac0978414b0ae9597f0ffad091a0d1dd72e73'],
+   'src/remux-operation.cjs': [68460,'ea967a150803c449a3babc36c45d407d507d5a989725e0f6a4ad41bd10da4d6e'],
+   'src/remux-validation.cjs': [50712,'5cf17e38e8d91178f8d1c8cc18576701a04f9b6b36c14d02cf078d823bd5ee8c'],
+   'src/remux-workspace.cjs': [29079,'4d54e2cf55eda865de49a072d558282b5a9b141f105e87e9d42435e27cffdae7'],
+ };
+ // Paged OBS inventory is bound to current shared source and leaves earlier Linux native proof intact.
+ const currentObsInventorySourceDeltas={
+   'src/remux-ebml-reader.cjs': [13692,'98651f055d54437c76f396c189eb774b86c804d811f64e434ed161bfecc0a3f6'],
+   'src/remux-native-reader.cjs': [13289,'29594d95517d295f4e459c618d06cfc3bd94daf683dbd1cef0f8f643d3b0f13c'],
+   'src/remux-native-cues.cjs': [7715,'e439694360b55b60f94ec395d2df6eeae39b5a5dfdefe4b24b432bad50306162'],
+   'src/remux-native-checks.cjs': [39506,'cb00aa5464096e350a3edbf22be5a0bb1a8e755c01fe25004e8c6389b0af194d'],
+   'src/remux-workspace.cjs': [29135,'98767f7350d0605357f317b3344adccd7d0459f2ceb5a11d956b9e0d9f88ef3b'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -337,7 +357,9 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    // The H.265 publication helper at 115 was {bytes:23755,sha256:'37953bf5b9f2faa62cf3bbf88414854a6019b864805a6c19cb8d40b5c42527b1'}.
    // The later Windows restoration adds a new exclusive stage while leaving the historical source tuple intact.
    assert.equal(hash,'0871e35adb50b7fca7c177b6beb34c5533df8bac98751b55c8af31b8e422ca96');
-   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:30330,sha256:'ca628313e864121f6da4b46c23cf8f541d6f971cb98410d736c8229ef356838b'});
+   // The prior bounded restoration source was 30330 bytes, ca628313e864121f6da4b46c23cf8f541d6f971cb98410d736c8229ef356838b.
+   const [bytesExpected,shaExpected]=currentPagedObsSourceDeltas[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else if(name==='src/diagnostics.cjs'){
    assert.equal(hash,'fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901');
@@ -356,7 +378,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

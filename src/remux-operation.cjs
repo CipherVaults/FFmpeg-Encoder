@@ -115,11 +115,20 @@ function deriveRemuxAssessmentBudget(assessment, sourceBytes, verificationMethod
       outputReserveBytes: MAX_OUTPUT_BYTES + 64 * MiB, evidenceReserveBytes: maxSpoolBytes } });
   }
   const retained = assessment.expectedOutput.streams.map(stream => stream.inputIndex);
-  return deriveRemuxBudget(getRemuxAssessmentSource(assessment), sourceBytes,
+  const costs = deriveRemuxBudget(getRemuxAssessmentSource(assessment), sourceBytes,
     verificationMethod === 'packet-identity-v1' ? null : retained, retained);
+  const obs = verificationMethod === OBS_MP4_METHOD && getRemuxObsMp4(assessment);
+  if (!obs || !requireObsMp4(obs).budget) return costs;
+  // The paged collector streams tool output and PCM into bounded hashes.
+  // Only the 16-byte-per-picture witness and its small JSON receipt are
+  // retained. Keep the normal 32 MiB initial reserve plus receipt headroom.
+  const maxSpoolBytes = obs.videoPackets * 16 + 36 * MiB;
+  need(Number.isSafeInteger(maxSpoolBytes), 'The retained OBS witness exceeds its exact size bound.', 'REMUX_PROPORTIONAL_BUDGET');
+  return freeze({ ...costs, budget: { ...costs.budget, maxSpoolBytes },
+    resources: { ...costs.resources, evidenceReserveBytes: maxSpoolBytes, maxChildren: Math.min(costs.resources.maxChildren, 16) } });
 }
 function policy(value) {
-  const fields = ['id', 'inputFamily', 'target', 'evidenceIds', 'allowAncillary', 'runtimeIdentity', 'allowRotation90', 'audio', 'sourceEnvelope', 'verificationMethod', 'resolve60EvidenceId', 'resolve24EvidenceId'];
+  const fields = ['id', 'inputFamily', 'target', 'evidenceIds', 'allowAncillary', 'runtimeIdentity', 'allowRotation90', 'audio', 'sourceEnvelope', 'verificationMethod', 'resolve60EvidenceId', 'resolve24EvidenceId', 'obsLongEvidenceId'];
   record(value, fields, fields.slice(0, 6), 'Main-reviewed Remux route policy');
   need(['isobmff', 'matroska', 'mpegts', 'mp3'].includes(value.inputFamily) && ['matroska', 'mp4', 'mov'].includes(value.target), 'Only the finite reviewed local Remux families are available.');
   need(!own(value, 'verificationMethod') || ['packet-identity-v1', 'complete-native-v1', AAC_CLOCK_METHOD, RESOLVE_TIMECODE_METHOD, OBS_METHOD, OBS_MP4_METHOD].includes(value.verificationMethod),
@@ -179,12 +188,15 @@ function policy(value) {
   need(!own(value, 'resolve24EvidenceId') || linkedResolve && evidenceIds.indexOf(value.resolve24EvidenceId) > 0
     && value.resolve24EvidenceId !== value.resolve60EvidenceId,
     'The measured 24 fps QuickTime Resolve copy requires its own distinct retained evidence ID.');
+  need(!own(value, 'obsLongEvidenceId') || obsMp4 && evidenceIds.indexOf(value.obsLongEvidenceId) > 0,
+    'The paged Windows OBS route requires its distinct retained evidence.');
   return freeze({ id: id(value.id, 'Route policy'), inputFamily: value.inputFamily, target: value.target, evidenceIds,
     allowAncillary: value.allowAncillary, runtimeIdentity: digest(value.runtimeIdentity, 'Qualified paired runtime'),
     allowRotation90: value.allowRotation90 === true, ...(own(value, 'audio') ? { audio: value.audio } : {}),
     ...(own(value, 'sourceEnvelope') ? { sourceEnvelope: value.sourceEnvelope } : {}),
     ...(own(value, 'resolve60EvidenceId') ? { resolve60EvidenceId: value.resolve60EvidenceId } : {}),
     ...(own(value, 'resolve24EvidenceId') ? { resolve24EvidenceId: value.resolve24EvidenceId } : {}),
+    ...(own(value, 'obsLongEvidenceId') ? { obsLongEvidenceId: value.obsLongEvidenceId } : {}),
     verificationMethod: value.verificationMethod || (PACKET_ROUTES[value.id] === value.inputFamily + ':' + value.target
       ? 'packet-identity-v1' : 'complete-native-v1') });
 }
@@ -329,11 +341,12 @@ function sourcePolicy(assessment, source, identity, route) {
   }
   if (route.sourceEnvelope === OBS_MP4) {
     const obs = getRemuxObsMp4(assessment);
-    requireObsMp4(obs, identity);
-    need(route.evidenceIds[0] === obs.evidenceId,
+    const observation = requireObsMp4(obs, identity);
+    need((observation.budget ? route.obsLongEvidenceId : route.evidenceIds[0]) === obs.evidenceId,
       'The genuine OBS source observation does not belong to this route.');
     const { MAX_SOURCE_BYTES, MAX_DURATION_MS } = require('./remux-obs-mp4-clock.cjs');
-    assertObsProbe(source, MAX_SOURCE_BYTES, MAX_DURATION_MS / 1000);
+    assertObsProbe(source, observation.budget?.maxSourceBytes ?? MAX_SOURCE_BYTES,
+      (observation.budget?.maxDurationMs ?? MAX_DURATION_MS) / 1000);
     need(mapped.length === 2 && mapped.every((stream, index) => stream.index === index)
       && !assessment.expectedOutput.omittedStreams.length, 'The OBS MP4 route keeps both original tracks.', 'REMUX_OBS_MP4_UNQUALIFIED');
   }
@@ -476,9 +489,9 @@ function sourcePolicy(assessment, source, identity, route) {
 }
 
 class RemuxOperations {
-  #runtime; #policyIdentity; #policies; #epoch = 0; #plans = new WeakMap(); #selections = new WeakMap(); #latest = new Map(); #outputIds = new Set(); #obsMp4Observations = new WeakSet();
+  #runtime; #policyIdentity; #policies; #epoch = 0; #plans = new WeakMap(); #selections = new WeakMap(); #latest = new Map(); #outputIds = new Set(); #obsMp4Observations = new WeakSet(); #obsLong = null;
   constructor(options) {
-    record(options, ['runtimeIdentity', 'policies', 'policyIdentity'], ['runtimeIdentity', 'policyIdentity'], 'Main Remux policy catalog');
+    record(options, ['runtimeIdentity', 'policies', 'policyIdentity', 'obsLongPreparation'], ['runtimeIdentity', 'policyIdentity'], 'Main Remux policy catalog');
     this.#runtime = digest(options.runtimeIdentity, 'Paired runtime'); this.#policyIdentity = id(options.policyIdentity, 'Remux policy');
     this.#policies = (own(options, 'policies') ? list(options.policies, 32, 'Reviewed Remux policies') : []).map(policy);
     const isoCopies = this.#policies.filter(item => item.inputFamily === 'isobmff' && item.target === 'mp4');
@@ -504,6 +517,12 @@ class RemuxOperations {
       && new Set(this.#policies.map(item => `${item.inputFamily}:${item.target}`)).size
         + (disjointIso ? isoCopies.length - 1 : 0) + Number(disjointIsoMkv) + disjointMkv + (disjointTimed ? timedMkvCopies.length - 1 : 0) === this.#policies.length,
     'Reviewed Remux policies must have unique identities and routes. Only the disjoint Windows ISO and Matroska pairs can share a target.');
+    if (own(options, 'obsLongPreparation')) {
+      const { isObsLongPreparation } = require('./remux-obs-long-preparation.cjs');
+      need(this.#runtime === REGULAR_WINDOWS_PAIR && this.#policies.some(row => row.obsLongEvidenceId)
+        && isObsLongPreparation(options.obsLongPreparation), 'The paged OBS clock requires current Windows policy ownership.');
+      this.#obsLong = options.obsLongPreparation;
+    }
     freeze(this.#policies);
   }
   allowsResolveTimecode(target, cadence = '30/1') {
@@ -524,7 +543,7 @@ class RemuxOperations {
     const route = this.#policies.find(row => row.sourceEnvelope === OBS_MP4 && row.runtimeIdentity === this.#runtime);
     need(route, 'No OBS MP4 native shape policy is available on this runtime.', 'REMUX_OBS_MP4_UNQUALIFIED');
     const epoch = this.#epoch;
-    const observation = await observeObsMp4({ file, identity, probe, signal, evidenceId: route.evidenceIds[0] });
+    const observation = await observeObsMp4({ file, identity, probe, signal, evidenceId: route.evidenceIds[0], longOwner: this.#obsLong, longEvidenceId: route.obsLongEvidenceId });
     need(this.#epoch === epoch, 'The OBS MP4 inspection was invalidated.', STALE);
     this.#obsMp4Observations.add(observation);
     return observation;
@@ -751,7 +770,9 @@ class RemuxOperations {
     return state.validator.validate({ plan: state.innerPlan, outputProbe, essenceEvidence: essence,
       ...(collectedMov ? { movRepresentationReceipt: collectedMov } : {}) });
   }
-  invalidate() { this.#epoch++; this.#latest.clear(); }
+  invalidate() { this.#epoch++; this.#latest.clear(); this.#obsLong?.invalidate(); }
+  drainPreparationEvidence() { return this.#obsLong?.drain(); }
+  discardPreparationSource(identity) { this.#obsLong?.discard(identity); }
 }
 
 module.exports = { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxBudget, deriveRemuxAssessmentBudget,

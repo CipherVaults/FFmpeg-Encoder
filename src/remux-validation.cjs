@@ -6,7 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe, normalizeMp3RemuxProbe } = require('./inspection.cjs');
 const { METHOD: OBS_MP4_METHOD, MAX_SOURCE_BYTES, MAX_DURATION_MS } = require('./remux-obs-mp4-clock.cjs');
-const { OBS_AUDIO_TRACK_FLAGS } = require('./remux-obs-mp4.cjs');
+const { OBS_AUDIO_TRACK_FLAGS, requireObservation: requireObsMp4Observation } = require('./remux-obs-mp4.cjs');
 const { OBS_METHOD, assertObsProbe } = require('./remux-obs-copy.cjs');
 const { getRemuxAssessmentSource, getRemuxMkvAacClock, getRemuxResolveTimecode, remuxVerificationDescription } = require('./remux-contract.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
@@ -451,7 +451,9 @@ function createRemuxValidator({ requireQualification } = {}) {
         'The Resolve verifier did not cover the complete packet map, decoded media and first-frame seeks.');
         warnings.push({ code: 'REMUX_LINKED_TIMECODE_OMITTED', message: RESOLVE_TIMECODE_NOTICE });
       } else if (verificationMethod === OBS_MP4_METHOD) {
-        assertObsProbe(source, MAX_SOURCE_BYTES, MAX_DURATION_MS / 1000);
+        const prepared = requireObsMp4Observation(obs);
+        assertObsProbe(source, prepared.budget?.maxSourceBytes ?? MAX_SOURCE_BYTES,
+          (prepared.budget?.maxDurationMs ?? MAX_DURATION_MS) / 1000);
         const copy = evidence.obsMp4Copy;
         record(copy, ['sourceSha256', 'outputSha256', 'videoPackets', 'audioPackets', 'sampleFrames', 'movieEnd', 'tail',
           'videoPacketSha256', 'audioPacketSha256', 'pcmSha256', 'frameWitness', 'seek', 'audioDisposition'], 'Exact OBS MP4 evidence');

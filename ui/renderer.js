@@ -256,14 +256,11 @@
 
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
-    if (status === 'unsupported' && code === 'REMUX_OBS_MP4_LIMIT' && isRemux()) {
-      return t('Complete OBS MP4 verification is limited to 4 GiB and 30 minutes per source.');
-    }
     if (status === 'unsupported' && [mp4AudioClockRefusal, obsMp4Refusal].includes(code) && isRemux()) {
       const message = code === obsMp4Refusal ? t('The app could not verify this recording’s picture and sound timing for MP4.')
         : t('The app could not verify this file’s audio timing for MP4.');
       return canTryMatroska()
-        ? message + ' ' + t('To try a stream copy, choose Matroska (.mkv) and prepare again.')
+        ? message + ' ' + t(directRemux() ? 'To try a stream copy, choose Matroska (.mkv).' : 'To try a stream copy, choose Matroska (.mkv) and prepare again.')
         : message;
     }
     const exact = ownedText(reason);
@@ -341,6 +338,9 @@
   let operationControlId = 0;
   let draftFiles = new Map();
   let remuxTargetChosen = false;
+  let remuxInspection = null;
+  let remuxCheckInterrupted = false;
+  const directRemux = () => Boolean(aggregateSnapshot) && !developerPreview;
   const preparedRemuxTarget = () => snapshot.operationDraft?.batchDefaults?.values?.remuxTarget
     || snapshot.items?.find(item => item.remux?.target)?.remux.target;
   const remuxTargetChanged = () => isRemux() && snapshot.phase === 'ready'
@@ -622,7 +622,10 @@
   function showAppDefaults(result, message = '') {
     if (!result || result.schema !== 1 || !Number.isSafeInteger(result.revision) || !result.defaults) throw new Error(t('App Settings could not be read.'));
     appDefaults = result;
-    if (!remuxTargetChosen && !isRemux()) byId('remux-target').value = result.defaults.remuxTarget;
+    const mayApplyRemuxDefault = directRemux()
+      ? !remuxInspection && aggregateSnapshot.workspaces.remux.phase === 'idle'
+      : !isRemux();
+    if (!remuxTargetChosen && mayApplyRemuxDefault) byId('remux-target').value = result.defaults.remuxTarget;
     for (const [field, id] of Object.entries(defaultFields)) {
       if (field === 'previewExpanded') byId(id).checked = result.defaults[field] === true;
       else byId(id).value = result.defaults[field];
@@ -947,6 +950,7 @@
         operationViews.set(laneKeys.find(lane => lane !== displayedOperation), emptyOperationView());
       }
       aggregateSnapshot = next;
+      cancelSupersededRemuxCheck();
       applyOperationSnapshot(next.workspaces[displayedOperation]);
       return;
     }
@@ -984,7 +988,7 @@
       selectionPlanId = next.planId;
       reencodeChoices.clear();
       const sameDraft = next.operationDraft?.id && selectionDraftId === next.operationDraft.id;
-      if (!sameDraft && isRemux() && preparedRemuxTarget()) byId('remux-target').value = preparedRemuxTarget();
+      if (!sameDraft && isRemux() && preparedRemuxTarget() && !(directRemux() && remuxTargetChosen)) byId('remux-target').value = preparedRemuxTarget();
       selectedIds = new Set((next.items || []).filter(item => sameDraft
         ? selectedIds.has(item.id) && selectableStatuses.has(item.status) : item.status === 'ready').map(item => item.id));
       selectionDraftId = next.operationDraft?.id || null;
@@ -1017,13 +1021,16 @@
     return pendingCommands + (aggregateSnapshot ? operationCommandCounts.get(displayedOperation) ?? 0 : 0);
   }
 
-  async function command(action) {
+  async function command(action, { followRemuxCheck = false } = {}) {
+    const focusBefore = followRemuxCheck ? document.activeElement : null;
+    const navigation = workspaceNavigationRevision;
     const lane = currentOperation();
     const coordinated = Boolean(aggregateSnapshot);
     if (coordinated) operationCommandCounts.set(lane, (operationCommandCounts.get(lane) ?? 0) + 1);
     else pendingCommands++;
     uiError = '';
-    render();
+    // The check sets its own state synchronously. Keep its focused target enabled.
+    if (action !== inspectRemuxSelection) render();
     try { return await action(lane); }
     catch (error) {
       if (!coordinated || displayedOperation === lane) setError(error);
@@ -1033,6 +1040,14 @@
       if (coordinated) operationCommandCounts.set(lane, operationCommandCounts.get(lane) - 1);
       else pendingCommands--;
       render();
+      if (followRemuxCheck && activeWorkspace === 'remux' && navigation === workspaceNavigationRevision
+        && !remuxInspection && !viewPendingCommands() && !isBusy()) {
+        const focused = document.activeElement;
+        const lostFocus = !focused || focused === document.body
+          || focused === focusBefore && (focused.disabled || focused.closest('[hidden]'));
+        if (lostFocus && remuxCheckInterrupted) byId('retry-remux-inspection').focus();
+        else if (lostFocus && snapshot.phase === 'ready' && !dirty) byId('batch-heading').focus();
+      }
     }
   }
 
@@ -1640,7 +1655,8 @@
     if (!chosen.length) { const row = document.createElement('li'); row.textContent = t('No files selected for this batch.'); list.append(row); }
     }
     put('review-selected', t('Review selected files ({count})', { count: chosen.length }));
-    const state = isBusy() ? 'Frozen current job — settings cannot change queued work.'
+    const state = directRemux() && isRemux() ? 'Only the selected files will be copied.'
+      : isBusy() ? 'Frozen current job — settings cannot change queued work.'
       : dirty || hasOperationEdits() || remuxTargetChanged() ? 'Draft changed — prepare again before starting.'
         : snapshot.planId && snapshot.phase === 'ready' ? 'Prepared snapshot — main revalidates selected files at Start.'
           : 'Not prepared — choose folders and review the batch.';
@@ -1680,14 +1696,14 @@
       target: isolate(byId('remux-target').value),
       saved: appDefaults?.defaults?.remuxTarget ? isolate(appDefaults.defaults.remuxTarget) : t('not yet read'),
     }));
-    putStatusChange('remux-support-notice', t(snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.'));
+    putStatusChange('remux-support-notice', directRemux() ? t('Choose files, an output folder and a container. Compatible files appear here automatically.') : t(snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.'));
     const changed = remuxTargetChanged();
     const notices = [];
     if (!remuxTargetAvailable()) notices.push(targets.length
       ? t('Selected target is unavailable in this app session. Choose {targets} explicitly; your saved preference has not changed.',
         { targets: isolate(targets.join(', ')) })
       : t('Remux targets are unavailable in this app session. Your selected target and saved preference have not changed.'));
-    if (changed) notices.push(t('Target changed from prepared {target}. Prepare a new Remux batch before Start, or restore the prepared target.',
+    if (changed && !directRemux()) notices.push(t('Target changed from prepared {target}. Prepare a new Remux batch before Start, or restore the prepared target.',
       { target: isolate(preparedRemuxTarget()) }));
     visible('remux-target-notice', notices.length > 0);
     putStatusChange('remux-target-notice', notices.join(' '));
@@ -3012,7 +3028,7 @@
         open.type = cancel.type = 'button';
         open.className = 'subtle'; cancel.className = 'danger';
         open.addEventListener('click', () => activateWorkspace(lane, true));
-        cancel.addEventListener('click', () => cancelOperation(lane));
+        cancel.addEventListener('click', () => cancelFromWorkbench(lane));
         actions.append(open, cancel); node.append(title, status, facts, progress, actions);
         byId('operation-overview-list').append(node);
         card = { title, status, open, cancel, facts, metrics, progress }; operationCards.set(lane, card);
@@ -3119,7 +3135,7 @@
     const readyActivity = t(isRemux() ? 'Review the effective settings and select the files to remux.' : 'Review the effective settings and select the files to encode.');
     const setupActivity = dirty && editing && capabilities ? t('Choose your settings, then review the batch.') : '';
     const foreground = Boolean(aggregateSnapshot) && activeWorkspace === currentOperation();
-    const showResults = terminal && (!foreground || !editing);
+    const showResults = terminal && (!foreground || !editing) && !(isRemux() && (remuxInspection || remuxCheckInterrupted));
     const regularEncode = Boolean(aggregateSnapshot) && !isRemux();
     const liveEncode = regularEncode && (phase === 'running' || phase === 'cancelling');
     const returningToEncodeSetup = foreground && regularEncode && terminal && editing;
@@ -3183,7 +3199,7 @@
       put('workbench-footer-status', t(currentJobLabel()));
       visible('location-panel', editingSources && !welcomesInput);
       visible('setup-panel', !hideSetup && !welcomesInput);
-      visible('remux-setup-panel', !hideSetup && !welcomesInput);
+      visible('remux-setup-panel', !hideSetup || foreground && isRemux() && phase === 'preparing' && Boolean(remuxInspection));
       byId('welcome-folder').disabled = busy || viewPendingCommands() > 0;
       byId('welcome-files').disabled = busy || viewPendingCommands() > 0 || typeof api.chooseInputFiles !== 'function';
     }
@@ -3217,8 +3233,15 @@
       || availability?.reason !== 'CHOOSE_AND_QUALIFY_CELL' || Boolean(nativeState?.ownerBlock);
     renderNativeStatus();
     for (const id of ['choose-input', 'choose-output']) byId(id).disabled = locked;
-    byId('remux-target').disabled = locked;
-    byId('prepare-remux').disabled = remuxPreviewBlocked() || locked || !remuxTargetAvailable() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false;
+    const changingRemuxCheck = directRemux() && isRemux() && remuxInspection && !cancelPending
+      && ['idle', 'preparing', 'ready'].includes(phase);
+    byId('remux-target').disabled = (locked && !changingRemuxCheck) || (directRemux() && hasOperationEdits());
+    visible('prepare-remux', !directRemux());
+    visible('remux-manual-help', !directRemux());
+    visible('remux-preparation-details', !directRemux());
+    visible('retry-remux-inspection', directRemux() && remuxCheckInterrupted && !busy && !remuxInspection);
+    byId('retry-remux-inspection').disabled = locked;
+    byId('prepare-remux').disabled = directRemux() || remuxPreviewBlocked() || locked || !remuxTargetAvailable() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false;
     byId('profile').disabled = locked || !capabilities;
     for (const id of ['preset', 'quality', 'quality-slider', 'tested-default']) byId(id).disabled = locked || !selectedProfile();
     const candidate = profileRecipe();
@@ -3747,8 +3770,9 @@
       });
       if (afterCompletion && workspaceNavigationRevision === navigation) activateWorkspace(lane, true);
       render();
+      if (lane === 'remux' && directRemux()) await inspectRemuxSelection();
       return true;
-    });
+    }, { followRemuxCheck: directRemux() && isRemux() });
   }
 
   byId('welcome-folder').addEventListener('click', () => chooseOperationSource('input'));
@@ -3760,6 +3784,7 @@
   byId('include-subfolders').addEventListener('change', () => {
     includeSubfolders = byId('include-subfolders').checked;
     invalidatePreview();
+    if (directRemux() && isRemux()) return command(inspectRemuxSelection, { followRemuxCheck: true });
   });
   byId('prepare-batch').addEventListener('click', () => command(async lane => {
     if (!settingsValid() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders and valid encoding settings.'));
@@ -3788,8 +3813,79 @@
       byId('batch-heading').scrollIntoView({ block: 'start', container: 'nearest' });
     }
   }));
-  byId('remux-target').addEventListener('change', () => { remuxTargetChosen = true; render(); });
+  function cancelSupersededRemuxCheck() {
+    const check = remuxInspection;
+    const view = aggregateSnapshot?.workspaces.remux;
+    if (!check?.superseded || check.cancel || view?.phase !== 'preparing' || !view.batchId) return;
+    // The coordinator broadcasts the new phase before the prepare invoke settles.
+    check.cancel = cancelOperation('remux');
+  }
+
+  async function inspectRemuxSelection() {
+    if (remuxInspection) {
+      remuxInspection.superseded = true;
+      cancelSupersededRemuxCheck();
+      return;
+    }
+    const check = { superseded: false, cancel: null };
+    remuxInspection = check;
+    remuxCheckInterrupted = false;
+    render();
+    try {
+      do {
+        check.superseded = false;
+        check.cancel = null;
+        const view = displayedOperation === 'remux' ? captureOperationView() : operationViews.get('remux');
+        const source = view?.inputFolder, destination = view?.outputFolder;
+        const target = byId('remux-target').value;
+        const state = aggregateSnapshot.workspaces.remux;
+        if (!source?.id || !destination?.id || source.available === false || destination.available === false
+          || !state.remuxSupport?.targets?.includes(target) || busyPhases.has(state.phase) || view.cancelPending) return;
+        const folders = { inputFolderId: source.id, outputFolderId: destination.id,
+          ...(view.includeSubfolders && source.kind !== 'files' ? { includeSubfolders: true } : {}) };
+        let next;
+        try {
+          next = await api.prepareRemuxBatch({ ...folders, target });
+          applySnapshot(next);
+        } catch (error) {
+          if (!check.superseded) throw error;
+        }
+        if (check.cancel) await check.cancel;
+        if (check.superseded) {
+          const settled = displayedOperation === 'remux' ? captureOperationView() : operationViews.get('remux');
+          if (settled.cancelSettlementFailure) return;
+          continue;
+        }
+        const accepted = operationSnapshot(next, 'remux');
+        remuxCheckInterrupted = ['failed', 'cancelled'].includes(accepted?.phase);
+        editOperationView('remux', current => {
+          current.preparedFolderPair = accepted?.phase === 'ready' && accepted.operationDraft?.id
+            ? { ...folders, draftId: accepted.operationDraft.id } : null;
+        });
+      } while (check.superseded);
+    } catch (error) {
+      remuxCheckInterrupted = true;
+      throw error;
+    } finally {
+      remuxInspection = null;
+      render();
+    }
+  }
+
+  byId('remux-target').addEventListener('change', () => {
+    remuxTargetChosen = true;
+    if (directRemux() && isRemux()) {
+      invalidatePreview();
+      return command(inspectRemuxSelection, { followRemuxCheck: true });
+    }
+    render();
+  });
+  byId('retry-remux-inspection').addEventListener('click', () => {
+    if (!directRemux() || !isRemux() || !remuxCheckInterrupted || isBusy()) return;
+    return command(inspectRemuxSelection, { followRemuxCheck: true });
+  });
   byId('prepare-remux').addEventListener('click', () => command(async lane => {
+    if (directRemux()) return;
     if (!inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders before preparing Remux.'));
     if (hasOperationEdits()) throw new Error(t('Apply or discard processing edits before preparing a new Remux batch.'));
     const target = byId('remux-target').value;
@@ -3845,14 +3941,18 @@
     }
   }
 
-  byId('cancel-batch').addEventListener('click', () => cancelOperation(currentOperation()));
+  function cancelFromWorkbench(lane) {
+    if (lane === 'remux' && remuxInspection) remuxInspection.superseded = false;
+    return cancelOperation(lane);
+  }
+  byId('cancel-batch').addEventListener('click', () => cancelFromWorkbench(currentOperation()));
   byId('view-peer-operation').addEventListener('click', () => {
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
     if (peer) activateWorkspace(peer, true);
   });
   byId('cancel-peer-operation').addEventListener('click', () => {
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
-    if (peer) return cancelOperation(peer);
+    if (peer) return cancelFromWorkbench(peer);
   });
   byId('result-open-output').addEventListener('click', () => {
     const outputs = [...itemRows.values()].filter(entry => completedOutputId(entry.item));

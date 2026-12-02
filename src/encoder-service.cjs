@@ -332,7 +332,9 @@ class EncoderService extends EventEmitter {
     const nativeUnsettled = this.nativeFileRuntime && !(await this.settleNativeFileRuntime());
     this.hdrOperations?.invalidate();
     this.encodePreservationOperations?.invalidate();
+    this.remuxOperations?.invalidate();
     const closed = await Promise.allSettled([this.nativeBackends?.invalidate(), this.operationRuntime?.close(),
+      this.remuxOperations?.drainPreparationEvidence?.(),
       this.operationStoragePromise ? this.operationStoragePromise.then(store => store.close()) : undefined]);
     const failures = closed.filter(result => result.status === 'rejected').map(result => result.reason);
     if (nativeUnsettled) failures.push(fail('NATIVE_OWNER_UNSETTLED', NATIVE_MESSAGES.NATIVE_OWNER_UNSETTLED));
@@ -690,6 +692,7 @@ class EncoderService extends EventEmitter {
       this.rememberedFolders[role] = { id: token, path: canonical, available: true };
       if (this.rememberFolders) await this.preferences.rememberFolder(role, canonical);
       this.invalidatePlan();
+      await this.finishRemuxPreparationResources();
       return { id: token, path: canonical };
     });
   }
@@ -704,8 +707,16 @@ class EncoderService extends EventEmitter {
       const input = { id: token, path: selection.path, kind: 'files', count: selection.files.length };
       this.rememberedFolders.input = { ...input, available: true };
       this.invalidatePlan();
+      await this.finishRemuxPreparationResources();
       return input;
     });
+  }
+
+  async finishRemuxPreparationResources() {
+    try { await this.remuxOperations?.drainPreparationEvidence?.(); }
+    catch {
+      this.state.diagnosticWarning = 'An unneeded private Remux preparation index could not be released.';
+    }
   }
 
   invalidatePlan() {
@@ -1137,8 +1148,14 @@ class EncoderService extends EventEmitter {
         if (!inspection) progress.inspected++;
         onStage({ stage: 'stream-preservation' });
         const currentRequest = item.operationRequest;
-        const prepared = await prepareRemuxItem.call(this, item, { file, destination, probe, identity, marker, indexed, signal });
-        pendingPreparedReady = { ...prepared, planId: preparedPlan.id, request: currentRequest };
+        try {
+          const prepared = await prepareRemuxItem.call(this, item, { file, destination, probe, identity, marker, indexed, signal });
+          pendingPreparedReady = { ...prepared, planId: preparedPlan.id, request: currentRequest };
+        } catch (error) {
+          this.remuxOperations.discardPreparationSource?.(identity);
+          await this.finishRemuxPreparationResources();
+          throw error;
+        }
         return;
       }
       if (!inspection) {
@@ -1742,6 +1759,10 @@ class EncoderService extends EventEmitter {
           context: { phase: phase === 'failed' || this.preparationFailure ? 'failed' : 'cancelled', counts: this.snapshot().counts } });
       }
     } finally {
+      if (phase !== 'ready' || signal.aborted || this.preparationFailure) {
+        this.remuxOperations?.invalidate();
+        await this.finishRemuxPreparationResources();
+      }
       this.state.phase = phase === 'failed' || this.preparationFailure ? 'failed' : signal.aborted ? 'cancelled' : phase;
       this.finishedAt = Date.now(); this.emitState();
     }
@@ -2344,7 +2365,7 @@ class EncoderService extends EventEmitter {
             await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
           }
           if (entry.obsMp4) {
-            await recheckObsMp4Source(entry.obsMp4, jobSignal);
+            await recheckObsMp4Source(entry.obsMp4, jobSignal, completed => advanceRemux('obs-mp4-source-hash-before-copy', completed));
             requireQualification(); notCancelled(jobSignal);
           }
           if (entry.mkvAacClock) {
@@ -2387,7 +2408,8 @@ class EncoderService extends EventEmitter {
             checkingAacRestoration = true;
             requireQualification(); notCancelled(jobSignal);
             await this.assertSourceMatches(entry, jobSignal, 'before-aac-stage-restoration', 'Source identity changed since the AAC tail was prepared.');
-            const restoration = entry.obsMp4 ? await planObsMp4Restoration(stage, entry.obsMp4, jobSignal, qualified.budget.maxOutputBytes)
+            const restoration = entry.obsMp4 ? await planObsMp4Restoration(stage, entry.obsMp4, jobSignal, qualified.budget.maxOutputBytes,
+                event => advanceRemux(event.stage, event.completed))
               : await planAacTailRestoration({ original: stage, witness: entry.aacTail,
               sourceIdentity: entry.fingerprint, ...qualified.budget, signal: jobSignal });
             if (restoration) {
@@ -2403,7 +2425,8 @@ class EncoderService extends EventEmitter {
               if (workspaceGuard) await workspaceGuard.onStage(stage);
               await observeRemuxOutput();
               if (entry.obsMp4) await copyStageWithReplacedTail(stage, muxerStage, {
-                originalIdentity: restoration.originalIdentity, prefixBytes: restoration.prefixBytes, tail: restoration.tail,
+                originalIdentity: restoration.originalIdentity,
+                ...(restoration.rewrite ? { rewrite: restoration.rewrite } : { prefixBytes: restoration.prefixBytes, tail: restoration.tail }),
                 maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
                 onProgress: completed => advanceRemux('obs-mp4-clock-restoration', completed) });
               else await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
@@ -2653,8 +2676,10 @@ class EncoderService extends EventEmitter {
             notCancelled(jobSignal);
           }
           if (entry.obsMp4) {
-            await requireObsMp4Publication(entry.obsMp4, await readSealedStageContent(stage, { signal: jobSignal }),
-              entry.operationEvidence, jobSignal);
+            const outputSeal = await readSealedStageContent(stage, { signal: jobSignal, progressStage: 'obs-mp4-output-hash-before-publication',
+              onProgress: event => advanceRemux(event.stage, event.completed) });
+            await requireObsMp4Publication(entry.obsMp4, outputSeal, entry.operationEvidence, jobSignal,
+              completed => advanceRemux('obs-mp4-source-hash-before-publication', completed));
             requireQualification(); notCancelled(jobSignal);
           }
           if (entry.remux && qualified.verificationMethod === OBS_METHOD) {
@@ -2849,6 +2874,7 @@ class EncoderService extends EventEmitter {
       if (this.plan?.operation === 'remux') {
         this.remuxOperations.invalidate(); this.plan.remuxGrants.clear(); this.plan.remuxCandidates.clear();
         this.plan.remuxAudioOffers.clear(); this.plan.remuxAudioChoices.clear();
+        await this.finishRemuxPreparationResources();
       }
       this.hdrOperations?.invalidate();
       this.encodePreservationOperations?.invalidate();
@@ -2922,6 +2948,7 @@ class EncoderService extends EventEmitter {
           await this.recordIncident({ stage: 'cancellation', reason: preparedNative ? 'PREPARED_NATIVE_CANCELLED' : remux ? 'PREPARED_REMUX_CANCELLED' : preparedPreservation ? 'PREPARED_ENCODE_PRESERVATION_CANCELLED' : preparedSubRip ? 'PREPARED_SUBRIP_CANCELLED' : preparedAacRange ? 'PREPARED_AAC_RANGE_CANCELLED' : preparedChapterRange ? 'PREPARED_CHAPTER_RANGE_CANCELLED' : 'PREPARED_HDR_CANCELLED' });
         } finally {
           await drainWrites();
+          await this.finishRemuxPreparationResources();
           this.state.phase = 'cancelled'; this.finishedAt = Date.now(); this.emitState();
         }
         return this.snapshot();
@@ -2941,6 +2968,7 @@ class EncoderService extends EventEmitter {
     // A close or renderer loss can arrive during a bounded preference write.
     // Let the exact owned write finish before application shutdown.
     await drainWrites();
+    await this.finishRemuxPreparationResources();
     return this.snapshot();
   }
 }

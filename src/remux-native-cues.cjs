@@ -1,18 +1,30 @@
 'use strict';
 const {ToolError}=require('./process-runner.cjs'),{packetSync}=require('./remux-native-sync.cjs');
 const fail=(field,why)=>{throw new ToolError('REMUX_NATIVE_'+(field==='BlockFlags'?'BLOCK_FLAGS':field.toUpperCase()),'Matroska '+field+': '+why);};
-async function matroskaSeeking({meta,tracks,integer,subtitleIndexes=[]}){
-  const selectedSubtitles=new Set(subtitleIndexes);
-  const nodes=meta.nodes,all=type=>nodes.filter(n=>n.type===type),one=(p,type,field,required=false)=>{const a=p.children.filter(n=>n.type===type);if(a.length>1||required&&!a.length)fail(field,'required unique native index field is missing or duplicated.');return a[0];};
-  const value=async(p,type,field,required=false,fallback=0n)=>{const n=one(p,type,field,required);return n?integer(n):fallback;};
+async function verifySegmentSeekHeads({meta,integer,hasCluster}) {
+  const nodes=meta.nodes,all=type=>nodes.filter(n=>n.type===type);
+  const one=(p,type,field)=>{const a=p.children.filter(n=>n.type===type);if(a.length!==1)fail(field,'required unique native index field is missing or duplicated.');return a[0];};
   const segments=all('0x18538067');if(segments.length!==1)fail('SeekHead','one segment is required for native seek offsets.');const segment=segments[0],top=segment.children;
   for(const head of all('0x114d9b74')){const seeks=head.children.filter(n=>n.type==='0x4dbb');if(!seeks.length)fail('SeekHead','a native seek head must contain a seek entry.');
     for(const seek of seeks){if(seek.children.filter(n=>n.type==='0x53ab').length!==1||seek.children.filter(n=>n.type==='0x53ac').length!==1)fail('Seek','one ID and one position are required.');}
     for(const seek of seeks){
-    const id=one(seek,'0x53ab','SeekID',true),position=await value(seek,'0x53ac','SeekPosition',true);if(id.end-id.body<1||id.end-id.body>4)fail('SeekID','invalid target element ID extent.');
+    const id=one(seek,'0x53ab','SeekID',true),position=await integer(one(seek,'0x53ac','SeekPosition'));if(id.end-id.body<1||id.end-id.body>4)fail('SeekID','invalid target element ID extent.');
     const bytes=await meta.read(id.body,id.end-id.body),type='0x'+bytes.toString('hex'),target=top.find(n=>BigInt(n.start-segment.body)===position);
-    if(!target)fail('SeekPosition','does not resolve to the start of a segment child.');if(target.type!==type)fail('SeekID','does not name the element at its native seek position.');
+    if (!target && hasCluster && await hasCluster(BigInt(segment.body) + position)) {
+      if (type !== '0x1f43b675') fail('SeekID','does not name the element at its native seek position.');
+    } else {
+      if (!target) fail('SeekPosition','does not resolve to the start of a segment child.');
+      if (target.type !== type) fail('SeekID','does not name the element at its native seek position.');
+    }
   }}
+  return { segment, top };
+}
+
+async function matroskaSeeking({meta,tracks,integer,subtitleIndexes=[]}){
+  const selectedSubtitles=new Set(subtitleIndexes);
+  const nodes=meta.nodes,all=type=>nodes.filter(n=>n.type===type),one=(p,type,field,required=false)=>{const a=p.children.filter(n=>n.type===type);if(a.length>1||required&&!a.length)fail(field,'required unique native index field is missing or duplicated.');return a[0];};
+  const value=async(p,type,field,required=false,fallback=0n)=>{const n=one(p,type,field,required);return n?integer(n):fallback;};
+  const { segment, top } = await verifySegmentSeekHeads({ meta, integer });
   const packets=meta.ebmlWalk.packets,byTrack=new Map(),indexed=new Map();
   for(const t of tracks){const p=packets.filter(p=>p.trackId===t.trackId);byTrack.set(t.trackId,p);indexed.set(t.trackId,new Set());
     if(t.kind!=='video')continue;
@@ -53,4 +65,4 @@ async function matroskaSeeking({meta,tracks,integer,subtitleIndexes=[]}){
   }
   return{streams:tracks.filter(t=>t.selected&&(t.kind==='video'||selectedSubtitles.has(t.index))).map(t=>({index:t.index,indexed:[...indexed.get(t.trackId)]}))};
 }
-module.exports={matroskaSeeking};
+module.exports={matroskaSeeking,verifySegmentSeekHeads};

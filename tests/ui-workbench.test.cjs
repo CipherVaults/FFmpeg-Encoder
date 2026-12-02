@@ -3179,7 +3179,7 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
       return put('encode', ready('encode', encode));
     },
     prepareRemuxBatch: async request => {
-      assert.deepEqual(plain(request), { inputFolderId: 'file-pick-1', outputFolderId: 'remux-output', target: 'matroska' });
+      assert.deepEqual(plain(request), { inputFolderId: 'file-pick-' + remuxPickCount, outputFolderId: 'remux-output', target: 'matroska' });
       return put('remux', ready('remux', remux));
     },
     startBatch: async request => {
@@ -3214,13 +3214,14 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
   await h.byId('tab-remux').click();
   assert.equal(h.byId('input-path').textContent, 'No files or folder selected');
   assert.equal(h.byId('include-subfolders').checked, false);
-  assert.equal(h.byId('prepare-remux').disabled, true);
+  assert.equal(h.byId('prepare-remux').hidden, true);
+  assert.equal(h.byId('remux-setup-panel').hidden, false, 'target is available before picking files');
   assert.equal(h.byId('cancel-peer-operation').textContent, 'Cancel Encode');
   await h.byId('add-input-files').click();
   await h.byId('choose-output').click();
   assert.equal(h.byId('source-scope-row').hidden, true);
-  assert.equal(h.byId('prepare-remux').disabled, false);
-  await h.byId('prepare-remux').click();
+  assert.equal(h.calls.filter(call => call.name === 'prepareRemuxBatch').length, 1);
+  assert.equal(h.calls.filter(call => call.name === 'startBatch').length, 1, 'only Encode has started');
   await h.byId('start-batch').click();
   assert.equal(h.byId('monitor-panel').parentElement?.id, 'remux-run-slot');
   assert.equal(h.byId('current-file').textContent, remux.name);
@@ -3249,7 +3250,8 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
   assert.equal(h.byId('results-panel').hidden, true);
   assert.match(h.byId('input-path').textContent, /^1 files? selected/);
   await h.byId('tab-jobs').click();
-  assert.equal(h.byId('results-panel').hidden, false, 'Activity retains the latest settled result');
+  assert.equal(h.calls.filter(call => call.name === 'prepareRemuxBatch').length, 2, 'choosing new files checks the new selection');
+  assert.equal(h.calls.filter(call => call.name === 'startBatch').length, 2, 'choosing new files never starts the next batch');
   assert.equal(h.byId('tab-history').hidden, false);
   await h.byId('view-peer-operation').click();
   assert.equal(h.byId('current-file').textContent, encode.name);
@@ -3257,6 +3259,72 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
   assert.equal(h.byId('cancel-batch').textContent, 'Cancel Encode');
   await h.byId('cancel-batch').click();
   assert.deepEqual(h.calls.filter(call => call.name === 'cancelBatch'), [{ name: 'cancelBatch', args: [{ batchId: 'encode-batch' }] }]);
+});
+
+test('regular Remux automatically checks the newest target and never starts or retries on navigation', async () => {
+  let revision = 1, pending, rejectNext = false;
+  const targets = ['matroska', 'mp4', 'mov'];
+  const encode = { revision: 1, operation: 'encode', phase: 'idle', items: [], counts: {} };
+  let remux = { ...encode, operation: 'remux', remuxSupport: { targets } };
+  const aggregate = () => ({ revision: revision++, workspaces: { encode, remux }, activeOperations: [] });
+  function update(phase, extra = {}) {
+    remux = { ...remux, ...extra, revision: revision++, phase };
+    const next = aggregate();
+    h.update(next);
+    return next;
+  }
+  const h = await harness({
+    getSnapshot: async () => aggregate(),
+    chooseInputFolder: async () => ({ id: 'source', path: 'F:\\source' }),
+    chooseOutputFolder: async () => ({ id: 'output', path: 'F:\\output' }),
+    prepareRemuxBatch: async ({ target }) => {
+      if (rejectNext) throw Error('File check interrupted.');
+      update('preparing', { batchId: 'check-' + revision, planId: null, items: [] });
+      return new Promise(resolve => { pending = terminal => resolve(terminal ?? update('ready', { planId: 'plan-' + revision,
+        items: [{ id: 'source-file', name: 'Film.mkv', status: 'ready', remux: { target } }] })); });
+    },
+    cancelBatch: async () => {
+      const next = update('cancelled');
+      const settleOld = pending;
+      pending = null;
+      settleOld(next);
+      return next;
+    },
+  });
+  await h.byId('tab-remux').click();
+  const target = h.byId('remux-target');
+  target.value = 'mp4'; await target.emit('change');
+  await h.byId('choose-input').click();
+  assert.equal(h.calls.some(call => call.name === 'prepareRemuxBatch'), false);
+  const selecting = h.byId('choose-output').click();
+  await settle();
+  assert.equal(target.disabled, false);
+  assert.equal(h.byId('remux-setup-panel').hidden, false);
+  target.value = 'mov'; await target.emit('change');
+  await settle();
+  assert.deepEqual(h.calls.filter(c => c.name === 'prepareRemuxBatch').map(c => c.args[0].target), ['mp4', 'mov']);
+  assert.equal(h.calls.filter(c => c.name === 'cancelBatch').length, 1);
+  await h.byId('tab-encode').click();
+  pending(); await selecting;
+  assert.equal(h.byId('tab-encode').getAttribute('aria-selected'), 'true');
+  await h.byId('tab-remux').click();
+  assert.equal(target.value, 'mov');
+  assert.equal(h.byId('start-batch').disabled, false);
+  rejectNext = true;
+  h.byId('include-subfolders').checked = true;
+  await h.byId('include-subfolders').emit('change');
+  assert.equal(h.calls.filter(c => c.name === 'prepareRemuxBatch').at(-1).args[0].includeSubfolders, true);
+  assert.equal(h.byId('start-batch').disabled, true);
+  assert.equal(h.byId('retry-remux-inspection').hidden, false);
+  await h.byId('tab-jobs').click();
+  await h.byId('tab-remux').click();
+  assert.equal(h.calls.filter(c => c.name === 'prepareRemuxBatch').length, 3);
+  rejectNext = false;
+  const retry = h.byId('retry-remux-inspection').click();
+  await settle(); pending(); await retry;
+  assert.equal(h.byId('retry-remux-inspection').hidden, true);
+  assert.equal(h.byId('start-batch').disabled, false);
+  assert.equal(h.calls.some(c => c.name === 'startBatch'), false);
 });
 
 test('Encode progress and new-batch setup use the same workflow in every interface language', async () => {
@@ -3964,7 +4032,8 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert.equal(h.calls.filter(call => ['getDiagnosticRecord', 'getDiagnosticHistory'].includes(call.name)).length, diagnosticsRead);
     ctl.value = code; await ctl.emit('change');
     await h.byId('tab-remux').click();
-    get('remux-support-notice', support);
+    get('remux-support-notice', 'Choose files, an output folder and a container. Compatible files appear here automatically.');
+    assert.equal(h.byId('prepare-remux').hidden, true);
     assert(h.byId('remux-target-summary').textContent.includes(messages['Selected: {target} · Saved preference: {saved} · Full stream copy'].split('{target}')[0]));
     const target = h.byId('remux-target').options.find(node => node.value === 'mov');
     assert.equal(target.disabled, true);

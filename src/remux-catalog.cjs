@@ -171,11 +171,13 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
   id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-v2', inputFamily: 'matroska', target: 'mp4',
   runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
   sourceEnvelope: OBS_MP4, verificationMethod: OBS_MP4_METHOD,
+  obsLongEvidenceId: 'obs-mp4-paged-36m:sha256:d406132389c558a6ecc8832e08983a648b99f50358cd937b7e407b55ad598a76',
   evidenceIds: Object.freeze([
     'obs-mp4-terminal-tail-short-min:sha256:7a899e4bdf084556847d0e4cf655a49df70a61597896c240cc2c46f69b79e920',
     'obs-mp4-terminal-tail-short-max:sha256:8a17118dccbf1bb542610ac5fec3aa2f3e929cb6c9dba324bda3ff8323c2d9fc',
     'obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3',
     'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
+    'obs-mp4-paged-36m:sha256:d406132389c558a6ecc8832e08983a648b99f50358cd937b7e407b55ad598a76',
   ]),
 })]);
 

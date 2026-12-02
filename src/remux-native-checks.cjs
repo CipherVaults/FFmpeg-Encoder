@@ -15,7 +15,7 @@ const COLOUR=[{1:'bt709',4:'bt470m',5:'bt470bg',6:'smpte170m',7:'smpte240m',8:'f
 const fail=(r,text)=>{throw new ToolError(r.code,`${r.container} ${r.field}: ${text}`);};
 function language(value){try{const s=value||'und';if(!/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(s)||s.length>255)throw Error();return Intl.getCanonicalLocales(s)[0].toLowerCase();}catch{throw new ToolError('REMUX_NATIVE_LANGUAGE','Native language is malformed or unsupported.');}}
 function groupPartition(tracks){return tracks.map(t=>{const peers=tracks.filter(p=>p.kind===t.kind&&p.group!==0&&p.group===t.group);return{index:t.index,members:peers.length>1?peers.map(p=>p.index).sort((a,b)=>a-b):[]};});}
-async function observeNativeInventory({file,probe,family,target,identity,maxRecords,timeoutMs,signal,selectedIndexes=probe.streams.map(s=>s.index),sourceEnvelope,retainIsoPayloadExtents=false,resolveTimecodeObservation}){
+async function observeNativeInventory({file,probe,family,target,identity,maxRecords,timeoutMs,signal,selectedIndexes=probe.streams.map(s=>s.index),sourceEnvelope,retainIsoPayloadExtents=false,resolveTimecodeObservation,obsMp4Observation}){
   const rich=sourceEnvelope===WINDOWS_RICH_MATROSKA;
   const windowsTimed=rich||sourceEnvelope===WINDOWS_TIMED_MATROSKA;
   if(windowsTimed&&(family!=='matroska'||target!=='matroska'))throw new ToolError('REMUX_NATIVE_CHAPTER_COPY','Exact Windows timed copy requires Matroska on both sides.');
@@ -32,9 +32,19 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
   if(family==='mpegts')return {version:1,family,fields:[],encountered:[],coverage:'PAT/PMT/PCR/PES/ADTS/AVC transport preparation'};
   // This second OBS MP4 source walk still checks the full generic inventory.
   // OBS clock admission already required a complete read of this bound source.
+  const obs = obsMp4Observation && require('./remux-obs-mp4.cjs').requireObservation(obsMp4Observation,identity);
+  const paged = obs?.cueLocators && obs?.clusterLocators && family === 'matroska' && target === 'mp4' && obs.file === file;
   const matroskaReadAheadMaxBytes = family === 'matroska' && target === 'mp4' && identity?.canonicalPath === file
     && sourceEnvelope === require('./remux-obs-mp4.cjs').ENVELOPE ? require('./remux-obs-mp4-clock.cjs').MAX_SOURCE_BYTES : undefined;
-  return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,matroskaReadAheadMaxBytes,withMetadata:async meta=>{
+  const scan = lookup => {
+    const cues = lookup && require('./remux-obs-paged-cue-inventory.cjs').createCueInventory(lookup);
+    const paging = cues ? {
+      maxRecords: obs.budget.maxRecords, timeoutMs: obs.budget.timeoutMs,
+      completeContent: { maxBytes: obs.budget.maxSourceBytes, maxNodes: obs.budget.maxNodes,
+        maxElements: obs.budget.maxClusterRecords, matroskaReadAhead: true },
+      onMatroskaPacket() {}, onMatroskaCuePoint: cues.observe,
+    } : {};
+    return readNativeMetadata({file,family,identity,maxRecords,timeoutMs,signal,seekRecords:true,matroskaReadAheadMaxBytes,...paging,withMetadata:async meta=>{
     const records=[],tracks=[],typeRows=INVENTORY.filter(r=>r.container===family),known=new Set(typeRows.map(r=>family==='matroska'?r.element:r.atom).filter(Boolean)),byType=new Map();
     for(const n of meta.nodes){let list=byType.get(n.type);if(!list)byType.set(n.type,list=[]);list.push(n);}
     for(const type of meta.seenTypes)if(!known.has(type))throw new ToolError('REMUX_NATIVE_UNCLASSIFIED',`${family}: unclassified native type ${JSON.stringify(type)}; its playback meaning has not been verified.`);
@@ -92,7 +102,8 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
           values.push({index:t.index,value:String(samples)});
         }records.push({id:r.id,treatment:r.treatment,instances:values.length,values});continue;
       }
-      if(['covered','descriptive'].includes(r.treatment)){records.push({id:r.id,treatment:r.treatment,instances:matches.length,check:r.check});continue;}
+      if(['covered','descriptive'].includes(r.treatment)){records.push({id:r.id,treatment:r.treatment,
+        instances:cues ? meta.typeCounts.get(r.element) || 0 : matches.length,check:r.check});continue;}
       const values=[];
       for(const n of matches){const t=context(n),stream=t?.stream;let value;
         // The held QuickTime route separately verified these exact neutral legacy fields.
@@ -309,10 +320,16 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     const subtitleTracks=rich?await readWindowsRichSubtitleTracks({meta,tracks,integer,text}):null;
     const subtitleIndexes=subtitleTracks?subtitleTracks.map(track=>track.index):subtitleBlocks?[1]:[];
     const seekMeta = meta.readPacketHeaders ? { ...meta, read: meta.readPacketHeaders } : meta;
-    const randomAccess=await require('./remux-native-cues.cjs').matroskaSeeking({meta:seekMeta,tracks,integer,subtitleIndexes}),{packets,...headerWalk}=meta.ebmlWalk;
+    if (cues && (meta.contentSha256 !== obs.sourceSha256 || meta.ebmlWalk.packetCount !== obs.indexes[0].count + obs.indexes[1].count))
+      throw new ToolError('REMUX_OBS_MP4_UNQUALIFIED','The independently inventoried OBS source changed.');
+    const randomAccess=cues ? await cues.finish({meta,integer,tracks})
+      : await require('./remux-native-cues.cjs').matroskaSeeking({meta:seekMeta,tracks,integer,subtitleIndexes});
+    const {packets,...headerWalk}=meta.ebmlWalk;
     return{version:1,family,fields:records,randomAccess,encountered:[...meta.seenTypes],metadataBytesRead:meta.bytesRead(),headerWalk,
       ...(chapterDisplays?{chapterDisplays}:{}),...(subtitleBlocks?{subtitleBlocks}:{}),...(subtitleTracks?{subtitleTracks}:{})};
-  }});
+    }});
+  };
+  return paged ? require('./remux-obs-paged-cue-index.cjs').withCueLookup(obs,signal,scan) : scan(null);
 }
 function compareNativeInventories(source,output,mappings){
   if((source.chapterDisplays||output.chapterDisplays)&&JSON.stringify(source.chapterDisplays)!==JSON.stringify(output.chapterDisplays))

@@ -127,7 +127,7 @@ async function requireSealed(stage, record) {
 
 // The muxer owns the first stage's contents. A repair may read those bytes,
 // but may write only through a new exclusive handle in a second owned stage.
-async function copyStageWithReplacedTail(stage, original, { originalIdentity, prefixBytes, tail, maxOutputBytes, signal, onProgress }) {
+async function copyStageWithReplacedTail(stage, original, { originalIdentity, prefixBytes, tail, rewrite, maxOutputBytes, signal, onProgress }) {
   const record = recordOf(stage), baseline = recordOf(original);
   if (record === baseline || record.sealed || record.cleaned || record.validated
       || path.dirname(stage.directory) !== path.dirname(original.directory)) {
@@ -135,10 +135,15 @@ async function copyStageWithReplacedTail(stage, original, { originalIdentity, pr
   }
   await requireSealed(original, baseline);
   const expected = baseline.sealed;
+  const legacy = Number.isSafeInteger(prefixBytes) && prefixBytes > 0 && BigInt(prefixBytes) < expected.size
+    && Buffer.isBuffer(tail) && tail.length > 0;
+  const movieTail = rewrite && require('./remux-obs-paged-tail.cjs');
+  const paged = movieTail && movieTail.isMovieTailPlan(rewrite) && prefixBytes === undefined && tail === undefined && Number.isSafeInteger(rewrite.sourceBytes)
+    && BigInt(rewrite.sourceBytes) === expected.size && rewrite.outputBytes === rewrite.sourceBytes + 20
+    && Array.isArray(rewrite.edits) && rewrite.edits.length === 8;
+  const outputBytes = paged ? rewrite.outputBytes : legacy && !rewrite ? prefixBytes + tail.length : null;
   if (!sameStamp(publicationStamp(original.file, expected), originalIdentity)
-      || !Number.isSafeInteger(prefixBytes) || prefixBytes < 1 || BigInt(prefixBytes) >= expected.size
-      || !Buffer.isBuffer(tail) || tail.length === 0 || !Number.isSafeInteger(maxOutputBytes)
-      || BigInt(prefixBytes) + BigInt(tail.length) > BigInt(maxOutputBytes)) {
+      || !Number.isSafeInteger(outputBytes) || !Number.isSafeInteger(maxOutputBytes) || outputBytes > maxOutputBytes) {
     throw failure('INVALID_STAGE_RESTORATION', 'The bounded replacement does not match the sealed muxer stage.');
   }
 
@@ -171,20 +176,37 @@ async function copyStageWithReplacedTail(stage, original, { originalIdentity, pr
         onProgress?.(position + offset);
       }
     }
-    for (let position = 0; position < prefixBytes;) {
-      checkCopyCancellation(signal);
-      const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, prefixBytes - position), position);
-      if (!bytesRead) throw failure('STAGE_CHANGED', 'The original stage became shorter during restoration.');
-      await writeAll(buffer, bytesRead, position);
-      position += bytesRead;
+    if (paged) {
+      let position = 0;
+      await movieTail.writeMovieTail({ plan: rewrite, signal, async read(at,count) {
+        const bytes = Buffer.alloc(count);
+        for (let offset=0; offset<count;) {
+          checkCopyCancellation(signal);
+          const {bytesRead} = await source.read(bytes,offset,count-offset,at+offset);
+          if (!bytesRead) throw failure('STAGE_CHANGED', 'The original stage became shorter during restoration.');
+          offset += bytesRead;
+        }
+        return bytes;
+      }, async write(bytes) {
+        await writeAll(bytes,bytes.length,position);
+        position += bytes.length;
+      } });
+    } else {
+      for (let position = 0; position < prefixBytes;) {
+        checkCopyCancellation(signal);
+        const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, prefixBytes - position), position);
+        if (!bytesRead) throw failure('STAGE_CHANGED', 'The original stage became shorter during restoration.');
+        await writeAll(buffer, bytesRead, position);
+        position += bytesRead;
+      }
+      await writeAll(tail, tail.length, prefixBytes);
     }
-    await writeAll(tail, tail.length, prefixBytes);
     checkCopyCancellation(signal);
     await output.sync();
     writtenStamp = await output.stat({ bigint: true });
     const after = await inspectStageFile(stage, record);
     if (!regularSingleFile(writtenStamp) || !regularSingleFile(after) || !sameObject(created, writtenStamp)
-        || !sameContent(writtenStamp, after) || writtenStamp.size !== BigInt(prefixBytes + tail.length)
+        || !sameContent(writtenStamp, after) || writtenStamp.size !== BigInt(outputBytes)
         || !sameContent(expected, await source.stat({ bigint: true }))) {
       throw failure('STAGE_CHANGED', 'A stage changed while restoring its native timing.');
     }
@@ -332,10 +354,10 @@ async function sameCopiedDestination(record) {
     && copied.canonical === await fs.realpath(copied.file);
 }
 
-async function readSealedStageContent(stage, { signal } = {}) {
+async function readSealedStageContent(stage, { signal, onProgress, progressStage } = {}) {
   const record = recordOf(stage);
   await requireSealed(stage, record);
-  const observed = await hashBoundFile(stage.file, { expected:record.sealed, signal });
+  const observed = await hashBoundFile(stage.file, { expected:record.sealed, signal, onProgress, progressStage });
   await requireSealed(stage, record);
   if (observed.canonical !== stage.file) throw failure('STAGE_CHANGED','The completed stage canonical name changed.');
   return Object.freeze({ sha256:observed.hash, identity:publicationStamp(stage.file,observed.stat) });

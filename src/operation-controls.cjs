@@ -232,6 +232,8 @@ function createOperationControls({ runtime, stateDir, run, families, policyIdent
   const runtimeIdentity = createHash('sha256').update(JSON.stringify(runtime.verified.slice(0, 2)
     .map(({ sizeBytes, sha256 }) => ({ sizeBytes, sha256 })))).digest('hex');
   const regularWindows = runtimeIdentity === REGULAR_WINDOWS_PAIR;
+  const obsLongPreparation = regularWindows && remuxPolicies === undefined && remuxPolicyIdentity === undefined
+    ? require('./remux-obs-long-preparation.cjs').createObsLongPreparation(stateDir) : null;
   const defaultEncodeCatalog = families === undefined && policyIdentity === undefined;
   const encodeCatalog = defaultEncodeCatalog
     ? (regularWindows ? REGULAR_WINDOWS_ENCODE : { families: FAMILIES, policyIdentity: POLICY_ID })
@@ -244,7 +246,8 @@ function createOperationControls({ runtime, stateDir, run, families, policyIdent
     } : {}),
     remuxOperations: new RemuxOperations({ runtimeIdentity,
       policies: remuxPolicies ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICIES : REMUX_POLICIES),
-      policyIdentity: remuxPolicyIdentity ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICY_ID : REMUX_POLICY_ID) }),
+      policyIdentity: remuxPolicyIdentity ?? (regularWindows ? REGULAR_WINDOWS_REMUX_POLICY_ID : REMUX_POLICY_ID),
+      ...(obsLongPreparation ? { obsLongPreparation } : {}) }),
     hdrOperations: new HdrOperations({ runtimeIdentity, policies: hdrPolicies, policyIdentity: hdrPolicyIdentity }),
     encodePreservationOperations: new EncodePreservationOperations({ runtimeIdentity,
       policies: encodePreservationPolicies ?? (regularWindows ? loadResolveEncodePolicies() : loadEncodePreservationPolicies()),

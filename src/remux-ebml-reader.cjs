@@ -23,15 +23,17 @@ function ebmlLimits(maxRecords){
     fail('BUDGET','Invalid native EBML header-walk budget.');
   return Object.freeze(limits);
 }
-async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seekRecords=false}){
+async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seekRecords=false,onPacket,onCuePoint,onCluster}){
   const limits=ebmlLimits(maxRecords),stats={elements:0,headerBytes:0,clusterChildren:0,unknownClusters:0,
     knownClustersSkipped:0,blockBytesSkipped:0,blockHeaderBytesRead:0,peakDepth:0,limits,paddings:[],references:0};
-  const lastBlocks=new Map(),packets=[],ordinals=new Map();let previousCluster=null;
+  const lastBlocks=new Map(),packets=[],ordinals=new Map();let previousCluster=null,packetCount=0;
   function packet(node,group=null){if(!seekRecords)return;const b=node.blockInfo,cluster=b.cluster;
-    if(packets.length>=maxRecords)throw new ToolError('REMUX_NATIVE_SEEK_BUDGET','Native seek packets exceed the complete record budget.');
+    if(packetCount>=maxRecords)throw new ToolError('REMUX_NATIVE_SEEK_BUDGET','Native seek packets exceed the complete record budget.');
     const ordinal=(ordinals.get(b.trackId)||0)+1;ordinals.set(b.trackId,ordinal);
     const number=(cluster.blockNumber||0)+1;cluster.blockNumber=number;
-    packets.push({trackId:b.trackId,ordinal,number,pts:String(b.pts),cluster:cluster.start,clusterBody:cluster.body,start:group?.start??node.start,blockBody:node.body,body:node.body+b.width,end:node.end,lacing:b.flags&6,discardable:!group&&!!(b.flags&1),key:group?group.reference===undefined:!!(b.flags&128),duration:group?.duration===undefined?null:String(group.duration)});
+    const row={trackId:b.trackId,ordinal,number,pts:String(b.pts),cluster:cluster.start,clusterBody:cluster.body,start:group?.start??node.start,blockBody:node.body,body:node.body+b.width,end:node.end,lacing:b.flags&6,discardable:!group&&!!(b.flags&1),key:group?group.reference===undefined:!!(b.flags&128),duration:group?.duration===undefined?null:String(group.duration)};
+    packetCount++;
+    if(onPacket)return onPacket(row);packets.push(row);
   }
   const remember=(id,pts)=>{if(!lastBlocks.has(id)&&lastBlocks.size>=32)throw new ToolError('REMUX_NATIVE_TRACK_MAP','Native block tracks exceed the admitted stream bound.');lastBlocks.set(id,pts);};
   async function scalar(h,signed=false){const width=h.end-h.body,code='REMUX_NATIVE_'+h.entry.name.toUpperCase();if(width>8)throw new ToolError(code,'Invalid native '+h.entry.name+' scalar extent.');if(!width)return 0n;const b=await read(h.body,width);let v=0n;for(const x of b)v=v*256n+BigInt(x);return signed&&(b[0]&128)?v-(1n<<BigInt(width*8)):v;}
@@ -90,7 +92,16 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
       if(!retain){const refusal=REFUSALS.get(h.type);
         if(refusal)throw new ToolError(refusal.code,'matroska '+refusal.field+': '+refusal.reason);
         const rule=DEFAULTS.get(h.type);if(rule){const width=h.end-h.body;if(width>8)throw new ToolError(rule.code,'matroska '+rule.field+': invalid scalar extent.');let v=BigInt(rule.nativeDefault);if(width){v=0n;for(const x of await read(h.body,width))v=v*256n+BigInt(x);}if(v!==BigInt(rule.nativeDefault))throw new ToolError(rule.code,'matroska '+rule.field+': non-neutral streamed control.');}}
-      const node=retain?add(h.type,h.body,h.end,(parent?.path||'')+'/'+h.entry.name,parent):{type:h.type,name:h.entry.name,body:h.body,end:h.end,parent};
+      const temporary = Boolean(onCuePoint && (parent?.temporary || h.entry.name === 'CuePoint'));
+      const local=retain&&!temporary&&!(onPacket&&(h.entry.name==='Cluster'||(h.entry.name==='Cues'&&!onCuePoint)));
+      const node=local?add(h.type,h.body,h.end,(parent?.path||'')+'/'+h.entry.name,parent):{type:h.type,name:h.entry.name,body:h.body,end:h.end,parent};
+      if (temporary) {
+        node.temporary = parent?.temporary || { nodes: 0 };
+        node.children = [];
+        if (++node.temporary.nodes > 64) fail('CUE_STRUCTURE', 'A streamed cue has too many local fields.');
+        if (parent?.temporary) parent.children.push(node);
+      }
+      if (onCluster && h.entry.name === 'Cluster') await onCluster(h.at);
       node.name=h.entry.name;
       node.start=h.at;
       if(!retain&&h.entry.name==='Timestamp'){if(parent.timestamp!==undefined||parent.blocksSeen)throw new ToolError('REMUX_NATIVE_TIMESTAMP','Duplicate or late Cluster Timestamp cannot bind its native blocks.');parent.timestamp=await scalar(h);}
@@ -104,7 +115,7 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
         if(!cluster)throw new ToolError('REMUX_NATIVE_BLOCK','Native block has no Cluster clock.');cluster.blocksSeen=true;
         node.blockInfo={...info,pts:(cluster.timestamp??0n)+info.relative,previous:lastBlocks.get(info.trackId),cluster};
         if(stats.paddings.some(p=>p.trackId===info.trackId))throw new ToolError('REMUX_NATIVE_DISCARDPADDING','Padding is interior to its native track.');
-        if(h.entry.name==='SimpleBlock'){remember(info.trackId,node.blockInfo.pts);packet(node);}
+        if(h.entry.name==='SimpleBlock'){remember(info.trackId,node.blockInfo.pts);const writing=packet(node);if(writing)await writing;}
       }
       if(!retain&&h.entry.name==='Block'){
         if(parent.block)throw new ToolError('REMUX_NATIVE_DISCARDPADDING','A BlockGroup contains ambiguous multiple blocks.');parent.block=node;
@@ -116,7 +127,8 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
       if(!retain&&h.entry.name==='BlockDuration'){if(parent.duration!==undefined)throw new ToolError('REMUX_NATIVE_BLOCKDURATION','Duplicate native block durations are ambiguous.');parent.duration=await scalar(h);}
       if(h.entry.type==='master'&&!OPAQUE.has(h.entry.name)){
         if(h.entry.name==='Cluster'&&h.unknown)stats.unknownClusters++;
-        const next=await walk(h.body,h.end,depth+1,node,h.unknown,retain&&h.entry.name!=='Cluster');
+        const next=await walk(h.body,h.end,depth+1,node,h.unknown,temporary||local&&h.entry.name!=='Cluster');
+        if (onCuePoint && h.entry.name === 'CuePoint') await onCuePoint(node);
         if(h.entry.name==='BlockGroup'&&node.padding>0n){
           if(!node.block||stats.paddings.length>=32)throw new ToolError('REMUX_NATIVE_DISCARDPADDING','Padding lacks a single bounded native track/block binding.');
           const trackId=node.block.blockInfo.trackId;if(stats.paddings.some(p=>p.trackId===trackId))throw new ToolError('REMUX_NATIVE_DISCARDPADDING','More than one terminal padding declaration names a track.');
@@ -125,7 +137,7 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
         if(h.entry.name==='BlockGroup'){
           const b=node.block?.blockInfo;
           if(node.reference!==undefined){if(!b||b.previous===undefined||node.reference!==b.previous-b.pts)throw new ToolError('REMUX_NATIVE_REFERENCEBLOCK','Native ReferenceBlock is not the exact previous same-track block timestamp.');stats.references++;}
-          if(b){remember(b.trackId,b.pts);packet(node.block,node);}
+          if(b){remember(b.trackId,b.pts);const writing=packet(node.block,node);if(writing)await writing;}
         }
         node.end=next.at;if(h.entry.name==='Cluster')previousCluster=node;at=next.at;pending=next.pending;if(!pending)continue;
         // The boundary header was already read and charged once. Its parent
@@ -136,6 +148,6 @@ async function walkMatroskaMetadata({end,maxRecords,read,add,seenTypes,stop,seek
     }
     return{at,pending:null};
   }
-  await walk(0,end,0);stop();return Object.freeze({...stats,blockTrackIds:[...lastBlocks.keys()],packets});
+  await walk(0,end,0);stop();return Object.freeze({...stats,blockTrackIds:[...lastBlocks.keys()],packets,...(onPacket?{packetCount}:{})});
 }
 module.exports={walkMatroskaMetadata,ebmlLimits};

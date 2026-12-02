@@ -110,8 +110,8 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       if (request.omissionRequestIds.length) throw fail('REMUX_OBS_MP4_UNQUALIFIED', 'OBS MP4 must retain both original tracks.');
       obsMp4 = await this.remuxOperations.observeObsMp4({ file, identity, probe: source, signal });
     } catch (error) {
-      if (signal?.aborted || !['REMUX_OBS_MP4_LIMIT', 'REMUX_OBS_MP4_UNQUALIFIED', 'REMUX_OBS_SOURCE_UNQUALIFIED'].includes(error.code)) throw error;
-      clockRefusal = { code: error.code === 'REMUX_OBS_MP4_LIMIT' ? error.code : 'REMUX_OBS_MP4_UNQUALIFIED', message: error.message, streamIndex: null };
+      if (signal?.aborted || !['REMUX_OBS_MP4_LIMIT', 'REMUX_OBS_MP4_PREPARATION_SPACE', 'REMUX_OBS_MP4_UNQUALIFIED', 'REMUX_OBS_SOURCE_UNQUALIFIED'].includes(error.code)) throw error;
+      clockRefusal = { code: error.code === 'REMUX_OBS_SOURCE_UNQUALIFIED' ? 'REMUX_OBS_MP4_UNQUALIFIED' : error.code, message: error.message, streamIndex: null };
     }
     if (signal?.aborted || this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision)
       throw fail('STALE_PLAN', 'OBS source selection changed during its complete native inspection.');
@@ -235,6 +235,7 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
     const linkedTimecode = operationPlan.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE;
     if (linkedTimecode) requireResolveRemuxConsent(resolveTimecode, source, request.target);
     if (!mp3Source && assessment.inputFamily !== 'mpegts') await observeNativeInventory({file,probe:source,identity,signal,family:assessment.inputFamily,target:assessment.target,
+      ...(obsMp4 ? { obsMp4Observation: obsMp4 } : {}),
       sourceEnvelope:operationPlan.sourceEnvelope,selectedIndexes:assessment.expectedOutput.streams.map(s=>s.inputIndex),
       ...(linkedTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}),
       ...deriveRemuxAssessmentBudget(assessment,identity.size,operationPlan.verificationMethod).budget});

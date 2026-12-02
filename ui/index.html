@@ -96,7 +96,7 @@
 
     <div id="encode-batch-slot">
     <section id="batch-panel" class="panel" aria-labelledby="batch-heading" hidden>
-      <div class="section-heading"><div><p class="eyebrow">SOURCES</p><h2 id="batch-heading">Files and selection</h2></div><div class="selection-summary" role="status"><span id="selected-count" class="muted"></span><span id="hidden-selected-count" class="muted"></span></div></div>
+      <div class="section-heading"><div><p class="eyebrow">SOURCES</p><h2 id="batch-heading" tabindex="-1">Files and selection</h2></div><div class="selection-summary" role="status"><span id="selected-count" class="muted"></span><span id="hidden-selected-count" class="muted"></span></div></div>
       <p id="effective-settings" class="effective-settings"></p>
       <p id="preview-message" class="hint">Select the files to encode. When output names conflict, select one input for that destination.</p>
       <details id="batch-operation-editor" class="operation-editor" hidden><summary>Processing defaults for this batch</summary>
@@ -140,11 +140,11 @@
       <section id="remux-setup-panel" class="panel remux-panel" aria-labelledby="remux-heading">
         <div class="section-heading"><div><p class="eyebrow">REMUX</p><h2 id="remux-heading">Change container, preserve media</h2></div><span class="scope-label">Full video only</span></div>
         <p id="remux-support-notice" class="hint" role="status">Prepare to check each file against the qualified Remux support. Container choices do not establish execution readiness.</p>
-        <div class="field remux-target-field"><label for="remux-target">Target container</label><select id="remux-target" aria-describedby="remux-target-summary remux-target-notice"><option value="matroska">Matroska (.mkv)</option><option value="mp4">MP4 (.mp4)</option><option value="mov">QuickTime (.mov)</option></select></div>
-        <dl class="remux-facts"><div><dt>Range</dt><dd>Full · The complete file</dd></div><div><dt>Target preference</dt><dd id="remux-target-summary">The saved App Settings preference applies until you choose a target.</dd></div><div><dt>Media handling</dt><dd>Full stream copy. No encoder, quality control or transcoding. Inspect each file's preservation decisions and qualification refusals.</dd></div></dl>
+        <div class="field remux-target-field"><label for="remux-target">Target container</label><select id="remux-target" aria-describedby="remux-target-notice"><option value="matroska">Matroska (.mkv)</option><option value="mp4">MP4 (.mp4)</option><option value="mov">QuickTime (.mov)</option></select></div>
+        <dl id="remux-preparation-details" class="remux-facts"><div><dt>Range</dt><dd>Full · The complete file</dd></div><div><dt>Target preference</dt><dd id="remux-target-summary">The saved App Settings preference applies until you choose a target.</dd></div><div><dt>Media handling</dt><dd>Full stream copy. No encoder, quality control or transcoding. Inspect each file's preservation decisions and qualification refusals.</dd></div></dl>
         <p id="remux-target-notice" class="attention-warning" role="status" hidden></p>
-        <div class="action-row prepare-actions"><button id="prepare-remux" class="primary" type="button" disabled>Prepare Remux batch</button><button id="remux-files-toggle" class="subtle" type="button" aria-expanded="false" aria-controls="preview-list" hidden>Files and selection</button></div>
-        <p class="hint">Prepare creates a new Remux batch and replaces the current prepared draft. Target changes need a new preparation, which revokes temporary source and omission permissions. Switching tabs alone keeps the current batch.</p>
+        <div class="action-row prepare-actions"><button id="prepare-remux" class="primary" type="button" hidden disabled>Prepare Remux batch</button><button id="retry-remux-inspection" class="subtle" type="button" hidden>Retry file check</button><button id="remux-files-toggle" class="subtle" type="button" aria-expanded="false" aria-controls="preview-list" hidden>Files and selection</button></div>
+        <p id="remux-manual-help" class="hint" hidden>Prepare creates a new Remux batch and replaces the current prepared draft. Target changes need a new preparation, which revokes temporary source and omission permissions. Switching tabs alone keeps the current batch.</p>
         <p class="hint">Encode and Remux keep their own input and output selections. Frozen jobs retain their operation and settings. Only files marked Ready can start.</p>
       </section>
       <div id="remux-batch-slot"></div>

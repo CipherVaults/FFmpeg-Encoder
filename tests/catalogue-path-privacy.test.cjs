@@ -50,14 +50,25 @@ test('pathless catalogue comments do not change policy, evidence IDs, device bin
         'obs-mp4-component:sha256:c8f775ae9d48b963425d1b982600d222459d97355e3c770b07db44dfa0f970e3',
         'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
       ];
-      assert.deepEqual(obsMp4Rows[0].evidenceIds, [
+      const terminalTailObsEvidence = [
         'obs-mp4-terminal-tail-short-min:sha256:7a899e4bdf084556847d0e4cf655a49df70a61597896c240cc2c46f69b79e920',
         'obs-mp4-terminal-tail-short-max:sha256:8a17118dccbf1bb542610ac5fec3aa2f3e929cb6c9dba324bda3ff8323c2d9fc',
         ...previousObsEvidence,
-      ]);
+      ];
+      const obsLongEvidence = 'obs-mp4-paged-36m:sha256:d406132389c558a6ecc8832e08983a648b99f50358cd937b7e407b55ad598a76';
+      assert.equal(obsMp4Rows[0].obsLongEvidenceId, obsLongEvidence);
+      assert.deepEqual(obsMp4Rows[0].evidenceIds, [...terminalTailObsEvidence, obsLongEvidence]);
       assert.equal(obsMp4Rows[0].id, 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-v2');
       assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02');
-      const previousObsRow = { ...obsMp4Rows[0], id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
+      const { obsLongEvidenceId, ...shortObsRow } = obsMp4Rows[0];
+      assert.equal(obsLongEvidenceId, obsLongEvidence);
+      const previousTerminalTailCatalogue = { ...value,
+        REGULAR_WINDOWS_REMUX_POLICIES: rows.map(row => row === obsMp4Rows[0]
+          ? { ...shortObsRow, evidenceIds: terminalTailObsEvidence } : row),
+      };
+      assert.equal(createHash('sha256').update(JSON.stringify(previousTerminalTailCatalogue)).digest('hex'),
+        '8548205da8153e8f63b7d16378ab433430440939456904814064fb0fd73638c3');
+      const previousObsRow = { ...shortObsRow, id: 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-prospect-v1',
         evidenceIds: previousObsEvidence };
       const previousWindowsCatalogue = { ...value,
         REGULAR_WINDOWS_REMUX_POLICIES: rows.map(row => row === obsMp4Rows[0] ? previousObsRow : row),

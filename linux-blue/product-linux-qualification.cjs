@@ -569,16 +569,16 @@ const SOURCE_PINS = {
     "sha256": "5f4531c08275418bd9e52adf95f5e04657d1578b94d5e0ef94228c889033c768"
   },
   "ui/locale-catalog.js": {
-    "bytes": 544500,
-    "sha256": "c281aabdfc6221d2054ecfdc0e6f783cf26847a7451fdb6b174aff5987fba001"
+    "bytes": 544738,
+    "sha256": "bd2c76ed142556095f6b3f3607f3f1f9b61edab50cb5e7ec238ef812f471b8d2"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 297231,
-    "sha256": "325d5d7dbf7d42b92f6502e893b07e950052fdb59ffef33bfd6c831e0980bea9"
+    "bytes": 297643,
+    "sha256": "45a5067bb6301aaf38b5120a5b2098e97e099464f0f765e904fbef54ff25a794"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -773,8 +773,8 @@ const SOURCE_PINS = {
     "sha256": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716"
   },
   "ui/styles.css": {
-    "bytes": 136982,
-    "sha256": "581fb3aa3c890f4617bf70f37a99f95a50046c06e1de624d48b6a36e6fa22b28"
+    "bytes": 138105,
+    "sha256": "7a5f87ddbd0dd950e284407980025f5bb228ce501d017ff6ae6cc7f9df5b86a5"
   },
   "src/remux-obs-mp4-clock.cjs": {
     "bytes": 3954,

@@ -5,6 +5,7 @@
   // separately, so file names, FFmpeg arguments and diagnostics keep their bytes.
   const codes = Object.freeze(['en', 'ar', 'es', 'fr', 'de', 'pt-BR', 'zh-CN', 'ja']);
   const rows = [
+    ["Hide batch result", "إخفاء نتيجة الدفعة", "Ocultar resultado del lote", "Masquer le résultat du lot", "Stapelergebnis ausblenden", "Ocultar resultado do lote", "收起批次结果", "バッチ結果を閉じる"],
     ["Exact times and audio defaults", "التوقيت الدقيق وإعدادات الصوت الافتراضية", "Tiempos exactos y audio predeterminado", "Temps précis et réglages audio par défaut", "Genaue Zeitangaben und Audio-Standardwerte", "Tempos exatos e padrões de áudio", "精确时间与音频默认值", "正確な時刻と音声の既定値"],
     ["Color inspection limits", "حدود فحص الألوان", "Límites de la inspección de color", "Limites de l’analyse des couleurs", "Grenzen der Farbprüfung", "Limites da análise de cor", "色彩检查的限制", "色の検査の制限"],
     ["Review edits", "مراجعة التعديلات", "Ver cambios", "Voir les modifications", "Änderungen prüfen", "Revisar ajustes", "查看更改", "変更を確認"],

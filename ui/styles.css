@@ -1949,6 +1949,25 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #saved-batch-files > li > div > p:first-of-type { padding-inline-start: .5rem; }
   #saved-batch-metrics dd { font-size: clamp(1rem,1.57vw,1.8rem); }
   #previous-job-result:not([hidden]) #result-files #batch-panel #batch-viewport { max-block-size: clamp(8rem,calc(100dvh - 37rem),25rem); }
+  /* A reopened, fully saved batch already names the operation, count and
+     elapsed time in its summary. Keep both workspaces within reach, but
+     never compress a running job or its controls. */
+  #workspace-jobs:has(> #previous-job-result[open]:not([hidden])):not(:has(.operation-card progress:not([hidden]))) {
+    #previous-job-result { padding-block-start: 0; margin-block-start: .45rem; }
+    #previous-job-summary { padding: .6rem .75rem; }
+    #previous-job-body #results-panel > :is(.section-heading,#result-time) {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); margin: 0;
+    }
+    #result-size-summary { margin-block-start: 0; }
+    .operation-card {
+      display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
+      padding: .43rem .8rem; gap: .65rem;
+    }
+    .operation-card > :is(h3,p,.action-row) { margin: 0; padding: 0; }
+    @media (min-width: 900px) {
+      #previous-job-result #result-files #batch-panel #batch-viewport { max-block-size: clamp(8rem,calc(100dvh - 31rem),34rem); }
+    }
+  }
   .operation-card-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .operation-card-metrics > div { display: flex; flex-direction: column; gap: .26rem; }
   .operation-card-metrics dd { margin-block-start: auto; }

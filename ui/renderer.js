@@ -3511,8 +3511,9 @@
         previous.open = false;
         previous.dataset.job = snapshot.batchId;
       }
-      put('previous-job-summary', [operationName(), t('Files saved · {count}', { count: saved }),
-        finite(snapshot.elapsedSeconds) ? duration(snapshot.elapsedSeconds) : '', t('View batch result')].filter(Boolean).join(' · '));
+      previous.dataset.caption = [operationName(), t('Files saved · {count}', { count: saved }),
+        finite(snapshot.elapsedSeconds) ? `${t('Batch elapsed')} ${duration(snapshot.elapsedSeconds)}` : ''].filter(Boolean).join(' · ');
+      renderPreviousSummary();
     }
     for (const id of ['monitor-panel', 'results-panel']) {
       const panel = byId(id);
@@ -3993,6 +3994,13 @@
     });
   }
   for (const name of ['history', 'settings', 'help']) byId(`tab-${name}`).addEventListener('click', () => activateWorkspace(name, true));
+  function renderPreviousSummary() {
+    const previous = byId('previous-job-result');
+    if (!previous.hidden && previous.dataset.caption) {
+      put('previous-job-summary', [previous.dataset.caption, t(previous.open ? 'Hide batch result' : 'View batch result')].join(' · '));
+    }
+  }
+  byId('previous-job-result').addEventListener('toggle', renderPreviousSummary);
   byId('activity-current').addEventListener('click', () => activateWorkspace('jobs', true));
   byId('open-about').addEventListener('click', () => showAbout(byId('app-menu-trigger')));
   byId('help-open-about').addEventListener('click', () => showAbout(byId('help-open-about'), 'help'));

@@ -4516,6 +4516,13 @@ test('live Encode keeps late geometry with its file, ignores header-only size es
   assert.equal(get('previous-job-result').hidden, false);
   assert.equal(get('previous-job-result').open, false);
   assert.match(get('previous-job-summary').textContent, /Encode.*2.*View batch result/);
+  const previous = get('previous-job-result');
+  previous.open = true;
+  await previous.emit('toggle');
+  assert.match(get('previous-job-summary').textContent, /Encode.*2.*Hide batch result/);
+  previous.open = false;
+  await previous.emit('toggle');
+  assert.match(get('previous-job-summary').textContent, /Encode.*2.*View batch result/);
   assert.equal(get('previous-job-body').contains(get('results-panel')), true);
   assert.equal(get('result-files').contains(get('batch-panel')), true);
   const failed = state(7, 'failed');

@@ -352,6 +352,14 @@
   const untestedHardwareNotice = 'Not yet tested on real AMD/Intel hardware. Results are checked after encoding.';
   const recipes = () => capabilities?.recipes || [];
   const selectedProfile = () => profiles().find(profile => profile.id === byId('profile').value);
+  const av1StandardChoices = Object.freeze([['av1-p5-30', 30], ['av1-p5-32', 32]]);
+  function canOfferAv1Standard() {
+    const profile = selectedProfile();
+    return Boolean(aggregateSnapshot && !selectedRecipeId && profile?.available && profile.id === 'av1-nvidia'
+      && profile.defaultPreset === 'p5' && profile.quality.default === 30 && profile.quality.max >= 32
+      && profile.presets.includes('p5') && profileRecipe()?.id === 'archive-quality-av1-v1');
+  }
+  const av1ArchiveChoices = Object.freeze([['archive-detail', 30], ['archive-balanced', 32], ['archive-small', 36]]);
   const profileRecipe = () => recipes().find(recipe => recipe.profileId === byId('profile').value);
   const selectedRecipe = () => recipes().find(recipe => recipe.id === selectedRecipeId && recipe.profileId === byId('profile').value);
   const isBusy = () => busyPhases.has(snapshot.phase);
@@ -557,23 +565,30 @@
     put(id, t(message)); visible(id, Boolean(message));
   }
 
+  const interfaceSizes = ['compact', 'comfortable', 'large', 'extra-large'];
   let appearance = null;
   let appearanceSaving = false;
   function showAppearance(result) {
-    if (!result || result.schema !== 1 || !Object.hasOwn(appearanceNames, result.theme)
+    if (!result || !(result.schema === 1 && result.interfaceSize === undefined
+        || result.schema === 2 && interfaceSizes.includes(result.interfaceSize))
+      || !Object.hasOwn(appearanceNames, result.theme)
       || typeof result.persistence?.persisted !== 'boolean') throw new Error(t('The appearance preference could not be read.'));
     appearance = result;
     // Only inert, main-validated theme names reach CSS. Appearance never
     // adopts processing defaults, changes a draft, or grants media authority.
     document.querySelector('html').dataset.theme = result.theme;
     byId('appearance-theme').value = result.theme;
+    const size = result.interfaceSize ?? 'comfortable';
+    document.documentElement.dataset.interfaceSize = size;
+    byId('interface-size').value = size;
     renderAppearanceStatus();
   }
 
   function renderAppearanceStatus() {
     if (!appearance) return;
     const { theme, persistence, notices = [] } = appearance;
-    const message = persistence.persisted ? '{theme} theme saved on this device.' : '{theme} theme is in use; no saved preference was confirmed.';
+    const message = persistence.persisted ? '{theme} theme saved on this device.'
+      : persistence.state === 'default' ? 'Using the default theme.' : '{theme} theme is in use; no saved preference was confirmed.';
     put('appearance-status', [t(message, { theme: t(appearanceNames[theme]) }),
       ...(Array.isArray(notices) ? notices.map(notice => ownedText(notice) || notice) : [])].join(' '));
   }
@@ -586,7 +601,7 @@
     } catch (error) {
       localError('appearance-error', error);
       put('appearance-status', t('Using the current application appearance. A saved choice was not confirmed.'));
-    } finally { byId('appearance-theme').disabled = !appearance; }
+    } finally { byId('appearance-theme').disabled = byId('interface-size').disabled = !appearance; }
   }
 
   async function saveAppearance() {
@@ -597,7 +612,7 @@
       localError('appearance-error', new Error(t('Choose Graphite, Light, or Classic.')));
       return;
     }
-    appearanceSaving = true; byId('appearance-theme').disabled = true;
+    appearanceSaving = true; byId('appearance-theme').disabled = byId('interface-size').disabled = true;
     localError('appearance-error', null); put('appearance-status', t('Saving your theme…'));
     try {
       // Dispatch immediately from change, without a timer or beforeunload
@@ -607,10 +622,35 @@
       byId('appearance-theme').value = appearance.theme;
       localError('appearance-error', error);
       put('appearance-status', t('The theme was not saved. Your previous appearance remains in use. Reopen the application before trying again.'));
-    } finally { appearanceSaving = false; byId('appearance-theme').disabled = false; }
+    } finally { appearanceSaving = false; byId('appearance-theme').disabled = byId('interface-size').disabled = false; }
   }
 
   byId('appearance-theme').addEventListener('change', saveAppearance);
+  byId('interface-size').addEventListener('change', async () => {
+    const field = byId('interface-size');
+    const interfaceSize = field.value;
+    if (!appearance || appearanceSaving || !interfaceSizes.includes(interfaceSize)) {
+      field.value = appearance?.interfaceSize ?? 'comfortable';
+      return;
+    }
+    appearanceSaving = field.disabled = byId('appearance-theme').disabled = true;
+    localError('appearance-error', null);
+    put('size-status', '');
+    try {
+      const result = await api.saveAppearance({ interfaceSize });
+      if (result?.interfaceSize !== interfaceSize || result.persistence?.persisted !== true) {
+        throw new Error(t('Could not save the interface size. Your previous setting is still in use.'));
+      }
+      showAppearance(result);
+      put('size-status', t('Interface size saved on this device.'));
+    } catch (error) {
+      field.value = appearance.interfaceSize ?? 'comfortable';
+      localError('appearance-error', error);
+      put('size-status', t('Could not save the interface size. Your previous setting is still in use.'));
+    } finally {
+      appearanceSaving = field.disabled = byId('appearance-theme').disabled = false;
+    }
+  });
 
   function renderDefaultActions() {
     byId('app-settings-fields').disabled = !appDefaults || defaultsLoading || Boolean(appDefaults.persistence?.resetRequired);
@@ -639,6 +679,10 @@
   function renderDefaultsStatus() {
     if (!appDefaults) return;
     const { revision, persistence: state = {}, notices = [] } = appDefaults;
+    if (state.state === 'ready' && !state.persisted && !state.resetRequired && !notices.length && revision === 0 && !defaultsStatusMessage) {
+      put('app-settings-status', t('Using factory defaults.'));
+      return;
+    }
     put('app-settings-status', [t(defaultsStatusMessage), t('Revision {revision}.', { revision }),
       state.persisted ? t('Confirmed saved locally.') : state.resetRequired ? t('Stored settings need explicit recovery.')
         : t('Current defaults are not yet confirmed saved.'), ...notices.map(notice => ownedText(notice) || notice)].filter(Boolean).join(' '));
@@ -937,6 +981,7 @@
     displayedOperation = lane;
     restoreOperationView(operationViews.get(lane) ?? emptyOperationView());
     selectedReviewKey = null;
+    byId('selected-review').open = false;
     lastJobAnnouncement = null;
     applyOperationSnapshot(aggregateSnapshot.workspaces[lane]);
   }
@@ -978,7 +1023,7 @@
     if (isBusy()) editing = false;
     if (terminalPhases.has(next.phase) && (busyPhases.has(previousPhase) || previousBatch !== next.batchId)) {
       editing = false;
-      if (aggregateSnapshot && !isRemux()) {
+      if (aggregateSnapshot) {
         batchFilter = 'all';
         previewCollapsed = false;
         filesDrawerOpen = true;
@@ -986,6 +1031,7 @@
     }
     if (next.phase === 'ready' && next.planId && selectionPlanId !== next.planId) {
       selectionPlanId = next.planId;
+      byId('selected-review').open = false;
       reencodeChoices.clear();
       const sameDraft = next.operationDraft?.id && selectionDraftId === next.operationDraft.id;
       if (!sameDraft && isRemux() && preparedRemuxTarget() && !(directRemux() && remuxTargetChosen)) byId('remux-target').value = preparedRemuxTarget();
@@ -1056,6 +1102,7 @@
     // Main independently enforces the same operation boundary on autosave.
     if (encodingOnly && isRemux()) { render(); return; }
     dirty = true;
+    byId('selected-review').open = false;
     selectedIds.clear();
     reencodeChoices.clear();
     editing = true;
@@ -1079,6 +1126,8 @@
     put('default-args', '');
     put('default-recipe-label', '');
     put('archive-args', '');
+    put('archive-option-kind', '');
+    visible('archive-quick-guide', false);
     put('archive-recipe-label', t('Resolving the recipe’s production options…'));
     put('archive-evidence-note', '');
     put('preset-help-text', t('Resolving this preset’s production contribution…'));
@@ -1119,10 +1168,21 @@
         put('tested-default-values', t('Preset {preset} · {mode} {quality}', { preset: isolate(defaults.settings.preset), mode: isolate(defaults.qualityMode), quality: defaults.settings.quality }));
         byId('tested-default').title = byId('default-help-text').textContent;
         if (candidateRecipe) {
-          put('archive-recipe-label', t('{profile} · preset {preset} · {mode} {quality}', { profile: t(candidateRecipe.recipe?.label || candidate.label), preset: isolate(candidateRecipe.settings.preset), mode: isolate(candidateRecipe.qualityMode), quality: candidateRecipe.settings.quality }));
-          put('archive-args', formatEncoderOptions(candidateRecipe.args));
+          // A changed quality or preset is still an Archive recipe. Show the
+          // current builder response in help instead of the factory example.
+          const active = recipe.settings.recipeId === candidate.id;
+          const shown = active ? recipe : candidateRecipe;
+          put('archive-option-kind', t(active ? 'Archive options in use' : 'Archive starting point'));
+          const quick = Boolean(aggregateSnapshot && candidate.available && candidate.id === 'archive-quality-av1-v1');
+          visible('archive-quick-guide', quick);
+          if (quick) put('archive-quick-guide', t('Shortcuts set p7 and CQ together. Try 30 for fine detail, 32 for a balance, or 36 to save space. You can still set both values yourself.'));
+          put('archive-recipe-label', t('{profile} · preset {preset} · {mode} {quality}', {
+            profile: t(shown.recipe?.label || candidate.label), preset: isolate(shown.settings.preset),
+            mode: isolate(shown.qualityMode), quality: shown.settings.quality,
+          }));
+          put('archive-args', formatEncoderOptions(shown.args));
           put('archive-evidence-note', ownedText(candidateRecipe.recipe?.evidenceNote || candidate.evidenceNote) || t('See the reported capability and benchmark limitations.'));
-          byId('archive-quality').title = byId('archive-recipe-label').textContent;
+          byId('archive-quality').title = recipeLabel(shown);
         }
         const raw = [recipe.mediaNote, recipe.presetHelp, recipe.qualityHelp, candidateRecipe?.recipe?.evidenceNote || candidateRecipe?.evidenceNote].filter(Boolean).join('\n\n');
         put('recipe-raw', raw);
@@ -1225,6 +1285,27 @@
     // Retain pending Encode preference writes without making their success a
     // prerequisite for the independent stream-copy preparation route.
     drainPendingSave(); await saveChain;
+  }
+
+  // Keep both the drive and final folder visible. Keyboard focus reveals
+  // the complete selectable path without changing it or the picker binding.
+  function showFolder(id, text) {
+    const field = byId(id);
+    if (field.textContent === text && field.title === text) return;
+    field.title = text;
+    const split = Math.max(text.lastIndexOf('\\'), text.lastIndexOf('/')) + 1;
+    if (!aggregateSnapshot || split <= 3 || split >= text.length || /[\u2066-\u2069]/.test(text)) {
+      field.textContent = text;
+      return;
+    }
+    const parent = document.createElement('span'), leaf = document.createElement('span');
+    parent.className = 'path-parent';
+    parent.textContent = text.slice(0, split);
+    leaf.className = 'path-leaf';
+    leaf.dir = 'auto';
+    leaf.textContent = text.slice(split);
+    field.textContent = '';
+    field.append(parent, leaf);
   }
 
   function renderPreferencesNotice() {
@@ -1491,6 +1572,7 @@
     putStatusChange('selected-count', t('{selected} selected · {total} found', { selected: selectedIds.size, total: (snapshot.items || []).length }));
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', t('{count} selected hidden', { count: hiddenSelected }));
+    visible('hidden-selected-count', !aggregateSnapshot || hiddenSelected > 0);
     byId('start-batch').disabled = !canSelect || !selectedIds.size || !snapshot.planId || hasOperationEdits() || remuxTargetChanged();
     const authorizable = new Set((snapshot.items || []).filter(canAuthorize).map(item => item.id));
     byId('select-ready').disabled = !canSelect || !snapshot.planId || hasOperationEdits() || remuxTargetChanged()
@@ -1519,7 +1601,7 @@
 
   function editorOwnsFileList(name) {
     const list = byId('batch-panel');
-    return !list.hidden && byId(`workspace-${name}`).contains(list);
+    return !list.hidden && !byId('result-files').contains(list) && byId(`workspace-${name}`).contains(list);
   }
 
   function filesDrawerTrigger(name) {
@@ -1561,6 +1643,7 @@
         (panel.hidden ? byId(`tab-${activeWorkspace}`) : panel).focus();
       }
       if (trigger.hidden === ownsList) trigger.hidden = !ownsList;
+      if (aggregateSnapshot) put(trigger.id, t(expanded ? 'Hide file list' : 'Show file list'));
       const className = `${(panel.className || '').replace(/\bfiles-drawer-open\b/g, '').trim()}${expanded ? ' files-drawer-open' : ''}`;
       if (panel.className !== className) panel.className = className;
       if (trigger.getAttribute('aria-expanded') !== String(expanded)) trigger.setAttribute('aria-expanded', String(expanded));
@@ -1654,13 +1737,15 @@
     }
     if (!chosen.length) { const row = document.createElement('li'); row.textContent = t('No files selected for this batch.'); list.append(row); }
     }
-    put('review-selected', t('Review selected files ({count})', { count: chosen.length }));
+    list.dataset.count = String(chosen.length);
+    syncReviewDisclosure();
     const state = directRemux() && isRemux() ? 'Only the selected files will be copied.'
       : isBusy() ? 'Frozen current job — settings cannot change queued work.'
       : dirty || hasOperationEdits() || remuxTargetChanged() ? 'Draft changed — prepare again before starting.'
         : snapshot.planId && snapshot.phase === 'ready' ? 'Prepared snapshot — main revalidates selected files at Start.'
           : 'Not prepared — choose folders and review the batch.';
-    put('prepared-readiness', t(state));
+    put('prepared-readiness', t(aggregateSnapshot && !isRemux() && !dirty && !hasOperationEdits()
+      && snapshot.phase === 'ready' ? 'Files are checked again when you start.' : state));
     put('editing-scope-caption', t('Encoding controls: batch · Processing overrides: this file · App Settings: future batches'));
     renderRemuxSummary();
   }
@@ -1757,7 +1842,9 @@
     const show = value => putStatusChange(hint.id, t(value));
     if (snapshot.phase !== 'ready' || !snapshot.planId || dirty || viewPendingCommands() || hasOperationEdits()) {
       workbenchGeometry = null;
-      show('Prepare a file to see its output dimensions.');
+      show(aggregateSnapshot ? byId('workbench-resolution').value === 'source'
+        ? 'Keep each video at its original size.' : 'Inspect files to see output dimensions.'
+        : 'Prepare a file to see its output dimensions.');
       return;
     }
     const fileId = focusedFileId || (selectedIds.size === 1 ? selectedIds.values().next().value : null);
@@ -2672,6 +2759,7 @@
     }
     fileCell.append(details, origin, previous, reencodeBox, inspect);
     const statusCell = document.createElement('td');
+    statusCell.className = 'status-cell';
     const status = document.createElement('span');
     const untested = document.createElement('span');
     untested.className = 'untested-mark';
@@ -2683,8 +2771,10 @@
     statusCell.append(status, untested);
     const dimensions = document.createElement('td'), length = document.createElement('td'), size = document.createElement('td');
     dimensions.className = 'library-geometry'; length.className = 'library-duration'; size.className = 'library-size';
-    row.append(useCell, fileCell, dimensions, length, size, statusCell);
-    return { row, checkbox, details, body, inspect, name, dimensions, length, size, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    const savedSize = document.createElement('td');
+    savedSize.className = 'library-result';
+    row.append(useCell, fileCell, dimensions, length, size, savedSize, statusCell);
+    return { row, checkbox, details, body, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
@@ -2712,6 +2802,7 @@
       renderOutputAccess(entry);
       const sizes = measuredFileSizes(item);
       entry.measuredOutput.hidden = !sizes;
+      entry.savedSize.textContent = sizes ? resultBytes(sizes.output) : '—';
       if (sizes) {
         entry.measuredOutput.textContent = isComparableFullFile(item)
           ? t('{original} original → {output} verified output · {change}', {
@@ -2728,6 +2819,7 @@
         entry.checkbox.setAttribute('aria-label', t('{operation} {name}', { operation: operationName(), name: isolate(item.name) }));
         entry.name.dir = 'auto';
         entry.name.textContent = item.name;
+        entry.inspect.title = t('Inspect {name} without changing selection', { name: isolate(item.name) });
         const meta = item.summary;
         entry.dimensions.textContent = outputDimensions(meta) || '—';
         entry.length.textContent = duration(meta?.durationSeconds);
@@ -2752,6 +2844,7 @@
         entry.sampling.hidden = !entry.sampling.textContent;
         entry.action.hidden = item.status !== 'ambiguous';
         entry.origin.textContent = originLabel(item);
+        entry.origin.dataset.original = String(entry.origin.textContent === t('Original'));
         entry.origin.className = `origin-label${isGenerated(item) ? ' origin-generated' : item.status === 'ambiguous' ? ' origin-legacy' : ''}`;
         entry.origin.title = [ownedText(item.origin?.reason), ownedText(item.origin?.descriptionNotice)].filter(Boolean).join(' ');
         entry.previous.textContent = generationSummary(item);
@@ -2794,7 +2887,7 @@
         const filter = byId('library-filter-' + key);
         filter.textContent = t('{label} ({count})', { label: t(label), count: counts[key] });
         filter.setAttribute('aria-pressed', String(key === batchFilter));
-        filter.hidden = key === 'generated' && !counts.generated && batchFilter !== key;
+        filter.hidden = key !== 'all' && key !== 'ready' && !counts[key] && batchFilter !== key;
       }
     }
     byId('batch-filter').value = batchFilter;
@@ -2934,6 +3027,7 @@
     const original = records.reduce((sum, row) => sum + row.original, 0), output = records.reduce((sum, row) => sum + row.output, 0);
     const available = terminal && hasSize(original) && hasSize(output);
     visible('result-size-summary', available);
+    visible('result-size-basis', available);
     if (!available) return;
     put('result-original-size', resultBytes(original));
     put('result-output-size', resultBytes(output));
@@ -2962,7 +3056,9 @@
   function liveMeasurements(view, lane, progress, processing = false) {
     const active = view.phase === 'running' && !processing;
     const estimating = active && (progress.stage === 'encoding' || !progress.stage && lane === 'encode');
-    const estimate = estimatedOutputBytes(progress);
+    // The first Matroska update may contain only the header. Do not
+    // extrapolate it into a final video size before media starts to flush.
+    const estimate = progress.bytes >= 256 * 1024 ? estimatedOutputBytes(progress) : null;
     const remaining = progress.etaSeconds;
     const durationUnknown = finite(progress.seconds) && progress.seconds >= 2
       && (!finite(progress.duration) || progress.duration <= 0);
@@ -2971,12 +3067,12 @@
     return {
       speed,
       estimate: !active ? '—' : lane === 'remux' ? t('Unavailable')
-        : estimate !== null ? '≈' + bytes(estimate) : estimating ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
+        : estimate !== null ? '≈' + resultBytes(estimate) : estimating ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
       elapsed: duration(view.elapsedSeconds),
       eta: active && finite(remaining) && remaining >= 0
         ? remaining > 0 && remaining < 1 ? t('<1 s') : duration(remaining) : active ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
       mediaTime: active ? duration(progress.seconds) : '—',
-      size: active ? bytes(progress.bytes) : '—',
+      size: active ? resultBytes(progress.bytes) : '—',
       fps: active && finite(progress.fps) ? progress.fps.toFixed(1) : '—',
     };
   }
@@ -3067,6 +3163,41 @@
     }
   }
 
+  // Only measured source facts belong in the monitor. The output size in
+  // pixels comes from this file's frozen plan, including individual overrides.
+  let monitorGeometry = null;
+  function renderMonitorFile(item, preparing) {
+    const show = aggregateSnapshot && activeWorkspace === 'encode' && !isRemux()
+      && !preparing && ['running', 'cancelling'].includes(snapshot.phase);
+    const summary = show && item?.summary;
+    const source = summary && typeof summary === 'object' ? [
+      typeof summary.codec === 'string' && /^[a-z0-9_.-]{1,28}$/i.test(summary.codec) && summary.codec !== 'unknown'
+        ? isolate(summary.codec.toUpperCase()) : '',
+      mediaSummary(summary),
+      hasSize(summary.sizeBytes) ? isolate(resultBytes(summary.sizeBytes)) : '',
+    ].filter(Boolean).join(' · ') : '';
+    visible('monitor-source', Boolean(source));
+    putStatusChange('monitor-source', source ? t('Source {metadata}', { metadata: source }) : '');
+    const key = show && snapshot.planId && item?.id && typeof api.getEncodingDetails === 'function'
+      ? [snapshot.planId, snapshot.batchId, item.id].join('/') : null;
+    if (key && monitorGeometry?.key === key) return;
+    visible('monitor-dimensions', false);
+    putStatusChange('monitor-dimensions', '');
+    monitorGeometry = null;
+    if (!key) return;
+    const request = { planId: snapshot.planId, fileId: item.id };
+    const observation = { key };
+    monitorGeometry = observation;
+    void api.getEncodingDetails(request).then(details => {
+      if (monitorGeometry !== observation) return;
+      const dimensions = outputDimensions(details?.operation?.expectedOutput?.geometry?.output);
+      if (dimensions) {
+        putStatusChange('monitor-dimensions', t('Output {output}', { output: dimensions }));
+        visible('monitor-dimensions', true);
+      }
+    }, () => { /* A stale or absent plan never supplies a guessed output size. */ });
+  }
+
   function renderTelemetry() {
     const preparing = snapshot.phase === 'preparing' || (snapshot.phase === 'cancelling' && snapshot.preparation);
     const preparation = snapshot.preparation || {};
@@ -3075,7 +3206,9 @@
     const item = items.find(entry => entry.id === progress.fileId)
       || items.find(entry => ['running', 'validating'].includes(entry.status))
       || (['preparing', 'running'].includes(snapshot.phase) ? items.find(entry => entry.status === 'pending') : null);
+    renderMonitorFile(item, preparing);
     byId('current-file').dir = 'auto';
+    byId('current-file').title = item?.name || '';
     put('current-file', item?.name || (snapshot.phase === 'checking' ? t('Testing available encoders…') : snapshot.phase === 'preparing' ? t('Inspecting input media…') : t('Waiting for the current operation to settle…')));
     const position = filePosition(snapshot, item);
     put('monitor-count', position ? t('File {index} of {total}', position) : '');
@@ -3112,7 +3245,7 @@
     const readings = liveMeasurements(snapshot, currentOperation(), progress, processing);
     put('speed', aggregateSnapshot ? readings.speed : !processing && finite(progress.speed) ? `${progress.speed.toFixed(2)}×` : '—');
     put('fps', !processing && finite(progress.fps) ? progress.fps.toFixed(1) : '—');
-    put('output-size', processing ? '—' : bytes(progress.bytes));
+    put('output-size', aggregateSnapshot ? readings.size : processing ? '—' : bytes(progress.bytes));
     put('estimated-output-size', aggregateSnapshot ? readings.estimate : processing ? '—' : bytes(estimatedOutputBytes(progress)));
     put('eta', aggregateSnapshot ? readings.eta : processing ? '—' : duration(progress.etaSeconds));
     renderElapsed();
@@ -3137,14 +3270,19 @@
     const foreground = Boolean(aggregateSnapshot) && activeWorkspace === currentOperation();
     const showResults = terminal && (!foreground || !editing) && !(isRemux() && (remuxInspection || remuxCheckInterrupted));
     const regularEncode = Boolean(aggregateSnapshot) && !isRemux();
-    const liveEncode = regularEncode && (phase === 'running' || phase === 'cancelling');
+    const liveEncode = regularEncode && (phase === 'preparing' || phase === 'running' || phase === 'cancelling');
     const returningToEncodeSetup = foreground && regularEncode && terminal && editing;
     const focusEncodeResults = foreground && regularEncode && showResults
       && ['monitor-panel', 'cancel-bar'].some(id => byId(id).contains(document.activeElement));
     const error = uiError || (!editing ? snapshot.error : '') || '';
     visible('error-banner', Boolean(error));
     if (byId('error-banner').textContent !== error) put('error-banner', error);
-    put('phase-badge', t(currentJobLabel()));
+    put('phase-badge', t(returningToEncodeSetup && !cancelPending ? 'Ready' : currentJobLabel()));
+    if (aggregateSnapshot) {
+      put('toggle-encoder-settings', t('Advanced…'));
+      put('about-build-label', t('Windows preview'));
+      put('archive-standard-guide', t('Choose Standard to remove the extra analysis and keep your preset and quality.'));
+    }
     put('compact-encode-settings', settingsValid(false) ? describeSettings(currentSettings()) : '');
     let activity = '';
     if (cancelPending) activity = t('Waiting for cancellation and cleanup to settle. Setup remains locked until the cancellation request finishes.');
@@ -3167,14 +3305,34 @@
     visible('remux-setup-panel', !hideSetup);
     visible('location-panel', laneKeys.includes(activeWorkspace) && !hideSetup);
     const runSlot = byId(`${foreground ? currentOperation() : 'jobs'}-run-slot`);
+    // Activity has a card per operation. A completely saved batch can be
+    // reopened there without another expanded queue below the two cards.
+    // Interruptions, warnings and partial batches stay in plain sight.
+    const saved = showResults && phase === 'completed'
+      ? (snapshot.items || []).filter(item => item.status === 'success' && item.outputDisposition?.published === true).length : 0;
+    const allPublished = saved > 0 && saved === snapshot.items.length;
+    const previous = byId('previous-job-result');
+    const recentResult = Boolean(aggregateSnapshot && activeWorkspace === 'jobs' && allPublished
+      && !error && !snapshot.diagnosticWarning && !cancelPending && !cancelSettlementFailure);
+    visible('previous-job-result', recentResult);
+    if (recentResult) {
+      if (previous.dataset.job !== snapshot.batchId) {
+        previous.open = false;
+        previous.dataset.job = snapshot.batchId;
+      }
+      put('previous-job-summary', [operationName(), t('Files saved · {count}', { count: saved }),
+        finite(snapshot.elapsedSeconds) ? duration(snapshot.elapsedSeconds) : '', t('View batch result')].filter(Boolean).join(' · '));
+    }
     for (const id of ['monitor-panel', 'results-panel']) {
       const panel = byId(id);
-      if (panel.parentElement !== runSlot) runSlot.append(panel);
+      const slot = recentResult && id === 'results-panel' ? byId('previous-job-body') : runSlot;
+      if (panel.parentElement !== slot) slot.append(panel);
     }
     // Move the existing rows instead of rendering a second queue. Expanded
     // details, ID-bound actions and focus stay attached to the same DOM nodes.
     const batchWorkspace = foreground || !busy && !terminal ? currentOperation() : 'jobs';
-    const batchSlot = byId(`${batchWorkspace}-batch-slot`);
+    const inlineResults = (foreground && showResults) || recentResult;
+    const batchSlot = byId(inlineResults ? 'result-files' : `${batchWorkspace}-batch-slot`);
     if (byId('batch-panel').parentElement !== batchSlot) {
       const movingFocus = byId('batch-panel').contains(document.activeElement);
       batchSlot.append(byId('batch-panel'));
@@ -3187,6 +3345,19 @@
     document.documentElement.dataset.workbench = regularWorkspace ? 'regular' : 'legacy';
     const editingSources = regularWorkspace && laneKeys.includes(activeWorkspace) && !hideSetup;
     const welcomesInput = editingSources && !inputFolder?.id && !hasFiles;
+    const desktop = document.documentElement.dataset;
+    desktop.workspace = activeWorkspace;
+    desktop.view = !foreground ? 'other' : busy && !checking ? 'monitor' : showResults ? 'results'
+      : welcomesInput ? 'welcome' : ready ? 'review' : 'setup';
+    desktop.operation = currentOperation();
+    desktop.phase = phase;
+    desktop.stale = String(Boolean(dirty || snapshot.encodingSettingsStale));
+    visible('size-setting', regularWorkspace);
+    if (welcomesInput) {
+      const home = byId('workspace-' + activeWorkspace);
+      const welcome = byId('source-welcome');
+      if (welcome.parentElement !== home) home.insertBefore(welcome, byId(isRemux() ? 'remux-setup-panel' : 'setup-panel'));
+    }
     visible('source-heading-bar', editingSources);
     visible('workbench-context', !liveEncode);
     visible('source-welcome', welcomesInput);
@@ -3198,7 +3369,7 @@
       put('source-workspace-title', t(isRemux() ? 'Remux files' : 'Encode files'));
       put('workbench-footer-status', t(currentJobLabel()));
       visible('location-panel', editingSources && !welcomesInput);
-      visible('setup-panel', !hideSetup && !welcomesInput);
+      visible('setup-panel', !hideSetup);
       visible('remux-setup-panel', !hideSetup || foreground && isRemux() && phase === 'preparing' && Boolean(remuxInspection));
       byId('welcome-folder').disabled = busy || viewPendingCommands() > 0;
       byId('welcome-files').disabled = busy || viewPendingCommands() > 0 || typeof api.chooseInputFiles !== 'function';
@@ -3207,10 +3378,31 @@
     // preparation gets its own empty result rather than hiding its explanation.
     const stalePreviewVisible = Boolean(aggregateSnapshot && snapshot.planId && hasFiles);
     const showBatchFiles = ready && (hasFiles || regularWorkspace) || (busy || showResults) && hasFiles || stalePreviewVisible;
-    visible('batch-panel', showBatchFiles && !liveEncode && !returningToEncodeSetup);
+    const liveRemux = regularWorkspace && isRemux() && ['running', 'cancelling'].includes(phase) && !remuxInspection;
+    visible('batch-panel', showBatchFiles && !liveEncode && !liveRemux && !returningToEncodeSetup);
+    const inspectFirst = regularEncode && editingSources && !welcomesInput && byId('batch-panel').hidden;
+    visible('inspect-sources', inspectFirst);
+    const prepareActions = byId('encode-prepare-actions');
+    const actionHome = byId(inspectFirst ? 'inspect-sources' : 'setup-panel');
+    if (prepareActions.parentElement !== actionHome) actionHome.append(prepareActions);
+    const showReadout = regularEncode && !inspectFirst && !welcomesInput && settingsValid(false) && !selectedVendorProfile();
+    visible('profile-readout', showReadout);
+    if (showReadout) {
+      const settings = currentSettings();
+      const profile = selectedProfile();
+      put('profile-readout', [profile.codec || profile.label, settings.recipeId ? t('Archive Quality') : t('Standard'),
+        isolate(settings.preset), isolate(profile.quality.mode + ' ' + settings.quality)].join(' · '));
+    }
+    if (regularWorkspace) {
+      put('inspect-guidance', t(outputFolder?.id && outputFolder.available !== false
+        ? 'Check compatibility and output names, then select the files you want to encode.'
+        : 'Choose an output folder to continue.'));
+      put('prepare-batch', t(ready ? 'Check again' : 'Inspect files'));
+      put('start-batch', t(regularEncode ? 'Start encoding' : 'Start selected files'));
+    }
     visible('monitor-panel', busy && !checking && (!aggregateSnapshot || activeWorkspace !== 'jobs'));
     visible('results-panel', showResults);
-    visible('jobs-empty', ((!busy && !terminal) || checking) && !aggregateSnapshot?.activeOperations?.length);
+    visible('jobs-empty', !regularWorkspace && ((!busy && !terminal) || checking));
     put('jobs-empty-message', phase === 'native-checking' ? t('The selected native backend is being checked with generated data. File encoding remains unavailable for this backend.')
       : phase === 'checking' ? t('The bundled encoders are being checked. The current operation remains visible below.')
       : ready ? t('This {operation} batch is prepared but has not started. Review its files and start the selected items in {operation}.', { operation: operationName() }) : t('No batch is running. Choose folders and prepare an Encode or Remux batch.'));
@@ -3247,10 +3439,34 @@
     const candidate = profileRecipe();
     const activeRecipe = selectedRecipe();
     visible('archive-quality-row', Boolean(candidate || selectedRecipeId));
-    put('archive-quality', candidate ? t('Apply {recipe}', { recipe: t(candidate.label) }) : t('Archive Quality unavailable'));
+    const offerArchive = regularWorkspace && Boolean(candidate || selectedRecipeId);
+    put('archive-quality', offerArchive ? t('Archive Quality')
+      : candidate ? t('Apply {recipe}', { recipe: t(candidate.label) }) : t('Archive Quality unavailable'));
+    put('clear-recipe', offerArchive ? t('Standard') : t('Use standard options'));
+    byId('archive-quality').setAttribute('aria-pressed', String(Boolean(selectedRecipeId)));
+    byId('clear-recipe').setAttribute('aria-pressed', String(!selectedRecipeId));
+    const av1Archive = offerArchive && activeRecipe?.id === 'archive-quality-av1-v1'
+      && candidate?.id === activeRecipe.id && candidate.available && selectedProfile()?.available;
+    const standardAv1 = canOfferAv1Standard();
+    visible('av1-standard-quick', standardAv1);
+    for (const [id, cq] of av1StandardChoices) {
+      const control = byId(id);
+      control.disabled = locked || !standardAv1;
+      control.setAttribute('aria-pressed', String(standardAv1 && byId('preset').value === 'p5'
+        && byId('quality').valueAsNumber === cq));
+    }
+    put('archive-purpose', t(standardAv1 ? 'Try p5 for speed. CQ 30 is the tested default.'
+      : 'Extra analysis for fine detail. Lower CQ uses more space.'));
+    visible('archive-quick', Boolean(av1Archive));
+    for (const [id, cq] of av1ArchiveChoices) {
+      const control = byId(id);
+      control.disabled = locked || !av1Archive;
+      control.setAttribute('aria-pressed', String(Boolean(av1Archive && byId('preset').value === candidate.preset
+        && byId('quality').valueAsNumber === cq)));
+    }
     byId('archive-quality').disabled = locked || !selectedProfile()?.available || !candidate?.available;
-    byId('clear-recipe').disabled = locked;
-    visible('clear-recipe', Boolean(selectedRecipeId));
+    byId('clear-recipe').disabled = locked || !selectedRecipeId;
+    visible('clear-recipe', offerArchive || Boolean(selectedRecipeId));
     visible('active-recipe', Boolean(selectedRecipeId));
     const modifiedRecipe = activeRecipe && (byId('preset').value !== activeRecipe.preset || byId('quality').valueAsNumber !== activeRecipe.quality);
     const activeLabel = t(activeRecipe?.label || selectedRecipeId || '');
@@ -3276,14 +3492,14 @@
     visible('source-scope-row', filePickerAvailable && Boolean(inputFolder?.id) && !sourceFiles);
     byId('include-subfolders').checked = includeSubfolders;
     byId('include-subfolders').disabled = locked || hasOperationEdits();
-    put('input-path', sourceFiles && Number.isSafeInteger(inputFolder.count)
+    showFolder('input-path', sourceFiles && Number.isSafeInteger(inputFolder.count)
       ? t(inputFolder.count === 1 ? '1 file selected · {location}' : '{count} files selected · {location}', {
         count: inputFolder.count, location: isolate(inputFolder.path),
       })
       : inputFolder?.path || t('No files or folder selected'));
     put('choose-input', t(sourceFiles ? 'Choose input folder' : inputFolder ? 'Change input folder' : 'Add folder'));
     put('choose-output', outputFolder ? t('Change output folder') : t('Choose output folder'));
-    put('output-path', outputFolder?.path || t('No folder selected'));
+    showFolder('output-path', outputFolder?.path || t('No folder selected'));
     for (const [role, folder] of [['input', inputFolder], ['output', outputFolder]]) {
       const unavailable = Boolean(folder && (!folder.id || folder.available === false));
       visible(`${role}-unavailable`, unavailable);
@@ -3298,8 +3514,13 @@
     renderPreferencesNotice();
     const settingsSummary = isRemux() ? t('Full stream copy · {target} · No transcoding', { target: preparedRemuxTarget() || t('Target pending inspection') }) : describeSettings(snapshot.settings);
     put('effective-settings', settingsSummary ? t('Effective settings: {settings}', { settings: settingsSummary }) : '');
-    put('monitor-settings', settingsSummary);
+    putStatusChange('monitor-settings', regularEncode && settingsSummary
+      ? t('Output settings · {settings}', { settings: settingsSummary }) : settingsSummary);
     const hasEligible = (snapshot.items || []).some(item => selectableStatuses.has(item.status));
+    byId('batch-panel').dataset.eligible = String(hasEligible);
+    const outdated = regularEncode && editingSources && !ready && !byId('batch-panel').hidden;
+    visible('stale-notice', outdated);
+    put('batch-heading', t(inlineResults ? 'File results' : 'Files and selection'));
     put('preview-message', ready && !hasEligible
       ? t(isRemux()
         ? 'Nothing to remux in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.'
@@ -3332,8 +3553,15 @@
     const counts = showResults ? resultCounts() : null;
     renderSettledSizes(showResults);
     if (showResults) {
-      put('results-heading', phase === 'completed' ? t('Batch complete') : t('Batch results'));
-      for (const key of Object.keys(resultLabels)) put(`count-${key}`, counts[key] || 0);
+      const allSaved = inlineResults && allPublished;
+      byId('results-panel').dataset.allSaved = String(allSaved);
+      put('results-heading', allSaved ? t('Files saved · {count}', { count: saved })
+        : phase === 'completed' ? t('Batch complete') : t('Batch results'));
+      if (!regularWorkspace || cancelPending || cancelSettlementFailure) byId('result-method').open = true;
+      for (const key of Object.keys(resultLabels)) {
+        put(`count-${key}`, counts[key] || 0);
+        byId(`count-${key}`).parentElement.hidden = regularWorkspace && key !== 'success' && !counts[key];
+      }
       put('result-phase', t(phaseLabels[phase]));
       put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
@@ -3368,6 +3596,11 @@
   async function loadSavedBatches() {
     const available = Boolean(aggregateSnapshot) && typeof api.getBatchResultHistory === 'function';
     visible('saved-batches', available);
+    const log = byId('history-log');
+    if (!log.dataset.initialized) {
+      log.open = !available;
+      log.dataset.initialized = 'true';
+    }
     if (!available || savedBatchesBusy) return;
     savedBatchesBusy = true;
     byId('saved-batches-refresh').disabled = true;
@@ -3379,7 +3612,15 @@
       for (const batch of result.records) {
         const row = document.createElement('li');
         const detail = document.createElement('span');
-        detail.textContent = [laneName(batch.operation), batchResultTitle(batch), batchResultDate(batch.at)].join(' · ');
+        const title = document.createElement('strong');
+        title.textContent = [laneName(batch.operation), batchResultTitle(batch)].join(' · ');
+        const context = document.createElement('span');
+        context.className = 'saved-batch-info';
+        context.textContent = [
+          Number.isSafeInteger(batch.counts?.success) ? t('{n} saved', { n: batch.counts.success }) : '',
+          finite(batch.elapsedSeconds) ? duration(batch.elapsedSeconds) : '', batchResultDate(batch.at),
+        ].filter(Boolean).join(' · ');
+        detail.append(title, context);
         const open = document.createElement('button');
         open.type = 'button'; open.className = 'subtle'; open.textContent = t('View batch result');
         open.addEventListener('click', () => openSavedBatch(batch.batchId, open));
@@ -3570,11 +3811,26 @@
     if (review.open) review.querySelector('summary').focus();
   });
   function syncReviewDisclosure() {
-    byId('review-selected').setAttribute('aria-expanded', String(byId('selected-review').open));
+    const open = byId('selected-review').open;
+    byId('review-selected').setAttribute('aria-expanded', String(open));
+    put('review-selected', aggregateSnapshot && open ? t('Back to files')
+      : t(aggregateSnapshot ? 'Review selection ({count})' : 'Review selected files ({count})',
+        { count: byId('selected-review-list').dataset.count || '0' }));
   }
-  byId('selected-review').addEventListener('toggle', syncReviewDisclosure);
+  byId('selected-review').addEventListener('toggle', () => {
+    syncReviewDisclosure();
+    if (!byId('selected-review').open && byId('selected-review').contains(document.activeElement)) focusAvailable(byId('review-selected'));
+  });
+  byId('selected-review').addEventListener('keydown', event => {
+    if (event.key === 'Escape' && byId('selected-review').open) {
+      event.preventDefault();
+      byId('selected-review').open = false;
+      syncReviewDisclosure();
+      focusAvailable(byId('review-selected'));
+    }
+  });
   for (const name of ['encode', 'remux']) byId(`workspace-${name}`).addEventListener('keydown', event => {
-    if (event.key === 'Escape' && activeWorkspace === name && editorOwnsFileList(name) && filesDrawerExpanded() && !activeHelp) {
+    if (!event.defaultPrevented && event.key === 'Escape' && activeWorkspace === name && editorOwnsFileList(name) && filesDrawerExpanded() && !activeHelp) {
       event.preventDefault(); setFilesDrawer(false, true);
     }
   });
@@ -3701,16 +3957,34 @@
       : 'Tested Default applied to the current profile. You can edit these values.', { restoreFolders: !aggregateSnapshot });
     invalidatePreview(true);
   }));
-  byId('archive-quality').addEventListener('click', () => preferenceCommand(async () => {
+  function applyArchiveQuality(quality) {
     const recipe = profileRecipe();
     if (!recipe?.available || !selectedProfile()?.available) throw new Error(recipe?.reason || t('Archive Quality is unavailable on this computer.'));
-    selectedRecipeId = recipe.id;
-    byId('preset').value = recipe.preset;
-    for (const id of ['quality', 'quality-slider']) byId(id).value = recipe.quality;
-    put('quality-value', recipe.quality);
+    // A selected mode is a switch, not a reset of a custom CQ or preset.
+    if (aggregateSnapshot && quality === undefined && selectedRecipeId === recipe.id) return;
+    if (quality !== undefined && (!aggregateSnapshot || recipe.id !== 'archive-quality-av1-v1'
+      || selectedRecipeId !== recipe.id || !av1ArchiveChoices.some(([, value]) => value === quality))) return;
+    return setVideoChoice(recipe.id, recipe.preset, quality ?? recipe.quality);
+  }
+
+  function setVideoChoice(recipe, preset, cq) {
+    if (selectedRecipeId === recipe && byId('preset').value === preset && byId('quality').valueAsNumber === cq) return;
+    selectedRecipeId = recipe;
+    byId('preset').value = preset;
+    for (const id of ['quality', 'quality-slider']) byId(id).value = cq;
+    put('quality-value', cq);
     invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
-    await flushSettings();
-  }));
+    return flushSettings();
+  }
+  for (const [id, cq] of av1StandardChoices) {
+    byId(id).addEventListener('click', () => preferenceCommand(() => {
+      if (canOfferAv1Standard()) return setVideoChoice(null, 'p5', cq);
+    }));
+  }
+  byId('archive-quality').addEventListener('click', () => preferenceCommand(() => applyArchiveQuality()));
+  for (const [id, cq] of av1ArchiveChoices) {
+    byId(id).addEventListener('click', () => preferenceCommand(() => applyArchiveQuality(cq)));
+  }
   byId('clear-recipe').addEventListener('click', () => preferenceCommand(async () => {
     selectedRecipeId = null;
     invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
@@ -4013,8 +4287,15 @@
     const { width, height } = helpDisplay.getBoundingClientRect();
     const gap = 8, gutter = 12;
     const rtl = document.documentElement.dir === 'rtl';
-    const left = rtl ? anchor.left : anchor.right - width;
-    const top = anchor.bottom + gap + height <= window.innerHeight - gutter ? anchor.bottom + gap : anchor.top - height - gap;
+    const besideLeft = anchor.left - gap - width;
+    const besideRight = anchor.right + gap;
+    const preferLeft = anchor.left >= window.innerWidth / 2;
+    const sideSpace = preferLeft ? besideLeft >= gutter : besideRight + width <= window.innerWidth - gutter;
+    const beside = sideSpace && anchor.bottom + gap + height > window.innerHeight - gutter
+      && anchor.top - height - gap < gutter;
+    const left = beside ? preferLeft ? besideLeft : besideRight : rtl ? anchor.left : anchor.right - width;
+    const top = beside ? anchor.top - height / 3
+      : anchor.bottom + gap + height <= window.innerHeight - gutter ? anchor.bottom + gap : anchor.top - height - gap;
     helpDisplay.style.left = Math.max(gutter, Math.min(left, window.innerWidth - width - gutter)) + 'px';
     helpDisplay.style.top = Math.max(gutter, Math.min(top, window.innerHeight - height - gutter)) + 'px';
   }
@@ -4045,6 +4326,7 @@
       entry.help.open = true;
       entry.summary.setAttribute('aria-expanded', 'true');
       entry.panel.hidden = false;
+      helpDisplay.scrollTop = 0;
       helpAction.hidden = !entry.target;
       refreshHelpHeading();
       helpDisplay.hidden = false;

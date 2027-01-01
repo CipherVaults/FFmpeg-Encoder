@@ -3366,7 +3366,7 @@ test('Encode progress and new-batch setup use the same workflow in every interfa
     assert.equal(h.byId('monitor-panel').hidden, false, language);
     assert.equal(h.document.activeElement, h.byId('monitor-heading'), language);
     assert.equal(h.byId('current-file').textContent, file.name, language);
-    assert.equal(h.byId('output-size').textContent, '10.0 MiB', language);
+    assert.equal(h.byId('output-size').textContent, '10.49 MB', language);
     assert.equal(h.byId('speed').textContent, '1.25×', language);
 
     const phase = language === 'ar' ? 'cancelled' : language === 'fr' ? 'failed' : 'completed';
@@ -3640,7 +3640,7 @@ test('eight live interface language switches preserve a committed job and raw ar
     monitorLabels.push(heading.textContent);
     assert.equal(h.byId('current-file').textContent, rawName);
     assert.equal(h.byId('current-file').dir, 'auto');
-    assert.equal(h.byId('output-size').textContent, '1.5 GiB');
+    assert.equal(h.byId('output-size').textContent, '1.61 GB');
     assert.equal(h.byId('monitor-count').textContent, messages['File {index} of {total}'].replace('{index}','1').replace('{total}','1'));
     assert.match(h.byId('peer-operation-metrics').textContent, /9\.90×/);
     assert.equal(h.byId('language-status').textContent, code === 'ja'
@@ -4055,7 +4055,7 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert(h.byId('monitor-settings').textContent.includes(messages['{profile} · preset {preset} · {mode} {quality}'].split('{profile}')[1].split('{preset}')[0]));
     assert.equal(h.byId('current-file').textContent, rawName);
     assert.equal(h.byId('current-file').dir, 'auto');
-    for (const [id, text] of Object.entries({ 'output-size': '1.5 GiB', 'estimated-output-size': '≈3.5 GiB',
+    for (const [id, text] of Object.entries({ 'output-size': '1.61 GB', 'estimated-output-size': '≈3.74 GB',
       speed: '0.97×', fps: '58.2', elapsed: '08:11', eta: '10:49' })) assert.equal(h.byId(id).textContent,text,id);
 
     await h.byId('tab-remux').click();
@@ -4296,4 +4296,182 @@ test('coordinated UI keeps Encode settings and ready-draft edits working while R
   const restored = await new Preferences({ directory: stateDir }).load();
   assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p7', quality: 29, recipeId: ARCHIVE_RECIPE.id });
   assert.equal(restored.encodeResolution, '1080');
+});
+
+test('Windows Archive buttons use the production AV1 recipe and expose exact, editable values in every language', async () => {
+  const { PROFILES, ARCHIVE_RECIPES, describeRecipe } = require('../src/media.cjs');
+  const profiles = PROFILES.filter(p => p.hardware === 'NVIDIA').map(p => ({...p, available: true}));
+  const recipes = ARCHIVE_RECIPES.map(r => ({...r, available: true}));
+  const av1 = recipes.find(r => r.profileId === 'av1-nvidia');
+  const encode = { revision: 1, phase: 'idle', operation: 'encode', counts: {}, items: [] };
+  const remux = { ...encode, operation: 'remux' };
+  for (const [language, messages] of Object.entries(require('../ui/locale-catalog.js').messages)) {
+    const writes = [];
+    const h = await harness({
+      getLanguage: async () => ({ schema: 1, language, persistence: { state: 'saved', persisted: true }, notices: [] }),
+      saveLanguage: async () => assert.fail('Opening a saved language must not write it.'),
+      getSnapshot: async () => ({...encode, workspaces:{encode, remux}, activeOperations: []}),
+      getCapabilities: async () => ({ profiles, recipes, versions: {} }),
+      getPreferences: async () => ({ settingsByProfile: {}, profileId: av1.profileId, notices: [] }),
+      saveSettings: async args => { writes.push(plain(args)); return { notices: [] }; },
+      getRecipe: async args => describeRecipe(plain(args))
+    }, {localizing: true});
+    const el = h.byId;
+    assert.equal(el('archive-quick').hidden, true);
+    assert.equal(el('setup-panel').contains(el('archive-quality')), true);
+    assert.equal(el('av1-standard-quick').hidden, false);
+    assert.equal(el('av1-p5-30').getAttribute('aria-pressed'), 'true');
+    await el('av1-p5-32').click();
+    assert.deepEqual(writes.at(-1), {profileId: av1.profileId, preset: 'p5', quality: 32});
+    assert.equal(el('av1-p5-32').getAttribute('aria-pressed'), 'true');
+    const ordinary = describeRecipe(writes.at(-1)).args;
+    assert.equal(ordinary.includes('uhq'), false);
+    assert.equal(ordinary[ordinary.indexOf('-preset:v:0')+1], 'p5');
+    await el('av1-p5-30').click();
+    assert.deepEqual(writes.at(-1), {profileId: av1.profileId, preset: 'p5', quality: 30});
+    assert.equal(el('advanced-encoding-dialog').contains(el('archive-quality')), false);
+    await el('archive-quality').click();
+    assert.equal(el('archive-quick').hidden, false, language);
+    assert.equal(el('av1-standard-quick').hidden, true);
+    assert.equal(el('av1-p5-32').disabled, true);
+    assert.equal(el('quality').value, '30');
+    for (const [key, label, quality] of [['archive-small','Smaller 36',36],['archive-detail','Detail 30',30],['archive-balanced','Balanced 32',32]]) {
+      assert.equal(el(key).textContent, messages[label] || label);
+      await el(key).click();
+      assert.equal(el(key).getAttribute('aria-pressed'), 'true');
+      assert.equal(el('quality-slider').value, String(quality));
+      assert.deepEqual(writes.at(-1), {profileId: av1.profileId, preset:'p7', quality, recipeId: av1.id});
+      const args = describeRecipe(writes.at(-1)).args;
+      for (const [flag,value] of [['-cq:v:0',String(quality)], ['-multipass:v:0','fullres'],['-tune:v:0','uhq']]) {
+        assert.equal(args[args.indexOf(flag)+1], value);
+      }
+    }
+    await h.flushTimers();
+    assert.match(el('archive-recipe-label').textContent, /32/);
+    assert.match(el('archive-quality').title, /32/);
+    assert.deepEqual(JSON.parse(el('archive-args').textContent), describeRecipe(writes.at(-1)).args);
+    const before = writes.length;
+    await el('archive-balanced').click();
+    assert.equal(writes.length, before, 'Clicking the same values leaves the draft untouched');
+    el('quality').value = '33';
+    await el('quality').emit('input'); await el('quality').emit('change');
+    assert.equal(el('archive-balanced').getAttribute('aria-pressed'), 'false');
+    assert.equal(writes.at(-1).recipeId, av1.id);
+    const afterEdit = writes.length;
+    await el('archive-quality').click();
+    assert.equal(el('quality').valueAsNumber, 33, 'An active mode switch keeps the power user’s exact quality');
+    assert.equal(writes.length, afterEdit);
+    await el('clear-recipe').click();
+    assert.equal(el('archive-quick').hidden, true);
+    assert.deepEqual(writes.at(-1), { profileId: av1.profileId, preset: 'p7', quality: 33 });
+    el('profile').value = 'h265-nvidia';
+    await el('profile').emit('change'); await el('archive-quality').click();
+    assert.equal(el('archive-quick').hidden, true);
+    assert.equal(el('quality').value, '29');
+    assert.equal(writes.at(-1).recipeId, 'archive-quality-hevc-v1');
+    assert.equal(el('av1-standard-quick').hidden, true);
+    assert.equal(el('av1-p5-32').disabled, true);
+  }
+});
+
+test('size changes reach only appearance storage and a failed save restores the last acknowledged size', async () => {
+  const encode = { revision: 1, phase: 'idle', operation: 'encode', counts: {}, items: [] };
+  const remux = { ...encode, operation: 'remux' };
+  const h = await harness({
+    getSnapshot: async () => ({ ...encode, workspaces: { encode, remux }, activeOperations: [] }),
+    saveAppearance: async request => {
+      if (request.interfaceSize === 'extra-large') throw Error('save refused');
+      return { schema: 2, theme: 'dark', interfaceSize: request.interfaceSize, persistence: {state:'saved', persisted: true}, notices:[] };
+    },
+    saveSettings: async () => assert.fail('sizing cannot change media settings'),
+    saveAppSettings: async () => assert.fail('sizing cannot change new-batch defaults')
+  });
+  const size = h.byId('interface-size');
+  assert.equal(size.value, 'comfortable');
+  size.value = 'large'; await size.emit('change');
+  assert.equal(h.document.documentElement.dataset.interfaceSize, 'large');
+  size.value = 'extra-large'; await size.emit('change');
+  assert.equal(h.document.documentElement.dataset.interfaceSize, 'large');
+  assert.equal(size.value,'large');
+  assert.equal(size.disabled,false);
+  assert.match(h.byId('size-status').textContent, /Could not save/);
+  assert.deepEqual(h.calls.filter(c=>c.name==='saveAppearance').map(c=>c.args[0]), [{interfaceSize:'large'},{interfaceSize:'extra-large'}]);
+});
+
+test('live Encode keeps late geometry with its file, ignores header-only size estimates, and clears controls on exit', async () => {
+  const remux = { revision: 1, phase: 'idle', operation: 'remux', counts: {}, items: [] };
+  const items = ['a','b'].map((id,n)=>({id,name:id+'.mp4',status:'pending',outputName:id+'.mkv',summary:{
+    codec:'av1',width:n?3840:1920,height:n?2160:1080,frameRate:59.94,bitDepth:8,sizeBytes:1000000000,
+    durationSeconds:60,streamCounts:{audio:2,subtitle:1}}}));
+  const calls = [];
+  const state = (revision, phase, n=0, bytes=1557) => {
+    const encode = { revision, phase, operation:'encode', planId:'test-plan', batchId:'test-batch',
+      counts:{},queuedFileIds:['a','b'],settings:{profileId:'h265-cpu',preset:'slow',quality:26},
+      preparation:phase==='preparing'?{fileId:items[n].id,total:2,resolved:0}:null,
+      progress:phase==='running'?{stage:'encoding',fileId:items[n].id,percent:25,bytes,seconds:15,duration:60}:null,
+      items:items.map((row,i)=>({...row,status:phase==='running'&&i===n?'running':phase==='completed'?'success':'pending'})) };
+    return {...encode,workspaces:{encode,remux},activeOperations:phase==='completed'?[]:['encode']};
+  };
+  const h = await harness({
+    getSnapshot: async () => state(1,'preparing'),
+    getEncodingDetails: req => new Promise(resolve => calls.push({id:req.fileId, resolve}))
+  });
+  const get = h.byId;
+  assert.equal(get('batch-panel').hidden,true);
+  assert.equal(get('monitor-source').hidden,true);
+  h.update(state(2,'running',0));
+  assert.match(get('monitor-source').textContent,/AV1.*1920 × 1080.*59.94 fps.*8-bit.*1 GB/);
+  assert.equal(get('estimated-output-size').textContent,'Calculating…');
+  h.update(state(3,'running',0,10485760));
+  assert.equal(get('estimated-output-size').textContent,'≈41.94 MB');
+  h.update(state(4,'running',1));
+  assert.match(get('monitor-source').textContent,/3840 × 2160/);
+  assert.equal(get('current-file').textContent,'b.mp4');
+  assert.deepEqual(calls.map(c=>c.id), ['a','b']);
+  const answer = (width,height)=>({operation:{expectedOutput:{geometry:{output:{width,height}}}}});
+  calls[1].resolve(answer(2560,1440));await settle();
+  assert.match(get('monitor-dimensions').textContent,/2560 × 1440/);
+  calls[0].resolve(answer(1280,720));await settle();
+  assert.match(get('monitor-dimensions').textContent,/2560 × 1440/);
+  h.update(state(5,'completed'));
+  assert.equal(get('monitor-dimensions').hidden,true);
+  assert.equal(get('monitor-source').hidden,true);
+  assert.equal(get('results-panel').hidden,false);
+  assert.equal(get('result-files').contains(get('batch-panel')), true);
+  const terminal = state(6, 'completed');
+  terminal.workspaces.encode.items.forEach(item => {
+    item.outputDisposition = { published:true, bytes:200000000 };
+  });
+  h.update(terminal);
+  await get('new-batch').click();
+  assert.equal(get('phase-badge').textContent, 'Ready');
+  await get('tab-jobs').click();
+  assert.equal(get('previous-job-result').hidden, false);
+  assert.equal(get('previous-job-result').open, false);
+  assert.match(get('previous-job-summary').textContent, /Encode.*2.*View batch result/);
+  assert.equal(get('previous-job-body').contains(get('results-panel')), true);
+  assert.equal(get('result-files').contains(get('batch-panel')), true);
+  const failed = state(7, 'failed');
+  failed.workspaces.encode.items[1].status = 'failed';
+  h.update(failed);
+  assert.equal(get('previous-job-result').hidden, true);
+  assert.equal(get('results-panel').parentElement.id, 'jobs-run-slot');
+  assert.equal(get('results-panel').hidden, false);
+});
+
+test('unavailable AV1 Archive cannot expose quality shortcuts even with a remembered recipe', async () => {
+  const {PROFILES, ARCHIVE_RECIPES} = require('../src/media.cjs');
+  const profile={...PROFILES.find(p=>p.id==='av1-nvidia'),available:true};
+  const recipe={...ARCHIVE_RECIPES.find(r=>r.profileId===profile.id),available:false,reason:'Device unavailable'};
+  const encode = { revision:1,operation:'encode',phase:'idle',counts:{},items:[] };
+  const h=await harness({
+    getSnapshot:async()=>({...encode,workspaces:{encode,remux:{...encode,operation:'remux'}},activeOperations:[]}),
+    getCapabilities:async()=>({profiles:[profile],recipes:[recipe],versions:{}}),
+    getPreferences:async()=>({settingsByProfile:{[profile.id]:{preset:'p7',quality:32,recipeId:recipe.id}},profileId:profile.id,notices:[]})
+  });
+  assert.equal(h.byId('archive-quality').disabled,true);
+  assert.equal(h.byId('archive-quick').hidden,true);
+  for(const key of ['archive-detail','archive-balanced','archive-small'])assert.equal(h.byId(key).disabled,true);
+  assert.equal(h.byId('recipe-unavailable').hidden,false);
+  assert.equal(h.byId('prepare-batch').disabled,true);
 });

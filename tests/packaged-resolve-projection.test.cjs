@@ -39,9 +39,10 @@ async function fixture(t, mutateStage = () => {}, useStockScope = false) {
   const packager = await import(pathToFileURL(packagerPath).href);
   const asar = await import(pathToFileURL(createRequire(packagerPath).resolve('@electron/asar')).href);
   await fsp.mkdir(resourcesPath);
-  const raw = await fsp.readFile(path.join(regularSource, 'package.json'));
+  // Preserve the exact earlier input. The current Beta 2 manifest is a different producer.
+  const raw = await fsp.readFile(path.join(__dirname, 'fixtures', 'resolve-alpha1-manifest.json'));
   const approvedHash = expectedPackagedManifest(raw, packager.defaultSanitizePackageJson);
-  assert.equal(sha(raw), productionPins['package.json'], 'Current original manifest matches the existing known raw pin.');
+  assert.equal(sha(raw), productionPins['package.json'], 'The original alpha manifest still matches the sealed raw pin.');
   assert.notEqual(sha(raw), sha(approvedHash), 'Portable sanitizer preserves an intentional raw-byte difference.');
 
   // Exercise the stock member scope without borrowing mutable live producer bytes.
@@ -152,6 +153,8 @@ test('read-only inspector independently checks the portable report and every rea
   const asar = await import(pathToFileURL(createRequire(packagerPath).resolve('@electron/asar')).href);
   await fsp.mkdir(path.dirname(archive), { recursive: true });
   const raw = await fsp.readFile(path.join(regularSource, 'package.json'));
+  assert.equal(JSON.parse(raw).version, '0.7.0-beta.2');
+  assert.notEqual(sha(raw), productionPins['package.json'], 'The older Resolve seal must stay closed for Beta 2.');
   const names = ['main.js','preload.js','package.json','ui/index.html','ui/renderer.js','ui/styles.css',
     'ui/locale.js','ui/locale-catalog.js','assets/app-icon/app-icon.ico','assets/app-icon/app-icon-256.png',
     'assets/app-icon/app-icon.svg','assets/app-icon/LICENSE.txt','assets/app-icon/PROVENANCE.md'];
@@ -184,7 +187,7 @@ test('read-only inspector independently checks the portable report and every rea
     await asar.createPackage(stage, archive);
     await fsp.writeFile(launcher, 'inert launcher identity');
     const pin = async file => { const bytes = await fsp.readFile(file); return { sizeBytes: bytes.length, sha256: sha(bytes) }; };
-    const content = Buffer.from(JSON.stringify({ status: 'build-verified-runtime-acceptance-pending', version: '0.7.0-alpha.1',
+    const content = Buffer.from(JSON.stringify({ status: 'build-verified-runtime-acceptance-pending', version: '0.7.0-beta.2',
       runtimeSelection: { enginePair: REGULAR_WINDOWS_PAIR }, tools: { electron: '44.7.0', '@electron/packager': '20.3.0' },
       git: { commit: 'a'.repeat(40) }, packageDir: directory, asar: { ...await pin(archive), files }, executable: await pin(launcher) }));
     await fsp.writeFile(reportFile, content);
@@ -193,6 +196,10 @@ test('read-only inspector independently checks the portable report and every rea
     assert.deepEqual(result.archive, await pin(archive));
     assert.equal(result.packagedManifestSha256, files.find(row => row.path === 'package.json').sha256);
     await assert.rejects(inspect({ sourceRoot: source, reportFile, reportSha256: '0'.repeat(64) }));
+    const mismatch = Buffer.from(JSON.stringify({ ...JSON.parse(content), version: '0.7.0-alpha.1' }));
+    await fsp.writeFile(reportFile, mismatch);
+    await assert.rejects(inspect({ sourceRoot: source, reportFile, reportSha256: sha(mismatch) }), /version must match/);
+    await fsp.writeFile(reportFile, content);
     await fsp.writeFile(path.join(source, 'ui/locale-catalog.js'), 'not the originally packed producer');
     await assert.rejects(inspect({ sourceRoot: source, reportFile, reportSha256: sha(content) }),
       /Existing loose-source qualification must already pass/);

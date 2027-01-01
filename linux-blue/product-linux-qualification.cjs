@@ -77,8 +77,8 @@ const SOURCE_PINS = {
     "sha256": "7d0b7f3799e1d908ebdf24683bfccbb2852e0a004b002e2e4df7450da75c7370"
   },
   "package.json": {
-    "bytes": 991,
-    "sha256": "b5678dc133c1e5fb8da250bfe828c9da55f50d89dac3728af1f0870693e69a82"
+    "bytes": 990,
+    "sha256": "b591c9401125cde0af3d40c34f17988cff11682af5adeb1893a2d27e3ef3fcf3"
   },
   "preload.js": {
     "bytes": 5106,
@@ -89,8 +89,8 @@ const SOURCE_PINS = {
     "sha256": "b0e9a2c7da8a21ccc4f5a7223fb6176777aa14e4d02875c3d324bcb318aae970"
   },
   "src/appearance.cjs": {
-    "bytes": 15600,
-    "sha256": "c38157febab5b27e1271c389edc076a5278c3c42305aa9bf63540f9097f950e0"
+    "bytes": 16908,
+    "sha256": "347256ccd22461af7daf801185fd6b39aca187044e2de3de2038d36821e37958"
   },
   "src/backend-adapters.cjs": {
     "bytes": 21754,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 53917,
-    "sha256": "f7b3952b8bf8b578b91537101faa0794dcbfb4c246babe3e3fa767a18a18dd51"
+    "bytes": 58196,
+    "sha256": "cf990cf55afd7aac15c839c00d0f89c3e3e14e61ef330aba627443691e5098f5"
   },
   "ui/locale-catalog.js": {
-    "bytes": 511013,
-    "sha256": "80acbb39879c2c72176313abedf07dbc7adc708141ff7cf9d06dc81a67872a00"
+    "bytes": 533524,
+    "sha256": "747df4d784fcfa8b8c5879609a56f947b3c8dd48e3af1a404e756478af916d5c"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 267865,
-    "sha256": "2333dfc667b0bcab1c0c548f2cbe884dd0d26d9e9c4e2c3191affb90b311a0cf"
+    "bytes": 284764,
+    "sha256": "037d20a4406839f2d5dbddfb2039597a9581217e43941f10c83407e08660a3d7"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -773,8 +773,8 @@ const SOURCE_PINS = {
     "sha256": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716"
   },
   "ui/styles.css": {
-    "bytes": 67946,
-    "sha256": "aa4784d8ebfa336785dd8bfc7a72f28697700bd2a88acd81bdb788f2643f917e"
+    "bytes": 123554,
+    "sha256": "23df7c39a989549c048800cafe26cad6d7d841588cd3f3fa7ee7150186b329c3"
   },
   "src/remux-obs-mp4-clock.cjs": {
     "bytes": 3954,

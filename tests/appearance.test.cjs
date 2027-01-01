@@ -467,3 +467,41 @@ test('invalid constructor paths reject without filesystem mutations', async t =>
   }
   assert.deepEqual(await fs.readdir(h.root), []);
 });
+
+test('changing interface size migrates a saved theme only on explicit change and survives a portable restart', async t => {
+  const h = await fixture(t);
+  const before = JSON.stringify(h.record('classic'), null, 2);
+  await h.write(before);
+  const store = h.open();
+  assert.equal((await store.load()).schema, 1);
+  assert.equal(await fs.readFile(h.filename, 'utf8'), before);
+  for (const interfaceSize of ['large', 'extra-large', 'compact', 'comfortable']) {
+    const result = await store.set({ interfaceSize });
+    assert.deepEqual(result, { schema: 2, theme: 'classic', interfaceSize, persistence: { state: 'saved', persisted: true }, notices: [] });
+    assert.deepEqual(await h.open().load(), result);
+  }
+  const request = { interfaceSize: 'large' };
+  const queued = [store.set({ theme: 'light' }), store.set(request), store.set({ theme: 'dark' })];
+  request.interfaceSize = 'extra-large';
+  await Promise.all(queued);
+  assert.deepEqual(JSON.parse(await fs.readFile(h.filename, 'utf8')), {
+    namespace: APPEARANCE_NAMESPACE, schema: 2, theme: 'dark', interfaceSize: 'large'
+  });
+  assert.deepEqual(await h.open().load(), store.snapshot());
+});
+
+test('interface sizing accepts only one enum without accepting arbitrary styling or mixed settings', async t => {
+  const h = await fixture(t), store = h.open();
+  const accessor = Object.defineProperty({}, 'interfaceSize', { enumerable: true, get() { assert.fail('getter called'); } });
+  for (const request of [{ interfaceSize: 'giant' }, { interfaceSize: '18px' }, { interfaceSize: 100 }, { interfaceSize: null },
+    { interfaceSize: 'large', theme: 'classic' }, { interfaceSize: 'large', path: h.filename }, accessor]) {
+    assert.throws(() => store.set(request), { code: 'INVALID_APPEARANCE' });
+  }
+  const invalid = JSON.stringify({ namespace: APPEARANCE_NAMESPACE, schema: 2, theme: 'light', interfaceSize: 'bad' });
+  await h.write(invalid);
+  const first = await store.load();
+  assert.equal(first.persistence.persisted, false);
+  assert.equal(first.theme, 'dark');
+  assert.equal(first.interfaceSize, undefined);
+  assert.equal(await fs.readFile(h.filename, 'utf8'), invalid);
+});

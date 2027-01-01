@@ -12,6 +12,7 @@ main.js -text
 preload.js -text
 package.json -text
 package-lock.json -text
+tests/fixtures/resolve-alpha1-manifest.json -text
 packaging.config.cjs -text
 src/** -text
 ui/** -text

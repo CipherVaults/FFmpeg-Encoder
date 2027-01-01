@@ -1,27 +1,33 @@
-FFmpeg Encoder 0.7.0-alpha.1 — regular Windows x64 development candidate
-
-Portable ZIP
-Extract the whole ZIP to a new writable folder and run FFmpeg Encoder.exe.
-Keep its executable and resources together. It creates a data folder alongside
-the executable. A new extraction has its own settings and batch history.
-
-Per-user setup
-Setup installs and creates one Start menu entry for FFmpeg Encoder 0.7
-Candidate. It uses the current Windows user's Programs folder and does not
-change an existing accepted installation. Close the application before removing
-or reinstalling it. Use Windows Settings > Apps > Installed apps to remove
-FFmpeg Encoder 0.7 Candidate. Removal leaves the data folder in place.
-For a reinstall, remove the candidate first and run the chosen setup again.
+FFmpeg Encoder 0.7.0-beta.2 — Windows x64 portable preview
 
 Getting started
-Choose files or a folder in Encode or Remux. Folder selection includes nested
-folders only when Include subfolders is selected. Choose the output folder,
-prepare and check the actual per-file results before starting. Activity shows
-running operations and saved batches. Settings are available from App menu.
-The app checks which codecs and routes are available with this computer and
-the chosen input. Original files and existing completed outputs are preserved.
-Wait for active work and cancellation to finish before closing the app or
-removing an input or output drive.
+Extract the entire ZIP into a new writable folder and open FFmpeg Encoder.exe.
+Keep the executable and its resources together. Settings and batch history
+live in the data folder beside the executable. This preview leaves the
+installed 0.7 Candidate and its saved settings alone.
+
+Encode
+Add files or choose a folder. Include subfolders is optional. Choose your
+output folder and profile, then inspect the files. Review the selection and
+the output names before starting. Existing files are preserved.
+
+With a compatible NVIDIA GPU, select AV1 and Archive Quality in Encode
+settings. Detail (CQ 30) is the starting point. Try Balanced (32) for a
+smaller archive, or Smaller (36) when space matters more than fine detail.
+Compare a short sample from your own footage. These are starting points,
+and the results depend on the scene. Preset and CQ stay editable. Advanced
+encoding shows the exact video options. To remove the extra Archive options
+and keep those two values, choose Standard. Tested Default resets the profile.
+
+While encoding, the monitor shows the current file, source, output settings
+and measurements. The final size is an estimate until the file is saved.
+Use Set up a new batch to return to the folders, files and settings.
+
+Other tools
+Remux checks files automatically when you choose a source and destination.
+Activity shows running operations and saved batches. Use App menu to change
+interface size, theme, language or defaults, or to see Help and About.
+Allow jobs and cancellations to finish before removing a drive.
 
 Bundled engines and notices
 Electron 44.7.0 and FFmpeg/ffprobe 9.1 are included. No global Node, FFmpeg or

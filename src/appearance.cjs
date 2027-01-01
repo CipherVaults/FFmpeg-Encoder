@@ -27,12 +27,28 @@ function validateTheme(request) {
   return request.theme;
 }
 
+function validateSize(request) {
+  if (!exactData(request, ['interfaceSize']) || !['compact', 'comfortable', 'large', 'extra-large'].includes(request.interfaceSize)) {
+    throw fail('INVALID_APPEARANCE', 'Choose a listed interface size.');
+  }
+  return request.interfaceSize;
+}
+
+// A theme-only preference retains its original bytes and schema until someone
+// chooses a size. A portable profile with both preferences uses schema 2.
+function presentation(theme, interfaceSize) {
+  return interfaceSize === undefined ? { schema: 1, theme } : { schema: 2, theme, interfaceSize };
+}
+
 function decode(record) {
-  if (!exactData(record, ['namespace', 'schema', 'theme'])
-    || record.namespace !== APPEARANCE_NAMESPACE || record.schema !== 1) {
+  const keys = ['namespace', 'schema', 'theme'];
+  const legacy = exactData(record, keys) && record.schema === 1;
+  if (!(legacy || (exactData(record, [...keys, 'interfaceSize']) && record.schema === 2))
+    || record.namespace !== APPEARANCE_NAMESPACE) {
     throw fail('APPEARANCE_SCHEMA', 'Stored appearance uses an invalid or unknown schema.');
   }
-  return validateTheme({ theme: record.theme });
+  return presentation(validateTheme({ theme: record.theme }),
+    legacy ? undefined : validateSize({ interfaceSize: record.interfaceSize }));
 }
 
 const reliable = stat => stat.dev !== 0n && stat.ino !== 0n;
@@ -53,6 +69,7 @@ class AppearanceSettings {
   #directoryIdentity;
   #baseline;
   #theme = 'dark';
+  #interfaceSize;
   #invalid = false;
   #blocked = false;
   #notices = [];
@@ -73,7 +90,7 @@ class AppearanceSettings {
   }
 
   snapshot() {
-    return structuredClone({ schema: 1, theme: this.#theme,
+    return structuredClone({ ...presentation(this.#theme, this.#interfaceSize),
       persistence: this.#persistence, notices: this.#notices });
   }
 
@@ -148,7 +165,9 @@ class AppearanceSettings {
       if (this.#baseline.missing) return;
       try {
         if (this.#baseline.bytes === null) throw fail('APPEARANCE_TOO_LARGE', 'Stored appearance exceeds its size limit.');
-        this.#theme = decode(JSON.parse(this.#baseline.bytes.toString('utf8')));
+        const record = decode(JSON.parse(this.#baseline.bytes.toString('utf8')));
+        this.#theme = record.theme;
+        this.#interfaceSize = record.interfaceSize;
         this.#persistence = { state: 'saved', persisted: true };
       } catch {
         this.#invalid = true;
@@ -169,10 +188,10 @@ class AppearanceSettings {
     return actual;
   }
 
-  async #write(theme) {
+  async #write(theme, interfaceSize) {
     await this.#ensureDirectory(true);
     let current = await this.#checkBaseline();
-    const serialized = JSON.stringify({ namespace: APPEARANCE_NAMESPACE, schema: 1, theme });
+    const serialized = JSON.stringify({ namespace: APPEARANCE_NAMESPACE, ...presentation(theme, interfaceSize) });
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     let handle, temporaryIdentity, archive, renamed = false;
     try {
@@ -272,13 +291,17 @@ class AppearanceSettings {
     }
     // Capture the one allowed data value before yielding. A renderer cannot
     // mutate a queued DTO into paths, processing settings or another theme.
-    const theme = validateTheme(request);
+    const resizing = exactData(request, ['interfaceSize']);
+    const choice = resizing ? validateSize(request) : validateTheme(request);
     const previous = pendingByFile.get(this.filename) || Promise.resolve();
     const operation = previous.then(async () => {
       await this.load();
+      // Resolve the unchanged field after the preceding save settles.
+      const theme = resizing ? this.#theme : choice;
+      const interfaceSize = resizing ? choice : this.#interfaceSize;
       try {
         if (this.#blocked) throw fail('APPEARANCE_UNAVAILABLE', 'Stored appearance is preserved. Reopen to review its identity before saving.');
-        await this.#write(theme);
+        await this.#write(theme, interfaceSize);
       } catch (error) {
         this.#persistence = { state: 'unavailable', persisted: false };
         this.#notice('Appearance was not confirmed saved. The previous theme remains selected for this session.');
@@ -286,6 +309,7 @@ class AppearanceSettings {
       }
       const recovered = this.#invalid;
       this.#theme = theme;
+      this.#interfaceSize = interfaceSize;
       this.#invalid = false;
       this.#notices = recovered ? ['The previous stored appearance was archived before saving this theme.'] : [];
       this.#persistence = { state: 'saved', persisted: true };

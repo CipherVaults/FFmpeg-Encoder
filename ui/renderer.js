@@ -428,8 +428,15 @@
     return chosen;
   }
 
+  const previousOutput = item => isGenerated(item) || automaticEncode() && item.origin?.kind === 'legacy';
   function selectedEarlierOutputs() {
-    return automaticEncode() ? snapshot.items.filter(item => selectedIds.has(item.id) && isGenerated(item)).map(item => item.id) : [];
+    const known = [], possible = [];
+    if (automaticEncode()) for (const item of snapshot.items) {
+      if (!selectedIds.has(item.id)) continue;
+      if (isGenerated(item)) known.push(item.id);
+      else if (item.origin?.kind === 'legacy') possible.push(item.id);
+    }
+    return { known, possible };
   }
   const formatArguments = args => JSON.stringify(args || [], null, 2);
   function formatEncoderOptions(args = []) {
@@ -1691,10 +1698,11 @@
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', t('{count} selected hidden', { count: hiddenSelected }));
     visible('hidden-selected-count', !aggregateSnapshot || hiddenSelected > 0);
-    const earlier = selectedEarlierOutputs();
-    visible('included-outputs', earlier.length > 0);
-    putStatusChange('included-outputs', earlier.length
-      ? t('Previous outputs selected: {count}. Re-encoding may reduce quality.', { count: earlier.length }) : '');
+    const { known, possible } = selectedEarlierOutputs();
+    visible('included-outputs', known.length + possible.length > 0);
+    putStatusChange('included-outputs', possible.length
+      ? t('Previous outputs selected: {known} confirmed, {possible} by filename only. Re-encoding may reduce quality.', { known: known.length, possible: possible.length })
+      : known.length ? t('Previous outputs selected: {count}. Re-encoding may reduce quality.', { count: known.length }) : '');
     byId('start-batch').disabled = !readyForStart || automaticEncode() && (updateEncodeSettings || !settingsValid()) || !selectedIds.size || !snapshot.planId || hasOperationEdits() || remuxTargetChanged();
     const authorizable = new Set((snapshot.items || []).filter(canAuthorize).map(item => item.id));
     byId('select-ready').disabled = !canSelect || !snapshot.planId || hasOperationEdits() || remuxTargetChanged()
@@ -2488,7 +2496,7 @@
   function matchesFilter(item) {
     return batchFilter === 'all' || (batchFilter === 'ready' && item.status === 'ready') || (batchFilter === 'attention' && attentionStatuses.has(item.status))
       || (batchFilter === 'skipped' && item.status === 'skipped')
-      || (batchFilter === 'generated' && isGenerated(item));
+      || (batchFilter === 'generated' && previousOutput(item));
   }
 
   async function authorizeReencode(fileIds, { selectAllReady = false } = {}) {
@@ -3134,8 +3142,8 @@
       if (tbody.children[index] !== entry.row) tbody.insertBefore(entry.row, tbody.children[index] || null);
     }
     const counts = { all: items.length, ready: items.filter(item => item.status === 'ready').length, attention: items.filter(item => attentionStatuses.has(item.status)).length,
-      skipped: items.filter(item => item.status === 'skipped').length, generated: items.filter(isGenerated).length };
-    const filterLabels = { all: 'All', ready: 'Ready', attention: 'Needs attention', skipped: 'Skipped', generated: 'Generated outputs' };
+      skipped: items.filter(item => item.status === 'skipped').length, generated: items.filter(previousOutput).length };
+    const filterLabels = { all: 'All', ready: 'Ready', attention: 'Needs attention', skipped: 'Skipped', generated: automaticEncode() ? 'Previous outputs' : 'Generated outputs' };
     for (const option of byId('batch-filter').options) option.textContent = t('{label} ({count})', { label: t(filterLabels[option.value]), count: counts[option.value] });
     visible('library-filters', Boolean(aggregateSnapshot));
     if (aggregateSnapshot) {
@@ -4601,9 +4609,10 @@
   byId('start-batch').addEventListener('click', () => command(async lane => {
     if (dirty || !selectedIds.size || hasOperationEdits() || remuxTargetChanged()) throw new Error(t('Review the batch, prepare the current target, apply or discard processing edits, and select at least one ready file.'));
     const navigation = workspaceNavigationRevision;
-    const earlier = selectedEarlierOutputs();
+    const { known, possible } = selectedEarlierOutputs();
     applySnapshot(await api.startBatch({ planId: snapshot.planId, fileIds: [...selectedIds],
-      ...(earlier.length ? { reencodeFileIds: earlier } : {}) }));
+      ...(known.length ? { reencodeFileIds: known } : {}),
+      ...(possible.length ? { possibleOutputFileIds: possible } : {}) }));
     if (workspaceNavigationRevision === navigation) {
       activateWorkspace(aggregateSnapshot ? lane : 'jobs');
       if (aggregateSnapshot) byId('monitor-heading').focus();

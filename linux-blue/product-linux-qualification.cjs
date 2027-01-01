@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 215213,
-    "sha256": "e1e274e2fa54e0aa668a490c16eb93948d82038cd55f567bfa67f1819b549e0f"
+    "bytes": 216875,
+    "sha256": "f0b2725f5c3dc4ff3dee3ed1864bddccebaef07936f1cf74169d8f82af2b377a"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -569,16 +569,16 @@ const SOURCE_PINS = {
     "sha256": "48e13b304edf1e87c843cdb2ba5ec2c0f502c41a47597399b53df35d1eacad93"
   },
   "ui/locale-catalog.js": {
-    "bytes": 552159,
-    "sha256": "a751e69841e4f29f339ec3d107bf5ff23deea28c0131d91daf487ea1f9d70a64"
+    "bytes": 553481,
+    "sha256": "0ceea505faa118e47998355fb96479386580c5ca660778b954eea7802756a87f"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 311161,
-    "sha256": "0a91d29b0d62ba1202085e5a206fdebadb6ba0dc87eeca079c6e0d7eb5c11b7e"
+    "bytes": 311789,
+    "sha256": "15bdb49389f8972e52acf2f1bb68667ae3d3efb2785d53f8b48678ec3e22e9f5"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,

@@ -2387,6 +2387,27 @@ test('Windows Encode respects Clear for later arrivals and returns to the folder
   assert.equal(h.calls.some(c => c.name === 'startBatch'), false);
 });
 
+test('Windows Encode discloses name-only candidates and sends only the picked members of both groups', async () => {
+  const { api, items } = autoEncodeFixture();
+  items[2] = { ...items[2], status: 'ready', origin: { kind: 'legacy' } };
+  const h = await harness(api);
+  const by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  assert.equal(by('selected-count').textContent, '3 selected · 6 found');
+  assert.equal(by('library-filter-generated').textContent, 'Previous outputs (2)');
+  assert.match(by('included-outputs').textContent, /1 confirmed, 1 by filename only/);
+  await by('library-filter-generated').click();
+  assert.match(by('batch-items').textContent, /Possible previous output/);
+  const prior = [...by('batch-items').querySelectorAll('[data-testid="encode-file"]')].find(el => el.dataset.fileId === items[1].id);
+  prior.checked = false;
+  await prior.emit('change');
+  assert.match(by('included-outputs').textContent, /0 confirmed, 1 by filename only/);
+  await by('start-batch').click();
+  assert.deepEqual(h.calls.find(c => c.name === 'startBatch').args[0],
+    { planId: 'plan3', fileIds: [items[0].id, items[2].id], possibleOutputFileIds: [items[2].id] });
+});
+
 function autoEncodeFixture() {
   const id = n => '11345678-1234-4234-8234-123456789ab' + n;
   const items = ['ready', 'ready', 'skipped', 'unsupported', 'conflict', 'conflict'].map((status, n) => ({

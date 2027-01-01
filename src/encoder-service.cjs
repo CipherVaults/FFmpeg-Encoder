@@ -1045,7 +1045,7 @@ class EncoderService extends EventEmitter {
     this.emitState();
   }
 
-  async prepareItem(item, { input, output, settings, profile, caps, signal, owner }) {
+  async prepareItem(item, { input, output, settings, profile, caps, signal, owner, settingsOnly = false }) {
     const progress = this.state.preparation;
     notCancelled(signal);
     progress.active++;
@@ -1092,9 +1092,22 @@ class EncoderService extends EventEmitter {
       if (baseline.error) throw fail('UNSAFE_SOURCE', baseline.error);
       // These facts live only for this input selection. They are never a
       // prepared command, a permission or a substitute for Start's checks.
-      const { identity, reusable, reason } = previous
-        ? { identity: await readSourceIdentity(file, { signal }), reusable: false }
-        : await this.identifyForInspection(file, signal, { cacheLookupOnly: preparedPlan.operation === 'remux' });
+      let identity, reusable = false, reason;
+      if (settingsOnly && previous?.inspection) {
+        // This is a new recipe for the same draft. Keep the fingerprint
+        // captured at intake, never issue a new one from a file stamp.
+        // Execution still samples the file and probes current provenance.
+        assertIdentityMatches(previous.identity, await readFileStamp(file), {
+          stage: 'before-settings-edit', message: 'Source identity changed after inspection.',
+        });
+        identity = previous.identity;
+        fromDraft = true;
+      } else if (previous) {
+        identity = await readSourceIdentity(file, { signal });
+        fromDraft = sameIdentity(previous.identity, identity);
+      } else {
+        ({ identity, reusable, reason } = await this.identifyForInspection(file, signal, { cacheLookupOnly: preparedPlan.operation === 'remux' }));
+      }
       assertIdentityMatches(baseline.identity, identity, { stage: 'after-directory-snapshot', message: 'Source identity changed after the directory snapshot.' });
       notCancelled(signal);
       if (reason) progress.notice ||= preparedPlan.operation === 'native-encode' ? NATIVE_MESSAGES.NATIVE_FILE_INSPECTION_REUSE_UNAVAILABLE
@@ -1102,7 +1115,6 @@ class EncoderService extends EventEmitter {
       if (standaloneMp3 && BigInt(identity.size) > BigInt(MAX_MP3_SOURCE_BYTES)) {
         throw fail('MP3_WITNESS_LIMIT', 'The MP3 source exceeds the bounded complete-read limit.');
       }
-      fromDraft = Boolean(previous && sameIdentity(previous.identity, identity));
       let inspection = fromDraft ? previous.inspection
         : reusable && !standaloneMp3 ? await this.inspectionCache.lookup(identity) : null;
       let probe = inspection?.probe || (fromDraft ? previous.probe : null);
@@ -1139,7 +1151,9 @@ class EncoderService extends EventEmitter {
           ? 'Historical filename evidence only; exact generation details are unknown.' : 'No application-generated provenance was detected.' };
         item.reencodeAuthorized = false;
       }
-      if (item.origin.kind === 'legacy') {
+      // Windows Encode can select an unmarked file under its real, uncertain
+      // origin. It never needs a false assertion that this is an original.
+      if (item.origin.kind === 'legacy' && !preparedPlan.encodeFacts) {
         const override = this.plan.overrides.get(item.id);
         if (!override || !sameIdentity(override, identity)) {
           item.status = 'ambiguous';
@@ -1716,9 +1730,9 @@ class EncoderService extends EventEmitter {
     plan.encodingSettingsStale = false; this.state.encodingSettingsStale = false;
     const profile = catalogProfile(settings.profileId);
     for (const item of this.state.items) item.outputName = this.plan.unsupportedPicked?.has(item.name) ? '' : encodeOutputName(path.basename(item.name), profile.suffix);
-    return this.reprepareDraft();
+    return this.reprepareDraft({ settingsOnly: Boolean(plan.encodeFacts) });
   }
-  async reprepareDraft({ remuxDecisions = null, remuxAudioChoices = null, encodePreservationDecisions = null } = {}) {
+  async reprepareDraft({ remuxDecisions = null, remuxAudioChoices = null, encodePreservationDecisions = null, settingsOnly = false } = {}) {
     // Meaningful edits start a new prepared authority. Reuse evidence through
     // the ordinary cache, but never reuse a generated-source/omission grant.
     // The original source reservation remains protected throughout this draft.
@@ -1759,7 +1773,7 @@ class EncoderService extends EventEmitter {
     const receiptIds = { batchId: this.state.batchId, planId: this.plan.id };
     const context = { input: { path: this.plan.input }, output: { path: this.plan.output }, settings: this.plan.settings,
       profile: this.plan.operation === 'remux' ? null : catalogProfile(this.plan.settings.profileId), caps: this.capabilityResult,
-      signal, owner: this.state.batchId };
+      signal, owner: this.state.batchId, settingsOnly };
     this.taskPromise = (async () => {
       try {
         await this.recordIncident({ ...receiptIds, stage: 'preparation', reason: 'DRAFT_REPREPARATION_STARTED', context: { draftRevision: this.state.operationDraft.revision } });
@@ -2083,14 +2097,15 @@ class EncoderService extends EventEmitter {
   }
 
   startBatch(request) {
-    const includePrevious = Boolean(this.plan?.encodeFacts) && Object.hasOwn(request || {}, 'reencodeFileIds');
-    objectKeys(request, includePrevious ? ['planId', 'fileIds', 'reencodeFileIds'] : ['planId', 'fileIds']);
+    const optional = this.plan?.encodeFacts
+      ? ['reencodeFileIds', 'possibleOutputFileIds'].filter(key => Object.hasOwn(request || {}, key)) : [];
+    objectKeys(request, ['planId', 'fileIds', ...optional]);
     this.requireIdle();
     if (!this.plan || this.state.phase !== 'ready' || id(request.planId) !== this.plan.id) throw fail('STALE_PLAN', 'Prepare a new batch before starting.');
     if (!Array.isArray(request.fileIds) || !request.fileIds.length || request.fileIds.length > this.state.items.length) throw fail('INVALID_SELECTION', 'Select at least one ready input.');
     const selected = new Set(request.fileIds.map(id));
     if (selected.size !== request.fileIds.length) throw fail('INVALID_SELECTION', 'Duplicate file identifiers are not allowed.');
-    const previous = new Map();
+    const previous = new Map(), possible = new Map();
     const names = new Set();
     for (const fileId of selected) {
       const item = this.state.items.find(entry => entry.id === fileId);
@@ -2099,6 +2114,11 @@ class EncoderService extends EventEmitter {
       if (this.plan.encodeFacts && item.origin?.kind === 'generated') {
         if (!entry?.sourceOutputId || !entry.fingerprint) throw fail('GENERATED_SOURCE', 'The previous output could not be verified.');
         previous.set(fileId, { item, entry });
+      } else if (this.plan.encodeFacts && item.origin?.kind === 'legacy') {
+        if (!entry?.fingerprint || entry.sourceOutputId || entry.overridden || !historicalSuffix(item.name)) {
+          throw fail('GENERATED_SOURCE', 'The possible previous output changed. Review the selected files.');
+        }
+        possible.set(fileId, { item, entry });
       }
       if (VENDOR_PROFILES.some(profile => profile.id === this.plan.settings?.profileId)) {
         vendorGuard('start-entry', Boolean(entry?.vendor), 'INVALID_PLAN');
@@ -2116,9 +2136,12 @@ class EncoderService extends EventEmitter {
     }
     // One deliberate Start covers exactly the displayed previous outputs.
     // Validate the full set before granting anything or freezing the queue.
-    const acknowledged = includePrevious ? request.reencodeFileIds : [];
-    if (!Array.isArray(acknowledged) || acknowledged.length !== previous.size
-      || new Set(acknowledged).size !== previous.size || !Array.from(acknowledged).every(fileId => previous.has(fileId))) {
+    const matches = (key, group) => {
+      const ids = optional.includes(key) ? request[key] : [];
+      return Array.isArray(ids) && ids.length === group.size && new Set(ids).size === group.size
+        && Array.from(ids).every(fileId => group.has(fileId));
+    };
+    if (!matches('reencodeFileIds', previous) || !matches('possibleOutputFileIds', possible)) {
       throw fail('GENERATED_SOURCE', 'The previous outputs do not match the current selection. Review the selected files.');
     }
     this.requireNativeStart(selected);
@@ -2131,7 +2154,7 @@ class EncoderService extends EventEmitter {
       this.plan.queueOperationSnapshot = this.plan.draft.freezeForQueue({ draftId: draft.id, revision: draft.revision, fileIds: [...selected] });
       this.state.operationDraft = this.plan.draft.snapshot();
     }
-    for (const [fileId, { item, entry }] of previous) {
+    for (const [fileId, { item, entry }] of [...previous, ...possible]) {
       this.plan.reencodeAuthorizations.set(fileId, entry.fingerprint);
       entry.reencodeAuthorized = true;
       item.reencodeAuthorized = true;
@@ -2373,8 +2396,12 @@ class EncoderService extends EventEmitter {
           const currentIndexed = await this.provenanceJournal.lookupIdentity(entry.fingerprint);
           const generated = currentMarker.kind === 'generated' || Boolean(currentIndexed);
           if (entry.reencodeAuthorized) {
-            if (currentMarker.kind === 'suspicious' || !generated || (currentMarker.outputId || currentIndexed?.outputId) !== entry.sourceOutputId
-                || !sameIdentity(this.plan.reencodeAuthorizations.get(item.id), entry.fingerprint)) {
+            // Never let evidence switch groups between selection and execution.
+            const nameOnly = this.plan.encodeFacts && item.origin?.kind === 'legacy';
+            const stillMatches = nameOnly
+              ? currentMarker.kind === 'unmarked' && !currentIndexed && !entry.sourceOutputId && historicalSuffix(item.name)
+              : currentMarker.kind !== 'suspicious' && generated && (currentMarker.outputId || currentIndexed?.outputId) === entry.sourceOutputId;
+            if (!stillMatches || !sameIdentity(this.plan.reencodeAuthorizations.get(item.id), entry.fingerprint)) {
               throw fail('GENERATED_SOURCE', 'The explicit re-encode authorization no longer matches this generated output. Prepare again.');
             }
           } else if (currentMarker.kind !== 'unmarked' || currentIndexed) {

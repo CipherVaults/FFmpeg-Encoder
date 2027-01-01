@@ -365,6 +365,68 @@ test('runtime identity is a main-supplied constructor field and existing mocks d
   assert.equal((await candidate.prepare()).items[0].status, 'ready');
 });
 
+test('Windows Encode accepts filename-only outputs as a distinct selection without declaring them original', async t => {
+  const marker = createOutputId();
+  const h = await harness(t, { backgroundEncode: true, names: ['marked.mkv', 'old_H265-CPU.mkv', 'bad_H265-CPU.mkv'],
+    inspectResult: file => file.endsWith('marked.mkv') ? generatedInspection(marker)
+      : file.endsWith('bad_H265-CPU.mkv') ? generatedInspection('broken') : inspection() });
+  const batch = await h.prepare();
+  const known = batch.items.find(item => item.origin.kind === 'generated');
+  const possible = batch.items.find(item => item.origin.kind === 'legacy');
+  const bad = batch.items.find(item => item.origin.kind === 'suspicious');
+  assert.equal(possible.status, 'ready');
+  assert.equal(possible.origin.previousGeneration, undefined);
+  assert.equal(bad.status, 'provenance-issue');
+  assert.equal(h.service.plan.overrides.size, 0);
+  const req = { planId: batch.planId, fileIds: [known.id, possible.id], reencodeFileIds: [known.id], possibleOutputFileIds: [possible.id] };
+  for (const change of [{ possibleOutputFileIds: [] }, { possibleOutputFileIds: [possible.id, possible.id] },
+    { reencodeFileIds: [possible.id], possibleOutputFileIds: [known.id] }, { possibleOutputFileIds: [bad.id] },
+    { possibleOutputFileIds: 'all' }, { possibleOutputFileIds: new Array(1) }]) {
+    assert.throws(() => h.service.startBatch({ ...req, ...change }), { code: 'GENERATED_SOURCE' });
+    assert.equal(h.service.plan.reencodeAuthorizations.size, 0);
+  }
+  h.service.startBatch(req);
+  await h.service.taskPromise;
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.service.snapshot().items.find(item => item.id === possible.id).status, 'success');
+  assert.equal(h.service.plan.overrides.size, 0);
+  assert.equal(h.service.plan.reencodeAuthorizations.size, 0);
+});
+
+test('Windows Encode invalidates a filename-only choice if a real output marker appears', async t => {
+  let marked = false;
+  const h = await harness(t, { backgroundEncode: true, names: ['video_H264-Nvidia-GPU.mkv'],
+    inspectResult: () => marked ? generatedInspection(createOutputId()) : inspection() });
+  const batch = await h.prepare();
+  const ids = [batch.items[0].id];
+  marked = true;
+  h.service.startBatch({ planId: batch.planId, fileIds: ids, possibleOutputFileIds: ids });
+  await h.service.taskPromise;
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.service.snapshot().items[0].reasonCode, 'GENERATED_SOURCE');
+});
+
+test('Windows Encode edits retain the intake fingerprint, reject changed stamps and read the file at execution', async t => {
+  const h = await harness(t, { backgroundEncode: true, names: ['a.mp4', 'b.mp4'] });
+  const prepared = await h.prepare();
+  const first = prepared.items[0].id, file = path.join(h.input, 'a.mp4');
+  const fingerprint = h.service.plan.entries.get(first).fingerprint;
+  const open = t.mock.method(fs, 'open');
+  const sampled = () => open.mock.calls.filter(call => call.arguments[0] === file).length;
+  await fs.appendFile(path.join(h.input, 'b.mp4'), 'content edit');
+  const next = await h.service.reprepareEncodingSettings({ planId: prepared.planId, draftId: prepared.operationDraft.id,
+    revision: prepared.operationDraft.revision, settings: { profileId: 'h264-cpu', preset: 'slow', quality: 23 } });
+  assert.equal(next.items[0].status, 'ready');
+  assert.equal(next.items[1].reasonCode, 'INPUT_CHANGED');
+  assert.equal(sampled(), 0);
+  assert.equal(h.service.plan.entries.get(first).fingerprint, fingerprint);
+  assert.equal(h.inspections.length, 2);
+  const finished = await h.finish(next);
+  assert.equal(finished.items[0].status, 'success');
+  assert.ok(sampled() > 0);
+  assert.equal(h.calls.length, 1);
+});
+
 test('Windows Encode expands a folder without reinspecting unchanged sources or auto-resolving duplicate names', async t => {
   const h = await harness(t, { backgroundEncode: true, names: ['one.mp4','two.mp4'] });
   const sub = path.join(h.input, 'other');

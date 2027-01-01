@@ -1337,6 +1337,17 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     color: var(--orange); background: var(--desk-tint); border-color: var(--orange); font-weight: 650; opacity: 1;
   }
   .archive-actions button:disabled:not([aria-pressed="true"]) { opacity: .67; }
+  #archive-target { margin-inline-start: auto; color: var(--text); font: 550 .86rem var(--desk-number); }
+  #restore-archive { min-height: 1.7rem; padding: .12rem .38rem; margin-inline-start: auto; font-size: .8rem; }
+  #archive-presets[data-direct="true"] {
+    grid-template-columns: auto minmax(0,1fr);
+    #clear-recipe { padding-inline: .65rem; }
+    #clear-recipe[hidden] + #archive-quality {
+      grid-column: 1/-1;
+      &:enabled { font-weight: 600; border-color: var(--orange); color: var(--orange); }
+      &:enabled:hover { background: var(--desk-tint); }
+    }
+  }
   #archive-quick { grid-template-columns: repeat(3,minmax(0,1fr)); margin-block-start: .22rem; }
   #av1-standard-quick { grid-template-columns: repeat(2,minmax(0,1fr)); margin-block-start: .22rem; }
   :is(#archive-quick,#av1-standard-quick) button { min-height: 2rem; padding: .25rem .28rem; font-size: .83rem; }
@@ -2086,6 +2097,16 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     .control-help { flex: none; }
   }
   #batch-panel #attention-warning { margin: 0; font-size: .81rem; }
+  &[data-intake="true"] :is(#activity-message,#effective-settings) { display: none; }
+  #encode-intake {
+    display: flex; align-items: center; gap: .9rem;
+    padding-block: .34rem; font-size: .92rem; font-variant-numeric: tabular-nums;
+    & > div { flex: 1 1 auto; min-inline-size: 0; }
+    progress { display: block; inline-size: 100%; height: .36rem; margin-block-start: .3rem; }
+    button { flex: none; }
+  }
+  #batch-panel #included-outputs { color: var(--text); font-size: .88rem; margin: 0 0 .42rem; }
+  #included-outputs:not([hidden]) + #prepared-readiness { display: none; }
   #batch-panel #operation-unsaved-notice {
     display: flex; align-items: center; justify-content: space-between; gap: .5rem;
     margin: 0; border: 0; border-inline-start: 2px solid var(--warning-accent); padding-inline: .65rem 0;

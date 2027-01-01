@@ -258,7 +258,8 @@ async function createWindow() {
   const outputAccess = new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) });
   const common = { ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, runtimeIdentity, stateDir, outputAccess, workspaceStorage };
   const encode = new EncoderService({ ...common, ...controls, run: encodeRun, operationStorage: sharedEvidence,
-    ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities, batchResults: true });
+    ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities, batchResults: true,
+    backgroundEncode: process.platform === 'win32' });
   batchResults = encode.batchResults;
   const remux = new EncoderService({ ...common, ...createOperationControls({ runtime, stateDir, run: remuxRun }), run: remuxRun, operationStorage: sharedEvidence,
     preferences: encode.preferences, rememberFolders: false, appSettings: encode.appSettings, diagnostics: encode.diagnostics, batchResults,

@@ -46,7 +46,7 @@ function inspection() {
   };
 }
 
-async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, runtimeIdentity, ordinaryJobGuard, workspaceStorage, batchResults = null } = {}) {
+async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, runtimeIdentity, ordinaryJobGuard, workspaceStorage, backgroundEncode = false, batchResults = null } = {}) {
   await fs.mkdir(artifactParent, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifactParent, 'run-'));
   const input = path.join(root, 'input');
@@ -71,7 +71,7 @@ async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, ver
   let active = 0;
   let maximumActive = 0;
   const service = new EncoderService({
-    ordinaryJobGuard, workspaceStorage, batchResults, ffmpeg: 'injected-ffmpeg', ffprobe: 'injected-ffprobe', stateDir, inspectionWorkers: 1, runtimeIdentity,
+    ordinaryJobGuard, workspaceStorage, backgroundEncode, batchResults, ffmpeg: 'injected-ffmpeg', ffprobe: 'injected-ffprobe', stateDir, inspectionWorkers: 1, runtimeIdentity,
     storageEligibility: { check: async () => ({ eligible, reason: eligible ? null : 'Injected unsupported storage.' }) },
     capabilities: async () => ({
       profiles: PROFILES.map((profile) => ({ ...profile, available: true, supportedBitDepths: [8, 10] })),
@@ -363,6 +363,105 @@ test('runtime identity is a main-supplied constructor field and existing mocks d
   const candidate = await harness(t, { names: ['a.mp4'], runtimeIdentity });
   assert.equal(candidate.service.runtimeIdentity, runtimeIdentity);
   assert.equal((await candidate.prepare()).items[0].status, 'ready');
+});
+
+test('Windows Encode expands a folder without reinspecting unchanged sources or auto-resolving duplicate names', async t => {
+  const h = await harness(t, { backgroundEncode: true, names: ['one.mp4','two.mp4'] });
+  const sub = path.join(h.input, 'other');
+  await fs.mkdir(sub);
+  await fs.writeFile(path.join(sub, 'one.mp4'), 'Another source');
+  const top = await h.prepare();
+  assert.equal(top.items.length, 2);
+  const expanded = await h.service.prepareBatch({ ...h.request, includeSubfolders: true });
+  assert.equal(expanded.items.length, 3);
+  assert.equal(expanded.preparation.reused, 2);
+  assert.equal(h.inspections.length, 3);
+  assert.equal(expanded.items.filter(item => item.status === 'conflict').length, 2);
+  assert.equal(expanded.items.find(item => item.name === 'two.mp4').status, 'ready');
+  await fs.appendFile(path.join(h.input, 'two.mp4'), ' changed');
+  const topAgain = await h.prepare();
+  assert.equal(topAgain.preparation.reused, 1);
+  assert.equal(h.inspections.length, 4);
+  assert.ok(h.inspections.at(-1).endsWith('two.mp4'));
+  assert.equal(h.calls.length, 0);
+});
+
+test('Windows Encode inspects previous outputs once, then reuses the facts across edits without granting Start', async t => {
+  const priorId = createOutputId();
+  const h = await harness(t, { backgroundEncode: true, names: ['capture.mp4', 'prior.mkv'],
+    inspectResult: file => file.endsWith('prior.mkv') ? generatedInspection(priorId) : inspection() });
+  const before = await h.prepare();
+  assert.equal(before.backgroundEncode, true);
+  assert.deepEqual(before.items.map(item => item.status), ['ready', 'ready']);
+  assert.equal(h.inspections.length, 2);
+  assert.equal(h.service.plan.reencodeAuthorizations.size, 0);
+  const settings = { profileId: 'h264-cpu', preset: 'slow', quality: 21 };
+  await h.service.saveSettings(settings);
+  const stale = h.service.snapshot();
+  const next = await h.service.reprepareEncodingSettings({ planId: stale.planId, draftId: stale.operationDraft.id,
+    revision: stale.operationDraft.revision, settings, batchOverrides: { resolution: 'source' } });
+  assert.equal(next.preparation.inspected, 0);
+  assert.equal(next.preparation.reused, 2);
+  assert.equal(h.inspections.length, 2);
+  assert.notEqual(next.items[0].outputName, before.items[0].outputName);
+  const [original, prior] = next.items;
+  assert.equal(prior.origin.kind, 'generated');
+  assert.equal(prior.reencodeAuthorized, false);
+  assert.equal(prior.status, 'ready');
+  const request = { planId: next.planId, fileIds: [original.id, prior.id] };
+  assert.throws(() => h.service.startBatch({ ...request, planId: before.planId }), { code: 'STALE_PLAN' });
+  assert.throws(() => h.service.startBatch(request), { code: 'GENERATED_SOURCE' });
+  for (const reencodeFileIds of [[], [original.id], [prior.id, prior.id], [randomUUID()], Array(1), 'all']) {
+    assert.throws(() => h.service.startBatch({ ...request, reencodeFileIds }), { code: 'GENERATED_SOURCE' });
+    assert.equal(h.service.plan.reencodeAuthorizations.size, 0);
+  }
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.inspections.length, 2);
+  const running = h.service.startBatch({ ...request, reencodeFileIds: [prior.id] });
+  assert.equal(running.items[1].reencodeAuthorized, true);
+  await h.service.taskPromise;
+  assert.equal(h.calls.length, 2);
+  assert.deepEqual(h.service.snapshot().items.map(item => item.status), ['success', 'success']);
+  assert.equal(h.service.snapshot().items[1].reencodeAuthorized, false);
+});
+
+test('Windows Encode keeps prior-output collisions, invalid markers and changed sources out of a batch', async t => {
+  const id = createOutputId();
+  const h = await harness(t, { backgroundEncode: true, names: ['a.mkv','b.mkv','bad.mkv','other.mp4'],
+    inspectResult: file => file.endsWith('bad.mkv') ? generatedInspection('bad-marker')
+      : file.endsWith('.mkv') ? generatedInspection(id) : inspection() });
+  const first = await h.prepare();
+  const output = path.join(h.root, 'different');
+  await fs.mkdir(output);
+  const collision = path.join(output, first.items[0].outputName);
+  await fs.writeFile(collision, 'Existing output');
+  const nextFolder = await h.service.registerFolder(output, 'output');
+  const next = await h.service.prepareBatch({ ...h.request, outputFolderId: nextFolder.id });
+  assert.equal(next.items.find(item => item.name === 'a.mkv').status, 'skipped');
+  assert.equal(next.items.find(item => item.name === 'bad.mkv').status, 'provenance-issue');
+  assert.equal(h.inspections.length, 4, 'changing just the destination does not probe invalid markers a second time');
+  const changed = next.items.find(item => item.name === 'b.mkv');
+  await fs.appendFile(path.join(h.input, changed.name), 'new content');
+  h.service.startBatch({ planId: next.planId, fileIds: [changed.id], reencodeFileIds: [changed.id] });
+  await h.service.taskPromise;
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.service.snapshot().items.find(item => item.id === changed.id).status, 'failed');
+  assert.equal(await fs.readFile(collision, 'utf8'), 'Existing output');
+});
+
+test('Windows Encode rejects changed provenance at Start and never reuses approval for the next draft', async t => {
+  let marker = createOutputId();
+  const h = await harness(t, { backgroundEncode: true, names: ['prior.mkv'], inspectResult: () => generatedInspection(marker) });
+  const initial = await h.prepare();
+  marker = createOutputId();
+  const fileIds = [initial.items[0].id];
+  h.service.startBatch({ planId: initial.planId, fileIds, reencodeFileIds: fileIds });
+  await h.service.taskPromise;
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.service.snapshot().items[0].reasonCode, 'GENERATED_SOURCE');
+  const current = await h.prepare();
+  assert.equal(current.items[0].reencodeAuthorized, false);
+  assert.throws(() => h.service.startBatch({ planId: current.planId, fileIds: [current.items[0].id] }), { code: 'GENERATED_SOURCE' });
 });
 
 test('meaningful operation edits expire generated-source grants and never make filtering into authority', async t => {

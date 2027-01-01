@@ -60,6 +60,11 @@ jobs:
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
           node --test --test-name-pattern='Select all eligible|regular Remux automatically|coordinated workbench keeps|Encode progress and new-batch setup|Archive Quality stays separately editable|normal close drains a pending' tests/ui-workbench.test.cjs tests/main-lifecycle.test.cjs
+      - name: Check automatic Encode inspection and previous-output selection
+        if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
+        run: >-
+          node --test --test-name-pattern='^Windows Encode '
+          tests/ui-workbench.test.cjs tests/encoder-service.test.cjs
       - name: Check subtitle range disclosure and scratch storage admission
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-

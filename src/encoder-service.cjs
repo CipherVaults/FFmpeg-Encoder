@@ -230,7 +230,7 @@ class EncoderService extends EventEmitter {
     operationQualifications = null, operationEvidenceBudget = null, operationEnvironment = null, operationDeadlineMs = 120000,
     operationRuntime = null, operationStorage = null, operationTelemetry = false, usesProportionalEncodeBudget = null,
     remuxOperations = null, hdrOperations = null, encodePreservationOperations = null,
-    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null, workspaceStorage = null, rememberFolders = true }) {
+    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null, workspaceStorage = null, rememberFolders = true, backgroundEncode = false }) {
     super();
     if (![1, 2].includes(inspectionWorkers)) throw new TypeError('Inspection workers must be one or two.');
     // Main composes native file controls once (record 37). Only tests may pass
@@ -244,6 +244,7 @@ class EncoderService extends EventEmitter {
     this.ordinaryJobGuard = ordinaryJobGuard;
     this.workspaceStorage = workspaceStorage;
     this.rememberFolders = rememberFolders;
+    this.backgroundEncode = backgroundEncode === true;
     this.vendorAdapters = vendorAdapters;
     this.inspectionWorkers = inspectionWorkers;
     this.folders = new Map();
@@ -464,7 +465,7 @@ class EncoderService extends EventEmitter {
       const snapshotItem = vendor ? vendorPublicItem(item) : item;
       return withPreparedSourceSize(snapshotItem, this.plan?.entries?.get(item.id));
     });
-    return clone({ ...this.state, items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
+    return clone({ ...this.state, ...(this.backgroundEncode ? { backgroundEncode: true } : {}), items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
   }
   emitState() {
     this.state.revision++;
@@ -586,12 +587,12 @@ class EncoderService extends EventEmitter {
     if (!this.nativeOperation || !['native-checking', 'cancelling'].includes(this.state.phase)) throw fail('NATIVE_MEDIA_ADMISSION_REFUSED', 'Only the current native operation may retain initialization evidence.');
     return retainNativeInitialization({ store: await this.operationStore(), report });
   }
-  begin(phase, queuedFileIds = []) {
+  begin(phase, queuedFileIds = [], preparation = null) {
     this.controller = new AbortController();
     this.preparationFailure = null;
     this.startedAt = Date.now();
     this.finishedAt = 0;
-    this.state = { ...this.state, phase, batchId: randomUUID(), queuedFileIds, progress: null, preparation: null, error: null };
+    this.state = { ...this.state, phase, batchId: randomUUID(), queuedFileIds, progress: null, preparation, error: null };
     this.emitState();
     return this.controller.signal;
   }
@@ -691,6 +692,12 @@ class EncoderService extends EventEmitter {
       this.folders.set(token, { path: canonical, role });
       this.rememberedFolders[role] = { id: token, path: canonical, available: true };
       if (this.rememberFolders) await this.preferences.rememberFolder(role, canonical);
+      // Changing just the destination keeps facts for the same input token.
+      // A new plan will still reserve names and validate the source identities.
+      if (role === 'input') this.pendingEncodeFacts = null;
+      else if (this.plan?.encodeFacts && this.state.phase === 'ready') {
+        this.pendingEncodeFacts = { input: this.plan.encodeInput, facts: this.plan.encodeFacts };
+      }
       this.invalidatePlan();
       await this.finishRemuxPreparationResources();
       return { id: token, path: canonical };
@@ -706,6 +713,7 @@ class EncoderService extends EventEmitter {
       this.folders.set(token, { ...selection, role: 'input' });
       const input = { id: token, path: selection.path, kind: 'files', count: selection.files.length };
       this.rememberedFolders.input = { ...input, available: true };
+      this.pendingEncodeFacts = null;
       this.invalidatePlan();
       await this.finishRemuxPreparationResources();
       return input;
@@ -1026,6 +1034,17 @@ class EncoderService extends EventEmitter {
       : this.plan.overrides.has(item.id) ? 'Explicitly treated as original for this plan only.' : '' });
   }
 
+  emitInspectionProgress() {
+    // A progress event clones both workspaces. Coalesce stages, never final
+    // snapshots, to keep the file list responsive on a large cached folder.
+    if (this.plan?.encodeFacts) {
+      const now = performance.now();
+      if (this.state.preparation.updatingSettings || now < this.plan.nextProgress) return;
+      this.plan.nextProgress = now + 120;
+    }
+    this.emitState();
+  }
+
   async prepareItem(item, { input, output, settings, profile, caps, signal, owner }) {
     const progress = this.state.preparation;
     notCancelled(signal);
@@ -1033,7 +1052,7 @@ class EncoderService extends EventEmitter {
     Object.assign(progress, { fileId: item.id, stage: 'identity', window: null });
     const worker = { fileId: item.id, stage: 'identity', window: null };
     progress.workers.push(worker);
-    this.emitState();
+    this.emitInspectionProgress();
     const file = path.join(input.path, item.name);
     const preparedPlan = this.plan;
     const inspectionOnly = preparedPlan.inspectionOnly?.has(item.name);
@@ -1045,11 +1064,13 @@ class EncoderService extends EventEmitter {
     let destination = inspectionOnly || unsupportedPicked ? null : path.join(output.path, item.outputName);
     if (this.plan.draft) item.operationRequest = this.plan.draft.fileRequest(item.id);
     let inspectionDiagnostic, nativePrivate = null, pendingPreparedReady = null;
+    const previous = preparedPlan.encodeFacts?.get(file);
+    let fromDraft = false;
     const onStage = detail => {
       if (signal.aborted || owner !== this.state.batchId || this.state.phase !== 'preparing') return;
       Object.assign(progress, { fileId: item.id, stage: detail.stage, window: detail.window || null });
       Object.assign(worker, { stage: detail.stage, window: detail.window || null });
-      this.emitState();
+      this.emitInspectionProgress();
     };
     try {
       if (unsupportedPicked) {
@@ -1069,7 +1090,11 @@ class EncoderService extends EventEmitter {
         return;
       }
       if (baseline.error) throw fail('UNSAFE_SOURCE', baseline.error);
-      const { identity, reusable, reason } = await this.identifyForInspection(file, signal, { cacheLookupOnly: preparedPlan.operation === 'remux' });
+      // These facts live only for this input selection. They are never a
+      // prepared command, a permission or a substitute for Start's checks.
+      const { identity, reusable, reason } = previous
+        ? { identity: await readSourceIdentity(file, { signal }), reusable: false }
+        : await this.identifyForInspection(file, signal, { cacheLookupOnly: preparedPlan.operation === 'remux' });
       assertIdentityMatches(baseline.identity, identity, { stage: 'after-directory-snapshot', message: 'Source identity changed after the directory snapshot.' });
       notCancelled(signal);
       if (reason) progress.notice ||= preparedPlan.operation === 'native-encode' ? NATIVE_MESSAGES.NATIVE_FILE_INSPECTION_REUSE_UNAVAILABLE
@@ -1077,14 +1102,19 @@ class EncoderService extends EventEmitter {
       if (standaloneMp3 && BigInt(identity.size) > BigInt(MAX_MP3_SOURCE_BYTES)) {
         throw fail('MP3_WITNESS_LIMIT', 'The MP3 source exceeds the bounded complete-read limit.');
       }
-      let inspection = reusable && !standaloneMp3 ? await this.inspectionCache.lookup(identity) : null;
-      let probe = inspection?.probe;
+      fromDraft = Boolean(previous && sameIdentity(previous.identity, identity));
+      let inspection = fromDraft ? previous.inspection
+        : reusable && !standaloneMp3 ? await this.inspectionCache.lookup(identity) : null;
+      let probe = inspection?.probe || (fromDraft ? previous.probe : null);
       item.inspectionMethod = inspection ? 'reused' : 'fresh';
-      if (inspection) { onStage({ stage: 'reused' }); progress.reused++; }
+      if (probe) { onStage({ stage: 'reused' }); progress.reused++; }
       else if (this.inspect === inspectInput) probe = await inspectMetadata(file, { ffprobe: this.ffprobe, signal, run: this.run, onStage, remux: preparedPlan.operation === 'remux', standaloneMp3, recognizeGeneratedMp3 });
       else { inspection = await this.inspect(file, { ffprobe: this.ffprobe, signal, run: this.run, onStage }); probe = inspection.probe; }
       notCancelled(signal);
       assertIdentityMatches(identity, await readFileStamp(file), { stage: 'after-metadata-inspection', message: 'Source identity changed during metadata inspection.' });
+      // Keep metadata for an ambiguous or invalid marker too. This cannot
+      // admit the file. A later explicit choice still needs frame evidence.
+      if (preparedPlan.encodeFacts && !fromDraft) preparedPlan.encodeFacts.set(file, { identity, probe, inspection });
       const marker = classifyMarker(probe);
       const indexed = marker.kind !== 'suspicious' ? await this.provenanceJournal.lookupIdentity(identity) : null;
       if (marker.kind !== 'unmarked' || indexed) {
@@ -1096,7 +1126,9 @@ class EncoderService extends EventEmitter {
           ...(marker.descriptionNotice ? { descriptionNotice: marker.descriptionNotice } : {}) };
         const authorized = this.plan.reencodeAuthorizations.get(item.id);
         item.reencodeAuthorized = kind === 'generated' && Boolean(authorized && sameIdentity(authorized, identity));
-        if (!item.reencodeAuthorized) {
+        // A known output can be evaluated with the rest of the folder.
+        // Only the exact Start selection can authorize its use as a source.
+        if (!item.reencodeAuthorized && !(kind === 'generated' && preparedPlan.encodeFacts)) {
           item.status = kind === 'suspicious' ? 'provenance-issue' : 'generated';
           item.reason = item.origin.reason;
           if (kind === 'generated') this.plan.generated.set(item.id, { file, fingerprint: identity, outputId: marker.outputId || indexed.outputId });
@@ -1141,7 +1173,7 @@ class EncoderService extends EventEmitter {
       // The main-only resolver below checks its final name before any selection.
       const deferredSdrDestination = this.plan.operation !== 'remux' && item.operationRequest?.hdrPolicy === 'sdr'
         && classifyColor(probe).classification === 'hdr';
-      if (!deferredSdrDestination && !await checkDestination(destination)) return;
+      if (!preparedPlan.encodeFacts && !deferredSdrDestination && !await checkDestination(destination)) return;
       if (this.plan.operation === 'remux') {
         // Copy-only admission needs complete metadata and a qualified full
         // preservation collector, not Encode's color/encoder capability path.
@@ -1177,6 +1209,10 @@ class EncoderService extends EventEmitter {
       // the file. Duration in the preview is descriptive, never admission.
       item.summary = inspection.summary;
       item.rangeLimitUs = rangeLimitOf(inspection.probe);
+      if (preparedPlan.encodeFacts) {
+        preparedPlan.encodeFacts.set(file, { identity, inspection });
+        if (!deferredSdrDestination && !await checkDestination(destination)) return;
+      }
       if (this.plan.operation === 'native-encode') { nativePrivate = prepareNativeItem.call(this, item, { file, destination, inspection, identity, caps, signal }); return; }
       if (VENDOR_PROFILES.includes(profile)) {
         await this.prepareVendorItem(item, { file, destination, inspection, identity, marker, indexed, settings, profile, caps, signal });
@@ -1379,7 +1415,9 @@ class EncoderService extends EventEmitter {
       // while the journal yields, and never publish it after cancellation.
       const observed = pendingPreparedReady?.ready || item;
       try {
-        await this.recordIncident({ stage: 'inspection', reason: 'FILE_INSPECTED', severity: observed.status === 'unsupported' ? 'warning' : 'info',
+        if (!fromDraft || observed.status !== 'ready') await this.recordIncident({
+          stage: 'inspection', reason: fromDraft ? 'FILE_PLAN_UPDATED' : 'FILE_INSPECTED',
+          severity: observed.status === 'unsupported' ? 'warning' : 'info',
           fileId: item.id, message: observed.reason, ...(inspectionDiagnostic || {}),
           context: { ...(preparedPlan.operation === 'native-encode' ? {} : { file }), status: observed.status, summary: observed.summary, code: item.reasonCode,
             ...(item.encodePreservation ? { preservation: item.encodePreservation, warnings: item.warnings || [] } : {}), sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
@@ -1397,7 +1435,7 @@ class EncoderService extends EventEmitter {
       } finally {
         if (pendingPreparedReady) settleProgress();
       }
-      if (owner === this.state.batchId) this.emitState();
+      if (owner === this.state.batchId) this.emitInspectionProgress();
     }
   }
 
@@ -1495,6 +1533,12 @@ class EncoderService extends EventEmitter {
     if (!remux && !native && settings.recipeId && !caps.recipes?.find(recipe => recipe.id === settings.recipeId)?.available) {
       throw fail('UNAVAILABLE_RECIPE', 'The named recipe cannot initialize with its complete settings on this computer. Choose standard options explicitly to continue.');
     }
+    // Expanding the same folder must only inspect the new recordings.
+    // The grant object changes on an explicit new input selection.
+    const recursive = request.includeSubfolders === true;
+    const carriedFacts = this.pendingEncodeFacts?.input === input ? this.pendingEncodeFacts.facts
+      : this.state.phase === 'ready' && this.plan?.encodeInput === input && this.plan.recursive !== recursive
+        ? this.plan.encodeFacts : null;
     this.state.items = [];
     this.state.settings = settings;
     this.state.operation = operation;
@@ -1510,6 +1554,13 @@ class EncoderService extends EventEmitter {
       remuxAudioOffers: new Map(), remuxAudioChoices: new Map(), id: randomUUID(), input: input.path, output: output.path, settings, sameFolder, draft, entries: new Map(),
       baseline: new Map(), reservedPaths: new Set(), reservedIdentities: new Set(), overrides: new Map(), ambiguities: new Map(),
       generated: new Map(), reencodeAuthorizations: new Map() };
+    if (this.backgroundEncode && operation === 'encode') {
+      this.plan.encodeInput = input;
+      this.plan.recursive = recursive;
+      this.plan.encodeFacts = new Map();
+      this.plan.nextProgress = 0;
+    }
+    this.pendingEncodeFacts = null;
     if (native) this.plan.nativeSelection = native.token;
     this.state.planId = this.plan.id;
     const receiptIds = { batchId: this.state.batchId, planId: this.plan.id };
@@ -1521,7 +1572,7 @@ class EncoderService extends EventEmitter {
         await this.verifyFolders();
         if (native) await requireNativeOutputFolder(this.plan.output);
         await this.initializeInspectionCache(signal);
-        const entries = await inputEntries(input, request.includeSubfolders === true, signal);
+        const entries = await inputEntries(input, recursive, signal);
         const discoverMp3 = remux && this.remuxOperations?.allowsStandaloneMp3?.(request.target) === true;
         const allowedExtensions = remux ? REMUX_EXTENSIONS : EXTENSIONS;
         const sortByName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: false }) || a.name.localeCompare(b.name);
@@ -1546,6 +1597,12 @@ class EncoderService extends EventEmitter {
           const refused = entries.filter(entry => !included.has(entry.name));
           this.plan.unsupportedPicked = new Set(refused.map(entry => entry.name));
           files = [...files, ...refused].sort(sortByName);
+        }
+        if (carriedFacts && this.plan.encodeFacts) {
+          for (const { name } of files) {
+            const file = path.join(input.path, name);
+            if (carriedFacts.has(file)) this.plan.encodeFacts.set(file, carriedFacts.get(file));
+          }
         }
         await this.captureBaseline(files, signal);
         const besideSource = [...this.plan.baseline.values()].find(entry => entry.identity && path.relative(output.path, path.dirname(entry.identity.canonicalPath)) === '');
@@ -1642,7 +1699,8 @@ class EncoderService extends EventEmitter {
     return this.reprepareDraft();
   }
   async reprepareEncodingSettings(request) {
-    objectKeys(request, ['planId', 'draftId', 'revision', 'settings']);
+    const withDefaults = this.plan?.encodeFacts && Object.hasOwn(request || {}, 'batchOverrides');
+    objectKeys(request, ['planId', 'draftId', 'revision', 'settings', ...(withDefaults ? ['batchOverrides'] : [])]);
     const plan = this.requireEditableDraft(request.planId, { allowStaleEncoding: true });
     const settings = catalogSettings(request.settings);
     const caps = await this.getCapabilities();
@@ -1651,7 +1709,9 @@ class EncoderService extends EventEmitter {
     if (settings.recipeId && !caps.recipes?.find(recipe => recipe.id === settings.recipeId)?.available) {
       throw fail('UNAVAILABLE_RECIPE', 'The complete named recipe is unavailable; choose ordinary settings explicitly.');
     }
-    plan.draft.invalidateEncodingSettings({ draftId: request.draftId, revision: request.revision });
+    const revision = { draftId: request.draftId, revision: request.revision };
+    if (withDefaults) plan.draft.setBatchOverrides({ ...revision, overrides: request.batchOverrides });
+    else plan.draft.invalidateEncodingSettings(revision);
     plan.settings = settings; this.state.settings = settings;
     plan.encodingSettingsStale = false; this.state.encodingSettingsStale = false;
     const profile = catalogProfile(settings.profileId);
@@ -1692,9 +1752,10 @@ class EncoderService extends EventEmitter {
       if (remux) for (const field of ['remux', 'verificationMethod', 'verificationClaim']) delete item[field];
       for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
     }
-    const signal = this.begin('preparing');
-    this.state.preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
+    const preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
       active: 0, workers: [], stage: 'identity', fileId: null, notice: this.cacheWarning };
+    if (this.plan.encodeFacts) preparation.updatingSettings = true;
+    const signal = this.begin('preparing', [], preparation);
     const receiptIds = { batchId: this.state.batchId, planId: this.plan.id };
     const context = { input: { path: this.plan.input }, output: { path: this.plan.output }, settings: this.plan.settings,
       profile: this.plan.operation === 'remux' ? null : catalogProfile(this.plan.settings.profileId), caps: this.capabilityResult,
@@ -2022,17 +2083,23 @@ class EncoderService extends EventEmitter {
   }
 
   startBatch(request) {
-    objectKeys(request, ['planId', 'fileIds']);
+    const includePrevious = Boolean(this.plan?.encodeFacts) && Object.hasOwn(request || {}, 'reencodeFileIds');
+    objectKeys(request, includePrevious ? ['planId', 'fileIds', 'reencodeFileIds'] : ['planId', 'fileIds']);
     this.requireIdle();
     if (!this.plan || this.state.phase !== 'ready' || id(request.planId) !== this.plan.id) throw fail('STALE_PLAN', 'Prepare a new batch before starting.');
     if (!Array.isArray(request.fileIds) || !request.fileIds.length || request.fileIds.length > this.state.items.length) throw fail('INVALID_SELECTION', 'Select at least one ready input.');
     const selected = new Set(request.fileIds.map(id));
     if (selected.size !== request.fileIds.length) throw fail('INVALID_SELECTION', 'Duplicate file identifiers are not allowed.');
+    const previous = new Map();
     const names = new Set();
     for (const fileId of selected) {
       const item = this.state.items.find(entry => entry.id === fileId);
       if (!item || !['ready', 'conflict'].includes(item.status)) throw fail('INVALID_SELECTION', 'A selected input is not ready.');
       const entry = this.plan.entries.get(fileId);
+      if (this.plan.encodeFacts && item.origin?.kind === 'generated') {
+        if (!entry?.sourceOutputId || !entry.fingerprint) throw fail('GENERATED_SOURCE', 'The previous output could not be verified.');
+        previous.set(fileId, { item, entry });
+      }
       if (VENDOR_PROFILES.some(profile => profile.id === this.plan.settings?.profileId)) {
         vendorGuard('start-entry', Boolean(entry?.vendor), 'INVALID_PLAN');
       }
@@ -2047,6 +2114,13 @@ class EncoderService extends EventEmitter {
       if (names.has(key)) throw fail('OUTPUT_CONFLICT', 'Select only one input for each output name.');
       names.add(key);
     }
+    // One deliberate Start covers exactly the displayed previous outputs.
+    // Validate the full set before granting anything or freezing the queue.
+    const acknowledged = includePrevious ? request.reencodeFileIds : [];
+    if (!Array.isArray(acknowledged) || acknowledged.length !== previous.size
+      || new Set(acknowledged).size !== previous.size || !Array.from(acknowledged).every(fileId => previous.has(fileId))) {
+      throw fail('GENERATED_SOURCE', 'The previous outputs do not match the current selection. Review the selected files.');
+    }
     this.requireNativeStart(selected);
     for (const item of this.state.items) if (['ready', 'conflict'].includes(item.status)) {
       item.status = selected.has(item.id) ? 'pending' : 'unprocessed';
@@ -2057,6 +2131,12 @@ class EncoderService extends EventEmitter {
       this.plan.queueOperationSnapshot = this.plan.draft.freezeForQueue({ draftId: draft.id, revision: draft.revision, fileIds: [...selected] });
       this.state.operationDraft = this.plan.draft.snapshot();
     }
+    for (const [fileId, { item, entry }] of previous) {
+      this.plan.reencodeAuthorizations.set(fileId, entry.fingerprint);
+      entry.reencodeAuthorized = true;
+      item.reencodeAuthorized = true;
+    }
+    this.plan.encodeFacts?.clear();
     const observeWorkspace = Boolean(this.workspaceWriteClaims(request));
     const queuedFileIds = this.state.items.filter(item => selected.has(item.id)).map(item => item.id);
     const signal = this.begin('running', queuedFileIds);
@@ -2898,6 +2978,11 @@ class EncoderService extends EventEmitter {
       this.hdrOperations?.invalidate();
       this.encodePreservationOperations?.invalidate();
       this.plan?.encodePreservationGrants.clear(); this.plan?.encodePreservationCandidates.clear();
+      if (this.plan?.encodeFacts) {
+        this.plan.reencodeAuthorizations.clear();
+        for (const item of this.state.items) item.reencodeAuthorized = false;
+        for (const entry of this.plan.entries.values()) entry.reencodeAuthorized = false;
+      }
       if (this.plan?.operation === 'native-encode') {
         for (const entry of this.plan.entries.values()) { entry.selection = null; entry.contract = null; }
         this.plan.nativeSelection = null;

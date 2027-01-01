@@ -2303,6 +2303,185 @@ for (const operation of ['encode', 'remux']) {
   });
 }
 
+test('Windows Encode applies the matching NVIDIA Ada/Blackwell preset in one click and restores only on request', async () => {
+  const { ARCHIVE_RECIPES, PROFILES, describeRecipe } = require('../src/media.cjs');
+  const profiles = PROFILES.map(row => ({ ...row, available: true }));
+  const recipes = ARCHIVE_RECIPES.map(row => ({ ...row, available: true }));
+  const { api } = autoEncodeFixture();
+  const h = await harness({ ...api, getCapabilities: async () => ({ profiles, recipes, versions: {} }),
+    getRecipe: async args => describeRecipe(plain(args)) });
+  const by = h.byId;
+  for (const recipe of recipes) {
+    const gpu = profiles.find(row => row.id === recipe.profileId);
+    by('profile').value = profiles.find(row => row.hardware === 'CPU' && row.codec === gpu.codec).id;
+    await by('profile').emit('change');
+    assert.equal(by('archive-quality').textContent, 'Apply NVIDIA Ada/Blackwell preset');
+    assert.equal(by('archive-quality').getAttribute('aria-describedby'), 'archive-target archive-tradeoff');
+    assert.equal(by('archive-quality').disabled, false);
+    assert.equal(by('archive-target').textContent, gpu.codec + ' · p7 · CQ ' + recipe.quality);
+    await by('archive-quality').click();
+    assert.equal(by('profile').value, gpu.id);
+    assert.equal(by('archive-quality').textContent, 'NVIDIA Ada/Blackwell active');
+    const expected = { profileId: gpu.id, preset: 'p7', quality: recipe.quality, recipeId: recipe.id };
+    const saved = () => h.calls.filter(c => c.name === 'saveSettings').at(-1)?.args[0];
+    assert.deepEqual(saved(), expected);
+    by('quality').value = '26';
+    await by('quality').emit('input');
+    await by('quality').emit('change');
+    await by('archive-quality').click();
+    assert.equal(by('quality').value, '26');
+    assert.equal(by('restore-archive').hidden, false);
+    await by('restore-archive').click();
+    assert.equal(by('quality').value, String(recipe.quality));
+    assert.equal(by('restore-archive').hidden, true);
+    assert.deepEqual(saved(), expected);
+  }
+  assert.equal(h.calls.some(c => ['prepareBatch', 'startBatch'].includes(c.name)), false);
+});
+
+test('Windows Encode cannot switch to an unavailable NVIDIA profile or recipe', async () => {
+  const { ARCHIVE_RECIPES, PROFILES } = require('../src/media.cjs');
+  const profiles = PROFILES.map(row => ({ ...row, available: row.id !== 'h265-nvidia' }));
+  const recipes = ARCHIVE_RECIPES.map(row => ({ ...row, available: row.profileId !== 'av1-nvidia' }));
+  const { api } = autoEncodeFixture();
+  const h = await harness({ ...api, getCapabilities: async () => ({ profiles, recipes, versions: {} }) });
+  for (const codec of ['h265', 'av1']) {
+    h.byId('profile').value = codec + '-cpu';
+    await h.byId('profile').emit('change');
+    assert.equal(h.byId('archive-quality-row').hidden, true);
+    assert.equal(h.byId('archive-quality').disabled, true);
+    assert.equal(h.byId('profile').value, codec + '-cpu');
+  }
+});
+
+test('Windows Encode respects Clear for later arrivals and returns to the folders after cancelling inspection', async () => {
+  const { api, state, items } = autoEncodeFixture();
+  let finish;
+  const stopped = state(5, 'cancelled', { planId: null, queuedFileIds: [], operationDraft: null });
+  const h = await harness({ ...api,
+    prepareBatch: () => new Promise(resolve => { finish = resolve; }),
+    cancelBatch: async () => { finish(stopped); return stopped; },
+  });
+  const by = h.byId;
+  await by('welcome-folder').click();
+  const pending = by('choose-output').click();
+  await settle();
+  const preparation = { resolved: 1, total: 6, active: 1, reused: 0 };
+  h.update(state(2, 'preparing', { preparation, items: items.slice(0, 1) }));
+  await by('clear-selection').click();
+  h.update(state(3, 'preparing', { preparation: { ...preparation, resolved: 2 } }));
+  assert.equal(by('selected-count').textContent, '0 selected · 6 found');
+  assert.equal(by('included-outputs').textContent, '');
+  await by('select-ready').click();
+  assert.equal(by('selected-count').textContent, '2 selected · 6 found');
+  await by('cancel-intake').click();
+  await pending;
+  await h.flushTimers();
+  assert.equal(by('monitor-panel').hidden, true);
+  assert.equal(by('results-panel').hidden, true);
+  assert.equal(by('prepare-batch').textContent, 'Load files');
+  assert.equal(by('prepare-batch').disabled, false);
+  assert.equal(by('prepare-batch').hidden, false);
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 1);
+  assert.equal(h.calls.filter(c => c.name === 'cancelBatch').length, 1);
+  assert.equal(h.calls.some(c => c.name === 'startBatch'), false);
+});
+
+function autoEncodeFixture() {
+  const id = n => '11345678-1234-4234-8234-123456789ab' + n;
+  const items = ['ready', 'ready', 'skipped', 'unsupported', 'conflict', 'conflict'].map((status, n) => ({
+    id: id(n), name: 'clip' + n + '.mkv', outputName: (n > 3 ? 'collision' : 'encoded' + n) + '.mkv',
+    origin: { kind: [1,2].includes(n) ? 'generated' : 'original' }, status, summary: {},
+  }));
+  const { OperationDraft } = require('../src/operation-draft.cjs');
+  const draft = new OperationDraft({ operation: 'encode', appDefaults: defaults().defaults, appDefaultsRevision: 4 });
+  draft.addSources(items.map(file => ({ fileId: file.id, identityRevision: 0 })));
+  const remux = { phase: 'idle', operation: 'remux', revision: 1, items: [], counts: {} };
+  const settings = { profileId: profile.id, preset: 'slow', quality: 25 };
+  const state = (revision, phase, fields = {}) => {
+    const encode = { phase, revision, operation: 'encode', backgroundEncode: true, items: [], counts: {}, ...(phase === 'idle' ? {} : {
+      planId: 'plan' + revision, batchId: 'batch', settings, operationDraft: draft.snapshot(), items,
+    }), ...fields };
+    return { ...encode, workspaces: { encode, remux }, activeOperations: phase === 'preparing' ? ['encode'] : [] };
+  };
+  const api = {
+    getSnapshot: async () => state(1, 'idle'),
+    chooseInputFolder: async () => ({ id: 'input', path: 'inputs' }),
+    chooseOutputFolder: async () => ({ id: 'output', path: 'outputs' }),
+    prepareBatch: async () => state(3, 'ready'),
+    saveSettings: async () => ({ persisted: true, notices: [] }),
+    reprepareEncodingSettings: async request => state(5, 'ready', { settings: request.settings }),
+    startBatch: async () => state(6, 'running'),
+  };
+  return { state, api, items };
+}
+
+test('Windows Encode loads once from the folder controls and selects only ready files including earlier outputs', async () => {
+  const { api, items } = autoEncodeFixture();
+  const h = await harness(api), button = h.byId;
+  await button('welcome-folder').click();
+  assert.equal(h.calls.some(c => c.name === 'prepareBatch'), false);
+  assert.equal(button('prepare-batch').textContent, 'Choose output folder');
+  await button('prepare-batch').click();
+  assert.equal(button('error-banner').textContent, '');
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 1);
+  assert.equal(button('selected-count').textContent, '2 selected · 6 found');
+  assert.equal(button('prepare-batch').hidden, true);
+  assert.equal(button('reencode-toolbar').hidden, true);
+  assert.match(button('included-outputs').textContent, /selected: 1/);
+  assert.doesNotMatch(button('batch-items').textContent, /Generated output · Excluded/);
+  await button('clear-selection').click();
+  assert.equal(button('included-outputs').hidden, true);
+  assert.equal(button('start-batch').disabled, true);
+  await button('library-filter-attention').click();
+  await button('select-ready').click();
+  assert.equal(button('selected-count').textContent, '2 selected · 6 found');
+  assert.equal(h.calls.some(c => ['reencodeOutputs','startBatch','reprepareEncodingSettings'].includes(c.name)), false);
+  await button('start-batch').click();
+  assert.deepEqual(h.calls.find(c => c.name === 'startBatch').args[0],
+    { planId: 'plan3', fileIds: [items[0].id,items[1].id], reencodeFileIds: [items[1].id] });
+  assert.equal(button('batch-panel').hidden, true);
+});
+
+test('Windows Encode keeps edits and manual exclusions as more files arrive, including across a settings change', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  let finish;
+  const h = await harness({ ...api, prepareBatch: () => new Promise(resolve => { finish = resolve; }) });
+  const button = h.byId;
+  await button('welcome-folder').click();
+  const pending = button('choose-output').click();
+  await settle();
+  const partial = state(2, 'preparing', { planId: 'plan3', preparation: { resolved: 1, total: 6, active: 2, reused: 0 },
+    items: items.map((item, index) => index ? { ...item, status: 'pending' } : item) });
+  h.update(partial);
+  assert.equal(button('encode-intake').hidden, false);
+  assert.equal(button('monitor-panel').hidden, true);
+  assert.equal(button('batch-panel').hidden, false);
+  assert.equal(button('profile').disabled, false);
+  assert.equal(button('start-batch').disabled, true);
+  assert.equal(button('selected-count').textContent, '1 selected · 6 found');
+  const [original] = button('batch-items').querySelectorAll('[data-testid="encode-file"]');
+  assert.ok(original.checked && !original.disabled);
+  original.checked = false;
+  await original.emit('change');
+  await button('library-filter-ready').click();
+  button('preset').value = 'medium';
+  await button('preset').emit('change');
+  assert.equal(h.calls.some(c => ['saveSettings','reprepareEncodingSettings'].includes(c.name)), false);
+  finish(state(3, 'ready'));
+  await pending;
+  await h.flushTimers();
+  assert.equal(button('error-banner').textContent, '');
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 1);
+  assert.equal(h.calls.filter(c => c.name === 'reprepareEncodingSettings').length, 1);
+  assert.equal(h.calls.find(c => c.name === 'reprepareEncodingSettings').args[0].settings.preset, 'medium');
+  assert.equal(button('selected-count').textContent, '1 selected · 6 found');
+  assert.equal(button('start-batch').disabled, false);
+  await button('start-batch').click();
+  assert.deepEqual(h.calls.find(c => c.name === 'startBatch').args[0],
+    { planId: 'plan5', fileIds: [items[1].id], reencodeFileIds: [items[1].id] });
+});
+
 test('Select all eligible leaves a newer plan untouched after a superseded authorization response', async () => {
   let finish;
   const pending = new Promise(resolve => { finish = resolve; });

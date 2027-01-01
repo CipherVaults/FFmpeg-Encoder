@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 208889,
-    "sha256": "88460f829023b6b3e5aab08b7171936381e2945fa16786bfac6584a803aa3953"
+    "bytes": 210022,
+    "sha256": "c1d791dab828cdc7b820e5bad728d29fee5a68f4030668a4f3114e526b511f07"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -437,12 +437,12 @@ const SOURCE_PINS = {
     "sha256": "072986180f2b5f443bcd4b74aacb90fe4569381d3a3703b8238868e319721971"
   },
   "src/remux-native-checks.cjs": {
-    "bytes": 39506,
-    "sha256": "cb00aa5464096e350a3edbf22be5a0bb1a8e755c01fe25004e8c6389b0af194d"
+    "bytes": 40112,
+    "sha256": "5ad52c3237a4cf5b09409608f595af4bfa1b8e43a1ac2d4e47da8ff4e3c47321"
   },
   "src/remux-native-cues.cjs": {
-    "bytes": 7715,
-    "sha256": "e439694360b55b60f94ec395d2df6eeae39b5a5dfdefe4b24b432bad50306162"
+    "bytes": 8789,
+    "sha256": "708bbd616054280cf34478fe74d1444dae781adf089019e5ced30b3c3bfaddcc"
   },
   "src/remux-native-indexes.cjs": {
     "bytes": 10122,
@@ -525,8 +525,8 @@ const SOURCE_PINS = {
     "sha256": "d30b5379e88b501c87751078054468198dd1f141c9f006c0b8840a8b183fcb76"
   },
   "src/remux-workspace.cjs": {
-    "bytes": 29135,
-    "sha256": "98767f7350d0605357f317b3344adccd7d0459f2ceb5a11d956b9e0d9f88ef3b"
+    "bytes": 29595,
+    "sha256": "0501358ab6d421fdb7fed40e143cc03dd49c40909d6cf68eeb4e2421ac61b46b"
   },
   "src/source-catalog-seals.cjs": {
     "bytes": 2737,

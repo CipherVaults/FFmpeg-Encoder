@@ -1888,20 +1888,39 @@ class EncoderService extends EventEmitter {
         }
         notCancelled(signal);
         for (const [fileId, identity] of verified) this.plan.reencodeAuthorizations.set(fileId, identity);
-        for (const item of items) {
-          item.status = 'pending';
-          await this.prepareItem(item, { input: { path: this.plan.input }, output: { path: this.plan.output }, settings: this.plan.settings,
-            profile: this.plan.operation === 'remux' ? null : catalogProfile(this.plan.settings.profileId), caps: this.capabilityResult, signal, owner: this.state.batchId });
-        }
+        const context = { input: { path: this.plan.input }, output: { path: this.plan.output }, settings: this.plan.settings,
+          profile: this.plan.operation === 'remux' ? null : catalogProfile(this.plan.settings.profileId), caps: this.capabilityResult, signal, owner: this.state.batchId };
+        for (const item of items) item.status = 'pending';
+        let cursor = 0;
+        const worker = async () => {
+          while (!signal.aborted && !this.preparationFailure) {
+            const item = items[cursor++];
+            if (!item) return;
+            try { await this.prepareItem(item, context); }
+            catch (error) {
+              // Internal shared failure aborts peers, but remains a failure rather
+              // than masquerading as a user cancellation. The first observed cause
+              // wins. Neither path releases admission before every child closes.
+              if (!signal.aborted && error.code !== 'CANCELLED') this.preparationFailure ||= error;
+              this.controller.abort();
+              return;
+            }
+          }
+        };
+        const outcomes = await Promise.allSettled(Array.from({ length: Math.min(this.inspectionWorkers, items.length) }, worker));
+        const rejected = outcomes.find(outcome => outcome.status === 'rejected');
+        if (rejected) this.preparationFailure ||= rejected.reason;
+        if (this.preparationFailure) throw this.preparationFailure;
         notCancelled(signal);
         this.markConflicts(); this.state.phase = 'ready';
       } catch (error) {
+        const cancelled = !this.preparationFailure && (signal.aborted || error.code === 'CANCELLED');
         permissionCode = error.code || 'SOURCE_PERMISSION_FAILED';
         for (const item of items) {
           item.reencodeAuthorized = false;
-          item.status = signal.aborted ? 'unprocessed' : 'unsupported'; item.reason = error.message;
+          item.status = cancelled ? 'unprocessed' : 'unsupported'; item.reason = error.message;
         }
-        this.state.phase = signal.aborted ? 'cancelled' : 'failed'; this.state.error = VENDOR_PROFILES.some(row => row.id === this.state.settings?.profileId) ? vendorRefusal(error).reason : error.message;
+        this.state.phase = cancelled ? 'cancelled' : 'failed'; this.state.error = VENDOR_PROFILES.some(row => row.id === this.state.settings?.profileId) ? vendorRefusal(error).reason : error.message;
         for (const entry of this.state.items) entry.reencodeAuthorized = false;
         this.plan = null; this.state.planId = null;
       } finally {

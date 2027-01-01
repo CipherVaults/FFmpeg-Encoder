@@ -1,6 +1,8 @@
 'use strict';
 const { ToolError }=require('./process-runner.cjs');
-const { INVENTORY }=require('./remux-native-inventory.cjs');
+const { INVENTORY, MATROSKA_SCHEMA }=require('./remux-native-inventory.cjs');
+const MATROSKA_DEFAULTS=new Map();
+for(const entry of MATROSKA_SCHEMA)if(!MATROSKA_DEFAULTS.has(entry.id))MATROSKA_DEFAULTS.set(entry.id,entry.default);
 const { readNativeMetadata,ancestor }=require('./remux-native-reader.cjs');
 const { createHash }=require('node:crypto');
 const { WINDOWS_TIMED_MATROSKA, WINDOWS_RICH_MATROSKA, assertWindowsTimedMatroskaProbe,
@@ -48,12 +50,13 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     const records=[],tracks=[],typeRows=INVENTORY.filter(r=>r.container===family),known=new Set(typeRows.map(r=>family==='matroska'?r.element:r.atom).filter(Boolean)),byType=new Map();
     for(const n of meta.nodes){let list=byType.get(n.type);if(!list)byType.set(n.type,list=[]);list.push(n);}
     for(const type of meta.seenTypes)if(!known.has(type))throw new ToolError('REMUX_NATIVE_UNCLASSIFIED',`${family}: unclassified native type ${JSON.stringify(type)}; its playback meaning has not been verified.`);
-    async function integer(n,offset=0,width=n.end-n.body-offset,signed=false){
-      if(width===0&&family==='matroska'&&offset===0){const d=require('./remux-native-inventory.cjs').MATROSKA_SCHEMA.find(e=>e.id===n.type)?.default;return BigInt(d??0);}
-      if(width<1||width>8||offset<0||n.body+offset+width>n.end)throw new ToolError('REMUX_NATIVE_STRUCTURE','Invalid native scalar extent.');const b=await meta.read(n.body+offset,width);let v=0n;for(const x of b)v=v*256n+BigInt(x);if(signed&&(b[0]&128))v-=1n<<BigInt(width*8);return v;}
+    async function readInteger(read,n,offset=0,width=n.end-n.body-offset,signed=false){
+      if(width===0&&family==='matroska'&&offset===0){const d=MATROSKA_DEFAULTS.get(n.type);return BigInt(d??0);}
+      if(width<1||width>8||offset<0||n.body+offset+width>n.end)throw new ToolError('REMUX_NATIVE_STRUCTURE','Invalid native scalar extent.');const b=await read(n.body+offset,width);let v=0n;for(const x of b)v=v*256n+BigInt(x);if(signed&&(b[0]&128))v-=1n<<BigInt(width*8);return v;}
+    const integer=(n,offset=0,width=n.end-n.body-offset,signed=false)=>readInteger(meta.read,n,offset,width,signed);
     async function floating(n,r){const len=n.end-n.body;if(!len)return Number(scalarDefault(n)??0);
       if(![4,8].includes(len))fail(r,'invalid floating-point extent.');const b=await meta.read(n.body,len),v=len===4?b.readFloatBE():b.readDoubleBE();if(!Number.isFinite(v))fail(r,'non-finite presentation value.');return v;}
-    function scalarDefault(n){const d=require('./remux-native-inventory.cjs').MATROSKA_SCHEMA.find(e=>e.id===n.type)?.default;
+    function scalarDefault(n){const d=MATROSKA_DEFAULTS.get(n.type);
       const hex=typeof d==='string'&&/^(-?)0x([0-9a-f]+)(?:\.([0-9a-f]+))?p([+-]?\d+)$/i.exec(d);
       return hex?(hex[1]?-1:1)*(parseInt(hex[2],16)+(hex[3]?parseInt(hex[3],16)/16**hex[3].length:0))*2**Number(hex[4]):d;}
     async function text(n,offset=0){const size=n.end-n.body-offset;if(size<0||size>1024)throw new ToolError('REMUX_NATIVE_STRUCTURE','Native string exceeds its bound.');if(!size&&family==='matroska')return String(scalarDefault(n)??'');const b=await meta.read(n.body+offset,size);try{return new TextDecoder('utf-8',{fatal:true}).decode(b).replace(/\0+$/,'');}catch{throw new ToolError('REMUX_NATIVE_STRUCTURE','Invalid native UTF-8.');}}
@@ -71,16 +74,18 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
         throw new ToolError('REMUX_NATIVE_ATTACHMENT','The combined layout needs one complete unambiguous native attachment.');
     }
     const chapterDisplays=kind==='chapters'||rich?await readWindowsChapterDisplays({meta,probe,integer,text,rich}):null;
-    const parents=meta.nodes.filter(n=>n.type===(family==='isobmff'?'trak':'0xae'));
+    const parents=byType.get(family==='isobmff'?'trak':'0xae')||[];
     for(const t of parents){let stream,id;
       if(family==='isobmff'){const h=t.children.find(n=>n.type==='tkhd');if(!h)throw new ToolError('REMUX_NATIVE_STRUCTURE','Native track lacks tkhd.');const v=Number(await integer(h,0,1));id=await integer(h,v?20:12,4);stream=probe.streams.find(s=>s.id&&BigInt(s.id)===id);}
       else{const number=t.children.find(n=>n.type==='0xd7');if(!number)throw new ToolError('REMUX_NATIVE_STRUCTURE','Native track lacks TrackNumber.');id=await integer(number);const media=probe.streams.filter(s=>s.codec_type!=='attachment');stream=media.find(s=>s.id&&BigInt(s.id)===id)||media[parents.indexOf(t)];}
       if(!stream)throw new ToolError('REMUX_NATIVE_STRUCTURE','Native track has no admitted stream.');
       tracks.push({node:t,stream,index:stream.index,trackId:String(id),kind:stream.codec_type,selected:selectedIndexes.includes(stream.index),group:0});
     }
-    if(family==='matroska'&&(new Set(tracks.map(t=>t.trackId)).size!==tracks.length||new Set(tracks.map(t=>t.index)).size!==tracks.length
+    const trackByNode=new Map(),trackById=new Map();
+    for(const t of tracks){if(!trackByNode.has(t.node))trackByNode.set(t.node,t);if(!trackById.has(t.trackId))trackById.set(t.trackId,t);}
+    if(family==='matroska'&&(trackById.size!==tracks.length||new Set(tracks.map(t=>t.index)).size!==tracks.length
       ||tracks.length!==probe.streams.filter(s=>s.codec_type!=='attachment').length))throw new ToolError('REMUX_NATIVE_TRACK_MAP','Native Matroska TrackNumbers do not cover the probed media tracks exactly.');
-    if(family==='matroska'&&meta.ebmlWalk.blockTrackIds.some(id=>!tracks.some(t=>t.trackId===id)))throw new ToolError('REMUX_NATIVE_TRACK_MAP','A native block names an undeclared or unprobed track.');
+    if(family==='matroska'&&meta.ebmlWalk.blockTrackIds.some(id=>!trackById.has(id)))throw new ToolError('REMUX_NATIVE_TRACK_MAP','A native block names an undeclared or unprobed track.');
     if(rich){
       const audio=tracks.find(track=>track.index===1),init=audio?.node.children.filter(n=>n.type==='0x63a2')||[];
       const codecPrivate=init[0],size=codecPrivate?codecPrivate.end-codecPrivate.body:0;
@@ -91,12 +96,13 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
         ||require('./remux-evidence.cjs').parseRemuxAsc(bytes,audio.stream).samples!==1024)
         throw new ToolError('REMUX_AAC_CONFIG','The combined copy needs bound 1,024-sample AAC-LC initialization.');
     }
-    function context(n){const parent=ancestor(n,family==='isobmff'?'trak':'0xae');return tracks.find(t=>t.node===parent);}
+    function context(n){const parent=ancestor(n,family==='isobmff'?'trak':'0xae');return parent?trackByNode.get(parent):undefined;}
+    const allSelected=tracks.every(t=>t.selected);
     const relevant=n=>{const t=context(n);return !t||t.selected;};
-    for(const r of typeRows){meta.stop();const matches=(byType.get(r.atom||r.element)||[]).filter(relevant);
+    for(const r of typeRows){meta.stop();const list=byType.get(r.atom||r.element)||[],matches=allSelected?list:list.filter(relevant);
       if(r.check==='mkv-reference'){records.push({id:r.id,treatment:r.treatment,instances:meta.ebmlWalk.references,values:[]});continue;}
       if(r.check==='mkv-padding'){
-        const values=[];for(const p of meta.ebmlWalk.paddings){const t=tracks.find(t=>t.trackId===p.trackId);if(!t)fail(r,'padding names a foreign native track.');if(!t.selected)continue;
+        const values=[];for(const p of meta.ebmlWalk.paddings){const t=trackById.get(p.trackId);if(!t)fail(r,'padding names a foreign native track.');if(!t.selected)continue;
           const ns=BigInt(p.nanoseconds),rate=BigInt(t.stream.sample_rate||0),scaled=ns*rate,samples=(scaled+500000000n)/1000000000n,delta=scaled-samples*1000000000n;
           if(t.kind!=='audio'||t.stream.codec_name!=='aac'||rate<=0n||samples<=0n||samples>1024n||delta*2n>rate||delta*2n< -rate)fail(r,'terminal padding is not a proved AAC sample quantization.');
           values.push({index:t.index,value:String(samples)});
@@ -320,10 +326,11 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
     const subtitleTracks=rich?await readWindowsRichSubtitleTracks({meta,tracks,integer,text}):null;
     const subtitleIndexes=subtitleTracks?subtitleTracks.map(track=>track.index):subtitleBlocks?[1]:[];
     const seekMeta = meta.readPacketHeaders ? { ...meta, read: meta.readPacketHeaders } : meta;
+    const seekInteger = meta.readPacketHeaders ? (n,offset=0,width=n.end-n.body-offset,signed=false)=>readInteger(meta.readPacketHeaders,n,offset,width,signed) : integer;
     if (cues && (meta.contentSha256 !== obs.sourceSha256 || meta.ebmlWalk.packetCount !== obs.indexes[0].count + obs.indexes[1].count))
       throw new ToolError('REMUX_OBS_MP4_UNQUALIFIED','The independently inventoried OBS source changed.');
     const randomAccess=cues ? await cues.finish({meta,integer,tracks})
-      : await require('./remux-native-cues.cjs').matroskaSeeking({meta:seekMeta,tracks,integer,subtitleIndexes});
+      : await require('./remux-native-cues.cjs').matroskaSeeking({meta:seekMeta,tracks,integer:seekInteger,subtitleIndexes});
     const {packets,...headerWalk}=meta.ebmlWalk;
     return{version:1,family,fields:records,randomAccess,encountered:[...meta.seenTypes],metadataBytesRead:meta.bytesRead(),headerWalk,
       ...(chapterDisplays?{chapterDisplays}:{}),...(subtitleBlocks?{subtitleBlocks}:{}),...(subtitleTracks?{subtitleTracks}:{})};
@@ -346,7 +353,8 @@ function compareNativeInventories(source,output,mappings){
       throw new ToolError('REMUX_NATIVE_SUBRIP_COPY','Combined subtitle header, packet and duration evidence changed.');
   }
   for(const m of mappings){const a=source.randomAccess?.streams.find(s=>s.index===m.inputIndex),b=output.randomAccess?.streams.find(s=>s.index===m.outputIndex);
-    if(a&&a.indexed.some(ordinal=>!b?.indexed.includes(ordinal)))throw new ToolError('REMUX_NATIVE_SEEK_COVERAGE','Output index omits a source-indexed packet of its mapped track.');}
+    const covered=b?new Set(b.indexed):null;
+    if(a&&a.indexed.some(ordinal=>!covered?.has(ordinal)))throw new ToolError('REMUX_NATIVE_SEEK_COVERAGE','Output index omits a source-indexed packet of its mapped track.');}
   if(source.family==='isobmff'&&output.family==='isobmff')for(const m of mappings){const a=source.groups.find(g=>g.index===m.inputIndex),b=output.groups.find(g=>g.index===m.outputIndex);
     const members=a.members.map(i=>mappings.find(m=>m.inputIndex===i)?.outputIndex).sort((x,y)=>x-y);if(JSON.stringify(members)!==JSON.stringify(b.members))fail(INVENTORY.find(r=>r.check==='groups'),'output alternate-group membership changed.');}
   for(const r of INVENTORY.filter(r=>r.treatment==='compare'&&r.check!=='groups'))for(const m of [{inputIndex:null,outputIndex:null},...mappings]){

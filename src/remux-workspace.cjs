@@ -225,13 +225,32 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   try { operationPlan = this.remuxOperations.prepare({ assessment, input: file, output: destination, outputId, sourceIdentity: identity, request }); }
   catch (error) { item.remux.status = 'blocked'; item.remux.blockers = [{ code: error.code, message: error.message, streamIndex: null }]; throw error; }
   // Metadata workers may prepare two files concurrently. Serialize only the
-  // runtime-owned admission step, so one file's TS scan cannot collide with
-  // another file's runtime observation. No renderer-selected runner is used.
+  // runtime-owned admission step (runtime observation and TS transport scan),
+  // so one file's TS scan cannot collide with another file's runtime
+  // observation. Pure read-only non-TS file checks run concurrently outside
+  // the tail. No renderer-selected runner is used.
   const admission = (this.remuxPreparationTail || Promise.resolve()).catch(() => {}).then(async () => {
     if (signal?.aborted) throw fail('CANCELLED', 'Remux preparation cancelled.');
     const operationRuntimeToken = await this.operationRuntime.observe({ hardware: 'CPU', signal });
     const observed = this.operationRuntime.snapshot(operationRuntimeToken);
     if (observed.runtimeIdentity !== this.runtimeIdentity) throw fail('OPERATION_RUNTIME_STALE', 'The current Remux runtime differs from the prepared pair.');
+    const transportPreparation = assessment.inputFamily === 'mpegts' ? await prepareTransport({ file, probe: source, identity, ffprobe: this.ffprobe,
+      ffmpeg: this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? this.ffmpeg : null,
+      nativePayload: this.runtimeIdentity === REGULAR_WINDOWS_PAIR,
+      run: typeof this.operationRuntime.invoke === 'function'
+        ? (binary, args, options) => {
+          if (binary !== this.ffprobe && (binary !== this.ffmpeg || this.runtimeIdentity !== REGULAR_WINDOWS_PAIR))
+            throw fail('OPERATION_RUNTIME_STALE', 'The transport read requires an exact observed media tool.');
+          return this.operationRuntime.invoke(operationRuntimeToken, binary === this.ffprobe ? 'ffprobe' : 'ffmpeg', args, options);
+        } : this.run,
+      signal, budget: deriveRemuxAssessmentBudget(assessment, identity.size, 'packet-identity-v1').budget }) : null;
+    return { operationRuntimeToken, transportPreparation };
+  });
+  this.remuxPreparationTail = admission.then(() => {}, () => {});
+  let operationRuntimeToken, transportPreparation, aacTail;
+  try {
+    ({ operationRuntimeToken, transportPreparation } = await admission);
+    if (signal?.aborted) throw fail('CANCELLED', 'Remux preparation cancelled.');
     const linkedTimecode = operationPlan.sourceEnvelope === RESOLVE_TIMECODE_ENVELOPE;
     if (linkedTimecode) requireResolveRemuxConsent(resolveTimecode, source, request.target);
     if (!mp3Source && assessment.inputFamily !== 'mpegts') await observeNativeInventory({file,probe:source,identity,signal,family:assessment.inputFamily,target:assessment.target,
@@ -239,7 +258,6 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       sourceEnvelope:operationPlan.sourceEnvelope,selectedIndexes:assessment.expectedOutput.streams.map(s=>s.inputIndex),
       ...(linkedTimecode ? { resolveTimecodeObservation: resolveTimecode } : {}),
       ...deriveRemuxAssessmentBudget(assessment,identity.size,operationPlan.verificationMethod).budget});
-    let aacTail;
     if (assessment.inputFamily === 'isobmff') {
       const budget = deriveRemuxAssessmentBudget(assessment, identity.size, operationPlan.verificationMethod).budget;
       const playback = await observeRemuxSourcePlayback({ file, probe: source, identity, signal, target: assessment.target,
@@ -251,22 +269,11 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
       }
       if (operationPlan.aacTailRestoration) aacTail = await observeAacTailSource({ file, identity, signal, ...budget });
     }
-    const transportPreparation = assessment.inputFamily === 'mpegts' ? await prepareTransport({ file, probe: source, identity, ffprobe: this.ffprobe,
-      ffmpeg: this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? this.ffmpeg : null,
-      nativePayload: this.runtimeIdentity === REGULAR_WINDOWS_PAIR,
-      run: typeof this.operationRuntime.invoke === 'function'
-        ? (binary, args, options) => {
-          if (binary !== this.ffprobe && (binary !== this.ffmpeg || this.runtimeIdentity !== REGULAR_WINDOWS_PAIR))
-            throw fail('OPERATION_RUNTIME_STALE', 'The transport read requires an exact observed media tool.');
-          return this.operationRuntime.invoke(operationRuntimeToken, binary === this.ffprobe ? 'ffprobe' : 'ffmpeg', args, options);
-        } : this.run,
-      signal, budget: deriveRemuxAssessmentBudget(assessment, identity.size, 'packet-identity-v1').budget }) : null;
-    return { operationRuntimeToken, transportPreparation, aacTail };
-  });
-  this.remuxPreparationTail = admission.then(() => {}, () => {});
-  let operationRuntimeToken, transportPreparation, aacTail;
-  try { ({ operationRuntimeToken, transportPreparation, aacTail } = await admission); }
-  catch (error) { item.remux.status = 'blocked'; item.remux.blockers = [{ code: error.code, message: error.message, streamIndex: null }]; throw error; }
+    if (signal?.aborted) throw fail('CANCELLED', 'Remux preparation cancelled.');
+    if (this.plan !== planOwner || planOwner.draft.snapshot().revision !== request.draftRevision) {
+      throw fail('STALE_PLAN', 'The prepared Remux workspace changed during native inspection.');
+    }
+  } catch (error) { item.remux.status = 'blocked'; item.remux.blockers = [{ code: error.code, message: error.message, streamIndex: null }]; throw error; }
   const qualificationBindings = { plan: operationPlan, settings: null, sourceIdentity: identity,
     sourceProbeFingerprint: remuxProbeFingerprint(source, assessment.inputFamily), runtimeIdentity: this.runtimeIdentity,
     environment: null, budget: this.operationEvidenceBudget, executionBudgetMs: this.operationDeadlineMs };

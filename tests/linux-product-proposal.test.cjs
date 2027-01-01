@@ -330,6 +330,13 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-native-checks.cjs': [39506,'cb00aa5464096e350a3edbf22be5a0bb1a8e755c01fe25004e8c6389b0af194d'],
    'src/remux-workspace.cjs': [29135,'98767f7350d0605357f317b3344adccd7d0459f2ceb5a11d956b9e0d9f88ef3b'],
  };
+ // Bulk Remux folder inspection indexing/concurrency leaves earlier Linux native proof intact.
+ const currentBulkInspectionSourceDeltas={
+   'src/encoder-service.cjs': [210022,'c1d791dab828cdc7b820e5bad728d29fee5a68f4030668a4f3114e526b511f07'],
+   'src/remux-native-checks.cjs': [40112,'5ad52c3237a4cf5b09409608f595af4bfa1b8e43a1ac2d4e47da8ff4e3c47321'],
+   'src/remux-native-cues.cjs': [8789,'708bbd616054280cf34478fe74d1444dae781adf089019e5ced30b3c3bfaddcc'],
+   'src/remux-workspace.cjs': [29595,'0501358ab6d421fdb7fed40e143cc03dd49c40909d6cf68eeb4e2421ac61b46b'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -378,7 +385,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

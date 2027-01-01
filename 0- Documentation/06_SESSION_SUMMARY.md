@@ -1,3 +1,9 @@
+# Windows Encode selection verified · January 1, 2027
+
+The [updated preview](Execution%20Summaries/2027-01-01_Windows_Encode_Intake.md) selected 461 of 461 eligible recordings in one pass. It reused 408 cached records and completed the other 53. The pass took 6 min 40 s, including a slow interval early on. The AV1 preset, quality changes and manual choices worked without further inspections. The app saved three separate generated clips. No personal recording was encoded or modified.
+
+Windows and Ubuntu source checks passed after correcting Linux draft progress. The public and installed Windows Beta 2 remain unchanged. The wider Goal stays paused.
+
 # Windows Beta 2 published · January 1, 2027
 
 Ahmed authorized the [0.7.0-beta.2 release](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2) as the current safe Windows build. The [release record and final checklist](Execution%20Summaries/2027-01-01_Windows_Beta_2_Release.md) identifies the tested application, installer, engine, release tag and download hashes. On the owner PC, the installed Candidate was replaced and 0.6 removed through their own uninstallers. All 816 profile files matched after migration. The private review copy stays independent.

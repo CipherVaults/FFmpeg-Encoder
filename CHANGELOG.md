@@ -1,3 +1,14 @@
+## [0.7.0-beta.2](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2) · Windows x64 · 1 January 2027
+
+**[Installer](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-Setup-win32-x64.exe) · [Portable ZIP](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-win32-x64.zip) · [Full patch notes, upgrade steps and limits](docs/releases/0.7.0-beta.2.md) · [Checksums](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/SHA256SUMS.txt)**
+
+- Put resolution, encoder, preset, quality and optional NVIDIA Archive Quality together. AV1 offers Detail 30, Balanced 32 and Smaller 36. Advanced keeps the exact options available.
+- Give the current video the full workspace during Encode. Show the source, applied settings, seven live measurements and a verified size comparison at completion. Reopen results in Activity or set up another batch.
+- Support file and folder intake, selection of eligible earlier outputs and separate Encode and Remux workspaces. Inspect Remux inputs automatically. Check longer OBS recordings using paged indexes and retain explicit choices for timing changes.
+- Improve compact layouts, right-to-left measurements in Arabic and text sizing across Graphite, Light and Classic. Offer eight interface languages.
+- Ship the installer and portable ZIP with the same 101 files, including the matched [Windows engines](resources/regular-windows-engine-manifest.json). The new installer keeps the earlier 0.7 data folder. The 0.6 profile stays separate.
+- The Windows downloads are unsigned. The TS to MP4 performance target is still open. Large recording, hardware, accessibility and second-machine coverage remain incomplete. Linux has no package in this release.
+
 ## Regular v0.7 integration candidate — November 30, 2026
 
 - Windows Remux accepts the verified 60 fps Resolve HEVC/AAC MP4 after an explicit choice to omit linked timecode. It verifies every retained packet, playback edit, decoded frame and audio sample, plus nine first-frame seeks on the held file. [Windows qualification](0-%20Documentation/Execution%20Summaries/2026-11-29_Regular_Windows_Resolve_Export_Compatibility.md#qualify-the-held-60-fps-resolve-export-for-windows-remux)

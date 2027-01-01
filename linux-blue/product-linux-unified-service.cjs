@@ -146,7 +146,7 @@ class UnifiedService extends EncoderService{
     this.operationDeadlineMs=route==='remux'?EXECUTION_BUDGET_MS:120000;
     this.ordinaryJobGuard=ordinaryRoute(route)?facts=>this.ordinaryGuard(facts,fresh):null;
   }
-  begin(phase){
+  begin(phase,queuedFileIds=[],preparation=null){
     assert(this.generation);const controller=new AbortController();
     // Admit the private owner first: refusal must not emit a false busy state.
     let phaseRoute=phase==='checking'?'discovery':this.route,control=null;
@@ -156,7 +156,7 @@ class UnifiedService extends EncoderService{
     this.#failedPrepareBatch=null;
     // Same shared begin state transition, with the already admitted controller.
     this.controller=controller;this.preparationFailure=null;this.startedAt=Date.now();this.finishedAt=0;
-    this.state={...this.state,phase,batchId:randomUUID(),progress:null,preparation:null,error:null};
+    this.state={...this.state,phase,batchId:randomUUID(),queuedFileIds,progress:null,preparation,error:null};
     this.emitState();return controller.signal;
   }
   bindCreatedRemuxStage(entry,qualified,stage){

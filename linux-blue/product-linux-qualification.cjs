@@ -637,8 +637,8 @@ const SOURCE_PINS = {
     "sha256": "ca3f2895d10ff045c96a7575c79e1f0adec05c95f31ed33c86a57d7baf5c7c0e"
   },
   "linux-blue/product-linux-remux-service.cjs": {
-    "bytes": 17802,
-    "sha256": "c51c2bd14975818d26d446fdb7d35646cbe5837842d8cc0665e8a4dc0da5ed5b"
+    "bytes": 17870,
+    "sha256": "7b489527289d8736a831c2f6be3e086251648d44f9f9350c4064408491165e40"
   },
   "linux-blue/product-linux-remux-shell.cjs": {
     "bytes": 4810,
@@ -661,8 +661,8 @@ const SOURCE_PINS = {
     "sha256": "ded4c4731734d415ecc080198aac3c8828a1cf4db368fe941b4a1f4518cafa64"
   },
   "linux-blue/product-linux-unified-service.cjs": {
-    "bytes": 39881,
-    "sha256": "19859c98283ffb6c898823a243ed48fb9b4f24afca25202451bb73b441274a3a"
+    "bytes": 39924,
+    "sha256": "c455c181d6865c4860cfaf6b5e43955e9c350d7bb34ea6d86ffe593c4a6bbe59"
   },
   "linux-blue/product-linux-unified-shell.cjs": {
     "bytes": 1132,

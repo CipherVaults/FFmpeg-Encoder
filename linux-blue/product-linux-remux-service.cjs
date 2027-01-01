@@ -122,10 +122,10 @@ class ProductRemuxOperations extends RemuxOperations {
   prepare(options) { admit(options.assessment,options.input);return super.prepare(options); }
 }
 class ProductRemuxService extends EncoderService {
-  begin(phase) {
+  begin(phase, queuedFileIds = [], preparation = null) {
     assert(['preparing','running'].includes(phase), 'Only remux preparation/execution is admitted');
     assert(!this.remuxPhase, 'Previous operation has not settled');
-    const signal = super.begin(phase);
+    const signal = super.begin(phase, queuedFileIds, preparation);
     const controller = this.controller;
     this.remuxPhase = { signal, started: 0, live: 0, expires: performance.now() + EXECUTION_BUDGET_MS,
       timer: setTimeout(() => controller.abort(), EXECUTION_BUDGET_MS) };

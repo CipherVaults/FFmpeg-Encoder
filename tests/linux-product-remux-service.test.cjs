@@ -94,12 +94,16 @@ test('actual shared service phase ownership refuses idle tools, expiry, overlap 
  try{
   await assert.rejects(service.run('/owned/ffprobe',['-version'],{timeoutMs:1000}));
   assert.equal(service.remuxPhase,undefined);await service.getCapabilities();assert.equal(h.calls.execute,0);
-  service.begin('preparing');const phase=service.remuxPhase;
+  const progress={total:1,resolved:0,reused:0,inspected:0,active:0,workers:[],stage:'identity',fileId:null,notice:null};
+  service.begin('preparing',[],progress);const phase=service.remuxPhase;
+  assert.equal(service.state.preparation,progress);
+  assert.deepEqual(service.snapshot().preparation,progress);
   assert.throws(()=>service.begin('running'),/not settled/);assert.equal(service.remuxPhase,phase);
   await service.run('/owned/ffprobe',['-version'],{timeoutMs:1000});assert.equal(phase.started,1);assert.equal(phase.live,0);
   phase.expires=performance.now()-1;await assert.rejects(service.run('/owned/ffprobe',['-version'],{timeoutMs:1000}));
   service.settleRemuxPhase();assert.equal(service.remuxPhase,null);await service.getCapabilities();
   service.begin('running');assert.equal(service.remuxPhase.started,0);service.remuxPhase.started=32;
+  assert.equal(service.snapshot().preparation,null);
   await assert.rejects(service.run('/owned/ffprobe',['-version'],{timeoutMs:1000}));service.settleRemuxPhase();
   assert.equal(h.calls.execute,1);
  }finally{service.settleRemuxPhase();await owner.close();await fs.rm(temp,{recursive:true,force:true});}

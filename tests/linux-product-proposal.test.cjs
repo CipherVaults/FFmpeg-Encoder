@@ -105,7 +105,11 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  const begin=current.indexOf('  // Only the reviewed regular Windows engine'),end=current.indexOf('  await service.initializeDiagnostics();');
  assert(begin>=0&&end>begin);
  const branch=current.slice(begin,end).replace(/\n  }\s*$/,'').trim();
- assert.equal(require('node:crypto').createHash('sha256').update(branch).digest('hex'),'bb3eee57fedb41df7a1a9b5ad3f20d87f83cb69ed45e2131dc53d181c738043e');
+ // Only the Windows Encode service opts into automatic inspection.
+ const optIn=",\n    backgroundEncode: process.platform === 'win32'";
+ assert.equal(branch.split(optIn).length,2);
+ assert.equal(require('node:crypto').createHash('sha256').update(branch).digest('hex'),'46f38f23ff2233b4eee4fc6fd58fa0e4d2a19187d1a9e63791ecced267214b56');
+ assert.equal(require('node:crypto').createHash('sha256').update(branch.replace(optIn,'')).digest('hex'),'bb3eee57fedb41df7a1a9b5ad3f20d87f83cb69ed45e2131dc53d181c738043e');
  assert(current.includes('let nativeFilesFailure = null;'));
 });
 
@@ -337,6 +341,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/remux-native-cues.cjs': [8789,'708bbd616054280cf34478fe74d1444dae781adf089019e5ced30b3c3bfaddcc'],
    'src/remux-workspace.cjs': [29595,'0501358ab6d421fdb7fed40e143cc03dd49c40909d6cf68eeb4e2421ac61b46b'],
  };
+ // A Windows-only intake option updates the shared service. The original
+ // calibration and the previous bulk inspection record remain unchanged.
+ const currentEncodeIntakeDeltas={
+   'src/encoder-service.cjs': [216875,'f0b2725f5c3dc4ff3dee3ed1864bddccebaef07936f1cf74169d8f82af2b377a'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -394,7 +403,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=currentEncodeIntakeDeltas[name] || currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

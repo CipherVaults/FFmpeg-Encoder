@@ -196,7 +196,15 @@ test('genuine measured selector admits exact1440 range then route returns to ord
  service.capabilities=async()=>({profiles:require('../src/media.cjs').PROFILES.map(p=>({...p,available:true,supportedBitDepths:[8]})),versions:{}});service.storageEligibility={check:async()=>({eligible:true})};
  const i=await service.registerFolder(input,'input'),o=await service.registerFolder(output,'output'),folders={inputFolderId:i.id,outputFolderId:o.id};
  const first=await service.prepareBatch({...folders,settings:{profileId:'h265-cpu',preset:'slow',quality:25}});
+ const edits=[];const observe=s=>{if(s.phase==='preparing')edits.push(s.preparation);};
+ service.on('update',observe);
  const result=await service.updateFileOperations({planId:first.planId,draftId:first.operationDraft.id,revision:first.operationDraft.revision,fileIds:[first.items[0].id],overrides:{resolution:'720',range:{startUs:1000000,endUs:1500000},audioPolicy:'precision-flac'}});
+ service.off('update',observe);
+ assert.ok(edits.length>0);
+ assert.equal(edits[0]?.total,1,'The first update for an edited draft must carry its new progress');
+ assert.equal(edits[0].resolved,0);
+ assert.equal(edits[0].active,0);
+ assert.equal(edits[0].updatingSettings,undefined,'The automatic Encode display is Windows-only');
  assert.equal(result.items[0].status,'ready',result.items[0].reason);const entry=service.plan.entries.get(result.items[0].id);assert(entry.qualificationSelection);assert(entry.operationRuntimeToken);assert.equal(entry.operationPlan.compatibilityPath,false);assert.equal(service.ordinaryJobGuard,null);
  let measuredKind;service.generation.begin=(route,phase,_controller,control)=>{
   measuredKind=route;assert.equal(phase,'running');assert.equal(service.ordinaryJobGuard,null);assert.equal(service.executionBinding.entry,entry);

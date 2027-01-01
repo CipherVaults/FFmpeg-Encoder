@@ -576,3 +576,597 @@ test('EBML inventory emits one transient CuePoint while retaining the exact Cues
   assert.equal(retained[0].children[0],retained[1]);
   assert.equal(retained[1].children.length,0);
 });
+
+test('end-to-end >30-minute paged OBS MP4 restoration, collection, validation, publication, and negative controls', async t => {
+  const { createHash } = require('node:crypto');
+  const { createObsLongPreparation } = require('../src/remux-obs-long-preparation.cjs');
+  const { observeNativeInventory } = require('../src/remux-native-checks.cjs');
+  const { ENVELOPE, METHOD, requireObservation, planRestoration, collectObsMp4, requirePublication } = require('../src/remux-obs-mp4.cjs');
+  const { VIDEO_SCALE, VIDEO_DURATION, MOVIE_SCALE, AUDIO_RATE, AAC_UNIT, AAC_PRIMING } = require('../src/remux-obs-mp4-clock.cjs');
+  const { RemuxOperations, fingerprintRemuxSourceIdentity, deriveRemuxAssessmentBudget } = require('../src/remux-operation.cjs');
+  const { assessRemux } = require('../src/remux-contract.cjs');
+  const { collectRemuxEvidence } = require('../src/remux-evidence.cjs');
+  const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
+  const { REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID } = require('../src/remux-catalog.cjs');
+  const { EVIDENCE_BUDGET, EXECUTION_BUDGET_MS } = require('../src/operation-controls.cjs');
+  const { provenanceArgs } = require('../src/provenance.cjs');
+  const { readSourceIdentity } = require('../src/source-identity.cjs');
+  const { createStage, sealStage, copyStageWithReplacedTail, requireRestoredStage, cleanupStage } = require('../src/outputs.cjs');
+  const { element, uint } = require('./helpers/matroska-fixture.cjs');
+
+  // Control disk-space admission on small CI volumes while exercising real on-disk index files.
+  t.mock.method(fs, 'statfs', async () => ({ bavail: 100n * 1024n ** 3n, bsize: 1n }));
+
+  const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+  const u = (id, value) => element(id, uint(value));
+  const str = (id, text) => element(id, Buffer.from(text, 'utf8'));
+  const f64 = value => { const b = Buffer.alloc(8); b.writeDoubleBE(value); return b; };
+  const markerTags = args => Object.fromEntries(args.flatMap((value, index) => {
+    if (value !== '-metadata') return [];
+    const [key, ...rest] = args[index + 1].split('=');
+    return [[key, rest.join('=')]];
+  }));
+
+  const durationMs = 1_800_084;
+  const videoCount = 108_005;
+  const audioCount = 84_378;
+  const gopSize = 120;
+
+  // Real 23-byte ISO/IEC 14496-15 HEVCDecoderConfigurationRecord (4-byte NAL length prefix).
+  const videoConfig = Buffer.from([
+    0x01, 0x01, 0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x7b, 0xf0, 0x00, 0xfc, 0xfd, 0xf8, 0xf8, 0x00, 0x00, 0x0f, 0x00,
+  ]);
+  const audioConfig = Buffer.from([0x11, 0x90]);
+
+  // Build reordered 60 fps HEVC display timestamps and exact 48 kHz AAC block timestamps.
+  const baseVideoMs = k => Math.floor(k * 1000 / 60);
+  const videoMs = new Int32Array(videoCount);
+  const videoTypes = new Uint8Array(videoCount); // 19=IDR_W_RADL (key), 1=TRAIL_R (ref), 0=TRAIL_N (non-ref)
+  for (let i = 0; i < videoCount; i++) {
+    videoMs[i] = baseVideoMs(i);
+    videoTypes[i] = i % gopSize === 0 ? 19 : 1;
+  }
+  for (let i = 1; i + 1 < videoCount; i += 3) {
+    if (i % gopSize !== 0 && (i + 1) % gopSize !== 0) {
+      const a = videoMs[i], b = videoMs[i + 1];
+      videoMs[i] = b;
+      videoMs[i + 1] = a;
+      videoTypes[i] = 1;
+      videoTypes[i + 1] = 0;
+    }
+  }
+  const audioMs = new Int32Array(audioCount);
+  for (let i = 0; i < audioCount; i++) audioMs[i] = Math.floor((i * AAC_UNIT + 24) / 48);
+
+  let minDelta = 0n, latestVideoPts = 0n;
+  for (let i = 0; i < videoCount; i++) {
+    const pts = BigInt(videoMs[i]) * 500_000n;
+    const delta = pts - BigInt(i) * BigInt(VIDEO_DURATION);
+    if (delta < minDelta) minDelta = delta;
+    if (pts > latestVideoPts) latestVideoPts = pts;
+  }
+  const frameTicks = BigInt(VIDEO_DURATION);
+  const lead = (frameTicks > -minDelta ? frameTicks : -minDelta) + frameTicks;
+  const videoEnd = (latestVideoPts + frameTicks) * 3n;
+  const audioEnd = (BigInt(audioCount) * BigInt(AAC_UNIT) - BigInt(AAC_PRIMING)) * 31_250n;
+  const movieEnd = BigInt(durationMs) * 1_500_000n;
+  const tail = movieEnd - videoEnd;
+  assert.ok(tail > 0n && tail < 25_000_000n && videoEnd >= audioEnd);
+
+  // Build valid 7-byte HEVC length-prefixed NAL payloads and 4-byte AAC payloads.
+  const videoPayloads = Buffer.alloc(videoCount * 7);
+  for (let i = 0; i < videoCount; i++) {
+    const off = i * 7;
+    videoPayloads.writeUInt32BE(3, off);
+    videoPayloads[off + 4] = videoTypes[i] << 1;
+    videoPayloads[off + 5] = 0x01;
+    videoPayloads[off + 6] = (i * 31 + 7) & 0xff;
+  }
+  const audioPayloads = Buffer.alloc(audioCount * 4);
+  for (let i = 0; i < audioCount; i++) {
+    const off = i * 4;
+    audioPayloads[off] = 0x21;
+    audioPayloads[off + 1] = (i >> 8) & 0xff;
+    audioPayloads[off + 2] = i & 0xff;
+    audioPayloads[off + 3] = 0xaa;
+  }
+
+  // Construct synthetic Matroska (>30-minute) with SeekHead, Info, Tracks, 901 Clusters, and 901 Cues.
+  const infoElem = element(0x1549a966, Buffer.concat([u(0x2ad7b1, 1_000_000), element(0x4489, f64(durationMs))]));
+  const tracksElem = element(0x1654ae6b, Buffer.concat([
+    element(0xae, Buffer.concat([
+      u(0xd7, 1), u(0x73c5, 1), u(0x83, 1), u(0x88, 1), u(0x23e383, VIDEO_DURATION * 2),
+      str(0x86, 'V_MPEGH/ISO/HEVC'), element(0x63a2, videoConfig),
+      element(0xe0, Buffer.concat([u(0xb0, 1920), u(0xba, 1080), u(0x9a, 2)])),
+    ])),
+    element(0xae, Buffer.concat([
+      u(0xd7, 2), u(0x73c5, 2), u(0x83, 2), u(0xb9, 1), u(0x88, 0),
+      u(0x56aa, 44_000_000), u(0x23e383, 21_333_333),
+      str(0x86, 'A_AAC'), element(0x63a2, audioConfig),
+      element(0xe1, Buffer.concat([element(0xb5, f64(AUDIO_RATE)), u(0x9f, 2)])),
+    ])),
+  ]));
+
+  const seekEntry = (idHex, pos) => {
+    const posBuf = Buffer.alloc(4);
+    posBuf.writeUInt32BE(pos);
+    return element(0x4dbb, Buffer.concat([element(0x53ab, Buffer.from(idHex, 'hex')), element(0x53ac, posBuf)]));
+  };
+  const seekHeadSize = element(0x114d9b74, Buffer.concat([
+    seekEntry('1549a966', 0), seekEntry('1654ae6b', 0), seekEntry('1f43b675', 0), seekEntry('1c53bb6b', 0),
+  ])).length;
+  const infoPos = seekHeadSize;
+  const tracksPos = infoPos + infoElem.length;
+  const cluster0Pos = tracksPos + tracksElem.length;
+
+  const clusterCount = Math.ceil(videoCount / gopSize);
+  const clusterBuffers = [];
+  const cuePoints = [];
+  let clusterCursor = cluster0Pos;
+  let audioIndex = 0;
+
+  for (let c = 0; c < clusterCount; c++) {
+    const vStart = c * gopSize;
+    const vEnd = Math.min(vStart + gopSize, videoCount);
+    const clusterMs = videoMs[vStart];
+    const nextClusterMs = vEnd < videoCount ? videoMs[vEnd] : durationMs + 1;
+    const tsElem = element(0xe7, uint(clusterMs));
+    const blocks = [tsElem];
+    for (let v = vStart; v < vEnd; v++) {
+      const sb = Buffer.alloc(13);
+      sb[0] = 0xa3; sb[1] = 0x80 | 11; // SimpleBlock, length 11 (4-byte header + 7-byte HEVC NAL)
+      sb[2] = 0x81; // track 1
+      sb.writeInt16BE(videoMs[v] - clusterMs, 3);
+      sb[5] = videoTypes[v] === 19 ? 0x80 : videoTypes[v] === 0 ? 0x01 : 0x00;
+      videoPayloads.copy(sb, 6, v * 7, v * 7 + 7);
+      blocks.push(sb);
+    }
+    while (audioIndex < audioCount && (c === clusterCount - 1 || audioMs[audioIndex] < nextClusterMs)) {
+      const sb = Buffer.alloc(10);
+      sb[0] = 0xa3; sb[1] = 0x80 | 8; // SimpleBlock, length 8 (4-byte header + 4-byte AAC payload)
+      sb[2] = 0x82; // track 2
+      sb.writeInt16BE(audioMs[audioIndex] - clusterMs, 3);
+      sb[5] = 0x80;
+      audioPayloads.copy(sb, 6, audioIndex * 4, audioIndex * 4 + 4);
+      blocks.push(sb);
+      audioIndex++;
+    }
+    const clusterBuf = element(0x1f43b675, Buffer.concat(blocks));
+    clusterBuffers.push(clusterBuf);
+    cuePoints.push(element(0xbb, Buffer.concat([
+      u(0xb3, clusterMs),
+      element(0xb7, Buffer.concat([u(0xf7, 1), u(0xf1, clusterCursor), u(0xf0, tsElem.length), u(0x5378, 1)])),
+    ])));
+    clusterCursor += clusterBuf.length;
+  }
+  assert.equal(audioIndex, audioCount);
+
+  const cuesPos = clusterCursor;
+  const cuesElem = element(0x1c53bb6b, Buffer.concat(cuePoints));
+  const seekHeadElem = element(0x114d9b74, Buffer.concat([
+    seekEntry('1549a966', infoPos),
+    seekEntry('1654ae6b', tracksPos),
+    seekEntry('1f43b675', cluster0Pos),
+    seekEntry('1c53bb6b', cuesPos),
+  ]));
+  assert.equal(seekHeadElem.length, seekHeadSize);
+
+  const ebmlHeader = element(0x1a45dfa3, Buffer.concat([
+    u(0x4286, 1), u(0x42f7, 1), u(0x42f2, 4), u(0x42f3, 8), str(0x4282, 'matroska'), u(0x4287, 4), u(0x4285, 2),
+  ]));
+  const mkvBytes = Buffer.concat([
+    ebmlHeader,
+    element(0x18538067, Buffer.concat([seekHeadElem, infoElem, tracksElem, ...clusterBuffers, cuesElem])),
+  ]);
+
+  // Construct matching pre-restoration MP4 stage with real hvcC, co64, version-1 mvhd/tkhd/mdhd/elst, ctts, stss, stsz, stsc.
+  const ftypBox = box('ftyp', Buffer.from('isom\0\0\x02\0isomiso2mp41'));
+  const freeBox = box('free');
+  const mdatBodyOffset = ftypBox.length + freeBox.length + 8;
+  const mdatBox = box('mdat', videoPayloads, audioPayloads);
+
+  const mvhdBody = Buffer.alloc(108);
+  mvhdBody[0] = 1;
+  mvhdBody.writeUInt32BE(MOVIE_SCALE, 20);
+  mvhdBody.writeBigUInt64BE(videoEnd, 24);
+  mvhdBody.writeUInt32BE(0x00010000, 32);
+  mvhdBody.writeUInt16BE(0x0100, 36);
+  [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].forEach((v, i) => mvhdBody.writeUInt32BE(v, 48 + i * 4));
+  mvhdBody.writeUInt32BE(3, 104);
+
+  const makeTkhd = (trackId, durationTicks, isAudio) => {
+    const b = Buffer.alloc(96);
+    b[0] = 1;
+    b.writeUIntBE(3, 1, 3);
+    b.writeUInt32BE(trackId, 20);
+    b.writeBigUInt64BE(durationTicks, 28);
+    if (isAudio) b.writeUInt16BE(0x0100, 48);
+    [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].forEach((v, i) => b.writeUInt32BE(v, 52 + i * 4));
+    if (!isAudio) { b.writeUInt32BE(1920 << 16, 88); b.writeUInt32BE(1080 << 16, 92); }
+    return box('tkhd', b);
+  };
+  const makeMdhd = (scale, durationTicks) => {
+    const b = Buffer.alloc(36);
+    b[0] = 1;
+    b.writeUInt32BE(scale, 20);
+    b.writeBigUInt64BE(durationTicks, 24);
+    b.writeUInt16BE(0x55c4, 32);
+    return box('mdhd', b);
+  };
+  const makeHdlr = handler => {
+    const b = Buffer.alloc(24);
+    b.write(handler, 8, 'ascii');
+    return box('hdlr', b);
+  };
+
+  // Video sample tables
+  const hvc1Prefix = Buffer.alloc(78);
+  hvc1Prefix.writeUInt16BE(1, 6);
+  hvc1Prefix.writeUInt16BE(1920, 24);
+  hvc1Prefix.writeUInt16BE(1080, 26);
+  hvc1Prefix.writeUInt32BE(0x00480000, 28);
+  hvc1Prefix.writeUInt32BE(0x00480000, 32);
+  hvc1Prefix.writeUInt16BE(1, 40);
+  hvc1Prefix.writeUInt16BE(24, 74);
+  hvc1Prefix.writeInt16BE(-1, 76);
+  const videoStsd = box('stsd', u32(0, 1), box('hvc1', hvc1Prefix, box('hvcC', videoConfig)));
+  const videoStts = box('stts', u32(0, 1, videoCount, VIDEO_DURATION));
+  const cttsBuf = Buffer.alloc(8 + videoCount * 8);
+  cttsBuf.writeUInt32BE(videoCount, 4);
+  for (let i = 0; i < videoCount; i++) {
+    const offset = Number(BigInt(videoMs[i]) * 500_000n + lead - BigInt(i) * frameTicks);
+    cttsBuf.writeUInt32BE(1, 8 + i * 8);
+    cttsBuf.writeUInt32BE(offset, 12 + i * 8);
+  }
+  const videoCtts = box('ctts', cttsBuf);
+  const stssBuf = Buffer.alloc(8 + clusterCount * 4);
+  stssBuf.writeUInt32BE(clusterCount, 4);
+  for (let c = 0; c < clusterCount; c++) stssBuf.writeUInt32BE(c * gopSize + 1, 8 + c * 4);
+  const videoStss = box('stss', stssBuf);
+  const videoStszBuf = Buffer.alloc(12 + videoCount * 4);
+  videoStszBuf.writeUInt32BE(videoCount, 8);
+  for (let i = 0; i < videoCount; i++) videoStszBuf.writeUInt32BE(7, 12 + i * 4);
+  const videoStsz = box('stsz', videoStszBuf);
+  const videoStsc = box('stsc', u32(0, 2, 1, gopSize, 1, clusterCount, videoCount - (clusterCount - 1) * gopSize, 1));
+  const videoCo64Buf = Buffer.alloc(8 + clusterCount * 8);
+  videoCo64Buf.writeUInt32BE(clusterCount, 4);
+  for (let c = 0; c < clusterCount; c++) videoCo64Buf.writeBigUInt64BE(BigInt(mdatBodyOffset + c * gopSize * 7), 8 + c * 8);
+  const videoCo64 = box('co64', videoCo64Buf);
+
+  const videoTrak = box('trak',
+    makeTkhd(1, videoEnd, false),
+    box('edts', box('elst', u32(0x01000000, 1), u64(videoEnd, lead), u32(65536))),
+    box('mdia', makeMdhd(VIDEO_SCALE, BigInt(videoCount) * frameTicks), makeHdlr('vide'),
+      box('minf', box('stbl', videoStsd, videoStts, videoCtts, videoStss, videoStsz, videoStsc, videoCo64))),
+  );
+
+  // Audio sample tables
+  const mp4aPrefix = Buffer.alloc(28);
+  mp4aPrefix.writeUInt16BE(1, 6);
+  mp4aPrefix.writeUInt16BE(2, 16);
+  mp4aPrefix.writeUInt16BE(16, 18);
+  mp4aPrefix.writeUInt32BE(AUDIO_RATE * 65536, 24);
+  const audioStsd = box('stsd', u32(0, 1), box('mp4a', mp4aPrefix));
+  const audioStts = box('stts', u32(0, 1, audioCount, AAC_UNIT));
+  const audioStszBuf = Buffer.alloc(12 + audioCount * 4);
+  audioStszBuf.writeUInt32BE(audioCount, 8);
+  for (let i = 0; i < audioCount; i++) audioStszBuf.writeUInt32BE(4, 12 + i * 4);
+  const audioStsz = box('stsz', audioStszBuf);
+  const audioChunkSize = 93;
+  const audioChunks = Math.ceil(audioCount / audioChunkSize);
+  const audioLastChunk = audioCount - (audioChunks - 1) * audioChunkSize;
+  const audioStsc = box('stsc', u32(0, 2, 1, audioChunkSize, 1, audioChunks, audioLastChunk, 1));
+  const audioCo64Buf = Buffer.alloc(8 + audioChunks * 8);
+  audioCo64Buf.writeUInt32BE(audioChunks, 4);
+  const audioMdatStart = mdatBodyOffset + videoPayloads.length;
+  for (let c = 0; c < audioChunks; c++) audioCo64Buf.writeBigUInt64BE(BigInt(audioMdatStart + c * audioChunkSize * 4), 8 + c * 8);
+  const audioCo64 = box('co64', audioCo64Buf);
+
+  const audioTrak = box('trak',
+    makeTkhd(2, audioEnd, true),
+    box('edts', box('elst', u32(0x01000000, 1), u64(audioEnd, BigInt(AAC_PRIMING)), u32(65536))),
+    box('mdia', makeMdhd(AUDIO_RATE, BigInt(audioCount) * BigInt(AAC_UNIT)), makeHdlr('soun'),
+      box('minf', box('stbl', audioStsd, audioStts, audioStsz, audioStsc, audioCo64))),
+  );
+
+  const preRestorationMp4 = Buffer.concat([ftypBox, freeBox, mdatBox, box('moov', box('mvhd', mvhdBody), videoTrak, audioTrak)]);
+
+  // Isolated temp workspace under os.tmpdir() with deterministic cleanup.
+  const tempRoot = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'obs-paged-e2e-'));
+  const stateDir = path.join(tempRoot, 'state');
+  const stageRoot = path.join(tempRoot, 'stages');
+  const evidenceRoot = path.join(tempRoot, 'evidence');
+  await Promise.all([fs.mkdir(stateDir), fs.mkdir(stageRoot), fs.mkdir(evidenceRoot)]);
+  const sourceFile = path.join(tempRoot, 'obs-30m-synthetic.mkv');
+  const finalOutputPath = path.join(tempRoot, 'obs-30m-final.mp4');
+  await fs.writeFile(sourceFile, mkvBytes, { flag: 'wx' });
+
+  const longOwner = createObsLongPreparation(stateDir);
+  const ops = new RemuxOperations({
+    runtimeIdentity: REGULAR_WINDOWS_PAIR,
+    policies: REGULAR_WINDOWS_REMUX_POLICIES,
+    policyIdentity: REGULAR_WINDOWS_REMUX_POLICY_ID,
+    obsLongPreparation: longOwner,
+  });
+  let muxerStage = null, restoredStage = null;
+  t.after(async () => {
+    ops.invalidate();
+    await ops.drainPreparationEvidence();
+    for (const stage of [restoredStage, muxerStage]) if (stage) await cleanupStage(stage).catch(() => {});
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const sourceIdentity = await readSourceIdentity(sourceFile);
+  const sourceProbe = {
+    format: { format_name: 'matroska,webm', duration: (durationMs / 1000).toFixed(6), size: String(mkvBytes.length), nb_streams: 2, tags: {} },
+    chapters: [], programs: [], stream_groups: [],
+    streams: [
+      { index: 0, codec_type: 'video', codec_name: 'hevc', profile: 'Main', pix_fmt: 'yuv420p', field_order: 'progressive',
+        width: 1920, height: 1080, coded_width: 1920, coded_height: 1088, time_base: '1/1000', start_pts: 0,
+        avg_frame_rate: '60/1', r_frame_rate: '60/1', color_range: 'tv', color_space: 'bt709', color_transfer: 'bt709',
+        color_primaries: 'bt709', chroma_location: 'left', sample_aspect_ratio: '1:1', display_aspect_ratio: '16:9',
+        extradata_size: videoConfig.length, disposition: { default: 1 }, extradata_hash: 'SHA256:' + sha(videoConfig) },
+      { index: 1, codec_type: 'audio', codec_name: 'aac', profile: 'LC', sample_fmt: 'fltp',
+        sample_rate: String(AUDIO_RATE), channels: 2, channel_layout: 'stereo', time_base: '1/1000',
+        start_pts: 0, initial_padding: AAC_PRIMING, seek_preroll: AAC_UNIT, extradata_size: audioConfig.length,
+        disposition: { default: 0 }, extradata_hash: 'SHA256:' + sha(audioConfig) },
+    ],
+  };
+
+  // 1. observeSource (via RemuxOperations.observeObsMp4 + createObsLongPreparation)
+  const route = REGULAR_WINDOWS_REMUX_POLICIES.find(row => row.sourceEnvelope === ENVELOPE);
+  const witness = await ops.observeObsMp4({ file: sourceFile, identity: sourceIdentity, probe: sourceProbe });
+  assert.equal(witness.evidenceId, route.obsLongEvidenceId);
+  assert.equal(witness.videoPackets, videoCount);
+  assert.equal(witness.audioPackets, audioCount);
+  assert.equal(witness.sampleFrames, audioCount * AAC_UNIT - AAC_PRIMING);
+  assert.equal(witness.movieEnd, Number(movieEnd));
+  assert.equal(witness.tail, Number(tail));
+  const internal = requireObservation(witness, sourceIdentity);
+  assert.equal(internal.indexes.length, 2);
+  assert.equal(internal.cueLocators.count, videoCount);
+
+  // 2. observeNativeInventory (paged Matroska inventory + Cues + SeekHead)
+  const nativeInventory = await observeNativeInventory({
+    file: sourceFile, probe: sourceProbe, family: 'matroska', target: 'mp4',
+    identity: sourceIdentity, sourceEnvelope: ENVELOPE, obsMp4Observation: witness,
+  });
+  assert.equal(nativeInventory.randomAccess.complete, true);
+  assert.deepEqual(nativeInventory.randomAccess.streams, [{ index: 0, indexedCount: clusterCount }]);
+
+  // 3. assessRemux + deriveRemuxAssessmentBudget + prepare/select/resolveInvocation
+  const outputId = '00000000-0000-4000-8000-000000000701';
+  const request = { operation: 'remux', target: 'mp4', range: null, fileId: 'paged-obs-e2e',
+    identityRevision: 1, draftRevision: 1, omissionRequestIds: [] };
+  const assessment = assessRemux({ request, probe: sourceProbe,
+    sourceFingerprint: fingerprintRemuxSourceIdentity(sourceIdentity), obsMp4: witness });
+  const costs = deriveRemuxAssessmentBudget(assessment, sourceIdentity.size, METHOD);
+  assert.equal(costs.budget.maxSpoolBytes, videoCount * 16 + 36 * 1024 * 1024);
+  assert.equal(costs.resources.evidenceReserveBytes, costs.budget.maxSpoolBytes);
+
+  const plan = ops.prepare({ request, assessment, sourceIdentity, input: sourceFile, output: finalOutputPath, outputId });
+  const binding = { plan, sourceIdentity, sourceProbeFingerprint: plan.sourceProbeFingerprint, settings: null,
+    environment: null, runtimeIdentity: REGULAR_WINDOWS_PAIR, budget: EVIDENCE_BUDGET, executionBudgetMs: EXECUTION_BUDGET_MS };
+  const selection = ops.select(binding);
+  const qualified = ops.requireCurrent(selection, binding);
+  assert.equal(qualified.qualification.evidenceId, route.obsLongEvidenceId);
+
+  muxerStage = await createStage(stageRoot);
+  ops.resolveInvocation(plan, { output: muxerStage.file });
+  await fs.writeFile(muxerStage.file, preRestorationMp4, { flag: 'wx' });
+  await sealStage(muxerStage);
+
+  // 4. planRestoration + copyStageWithReplacedTail + bindRestoredStage
+  const restoration = await planRestoration(muxerStage, witness, undefined, qualified.budget.maxOutputBytes);
+  assert.ok(restoration?.rewrite);
+  assert.equal(restoration.bytes, preRestorationMp4.length + 20);
+  restoredStage = await createStage(stageRoot);
+  await copyStageWithReplacedTail(restoredStage, muxerStage, {
+    originalIdentity: restoration.originalIdentity,
+    rewrite: restoration.rewrite,
+    maxOutputBytes: qualified.budget.maxOutputBytes,
+  });
+  ops.bindRestoredStage(plan, muxerStage, restoredStage);
+  const sealedRestored = requireRestoredStage(restoredStage, muxerStage);
+  assert.equal((await fs.stat(restoredStage.file)).size, preRestorationMp4.length + 20);
+
+  // 5. collectObsMp4 (via collectRemuxEvidence with injected run) + RemuxOperations.validate + requirePublication
+  const outputProbe = structuredClone(sourceProbe);
+  outputProbe.format.format_name = 'mov,mp4,m4a,3gp,3g2,mj2';
+  outputProbe.format.size = String(preRestorationMp4.length + 20);
+  outputProbe.format.tags = markerTags(provenanceArgs(outputId));
+  outputProbe.streams[0].id = '0x1';
+  outputProbe.streams[0].time_base = '1/' + VIDEO_SCALE;
+  outputProbe.streams[1].id = '0x2';
+  outputProbe.streams[1].time_base = '1/' + AUDIO_RATE;
+  outputProbe.streams[1].disposition.default = 1;
+
+  // Precompute ordered display PTS (matching baseVideoMs(k) * 500_000n) and deterministic seek windows.
+  const orderedPts = Array.from({ length: videoCount }, (_, k) => baseVideoMs(k) * 500_000);
+  const pcmBlock = Buffer.alloc(1 << 20, 0x3c);
+  const seekHash = pts => sha('paged-seek-frame-' + pts);
+
+  const injectedRun = async (_binary, args, opts) => {
+    if (args.includes('-show_frames')) {
+      let totalBytes = 0;
+      let chunkLines = [];
+      let chunkLen = 0;
+      for (let k = 0; k < videoCount; k++) {
+        const line = `frame|stream_index=0|best_effort_timestamp=${orderedPts[k]}|duration=${VIDEO_DURATION}|interlaced_frame=0\n`;
+        chunkLines.push(line);
+        chunkLen += line.length;
+        if (chunkLen >= 60 * 1024 || k === videoCount - 1) {
+          const buf = Buffer.from(chunkLines.join(''), 'ascii');
+          totalBytes += buf.length;
+          await opts.onStdoutChunk(buf);
+          chunkLines = [];
+          chunkLen = 0;
+        }
+      }
+      return { exitCode: 0, stderr: '', stderrCapture: { truncated: false },
+        stdout: '', stdoutCapture: { truncated: false, streamed: true, totalBytes } };
+    }
+    if (args.includes('pcm_f32le')) {
+      const totalBytes = witness.sampleFrames * 8;
+      for (let remaining = totalBytes; remaining > 0;) {
+        const take = Math.min(remaining, pcmBlock.length);
+        await opts.onStdoutChunk(pcmBlock.subarray(0, take));
+        remaining -= take;
+      }
+      return { exitCode: 0, stderr: '', stderrCapture: { truncated: false },
+        stdout: '', stdoutCapture: { truncated: false, streamed: true, totalBytes } };
+    }
+    if (args.includes('framehash')) {
+      const ss = args[args.indexOf('-ss') + 1];
+      const startIndex = orderedPts.findIndex(pts => (pts / VIDEO_SCALE).toFixed(3) === ss);
+      assert.ok(startIndex >= 0 && startIndex + 4 <= orderedPts.length, 'Unexpected seek timestamp ' + ss);
+      const lines = ['#tb 0: 1/' + VIDEO_SCALE];
+      for (let j = 0; j < 4; j++) {
+        const pts = orderedPts[startIndex + j];
+        lines.push(`0, ${pts}, ${pts}, ${VIDEO_DURATION}, 3110400, ${seekHash(pts)}`);
+      }
+      return { exitCode: 0, stderr: '', stderrCapture: { truncated: false },
+        stdout: lines.join('\n') + '\n', stdoutCapture: { truncated: false } };
+    }
+    assert.fail('Unexpected injected child invocation: ' + args.join(' '));
+  };
+
+  const progressStages = new Set();
+  const baseCollectOptions = {
+    assessment, outputId, runtimeIdentity: REGULAR_WINDOWS_PAIR, sourceProbe, outputProbe,
+    sourcePath: sourceFile, outputPath: restoredStage.file, stageDirectory: evidenceRoot,
+    ffmpeg: 'injected-ffmpeg', ffprobe: 'injected-ffprobe', run: injectedRun,
+    budget: qualified.budget, sourceEnvelope: ENVELOPE, verificationMethod: METHOD, maxConcurrentChildren: 1,
+    onProgress: event => progressStages.add(event.stage),
+  };
+  const receipt = await collectRemuxEvidence(baseCollectOptions);
+  assert.equal(receipt.status, 'completed', receipt.failure?.message);
+  assert.equal(receipt.calls.length, 9);
+  assert.equal(receipt.essenceEvidence.obsMp4Copy.videoPackets, videoCount);
+  assert.equal(receipt.essenceEvidence.obsMp4Copy.audioPackets, audioCount);
+  assert.equal(receipt.essenceEvidence.obsMp4Copy.outputSha256, sealedRestored.sha256);
+  assert.equal(receipt.essenceEvidence.obsMp4Copy.frameWitness.frames, videoCount);
+  assert.equal(receipt.essenceEvidence.obsMp4Copy.frameWitness.bytes, videoCount * 16);
+  assert.ok(progressStages.has('obs-mp4-paged-packets'));
+  assert.ok(progressStages.has('obs-mp4-paged-presentation'));
+
+  const validated = ops.validate(plan, outputProbe, receipt, { outputFileSha256: sealedRestored.sha256 });
+  assert.equal(validated.valid, true);
+  assert.deepEqual(validated.errors, []);
+  assert.deepEqual(validated.warnings.map(w => w.code), ['REMUX_OBS_MP4_SINGLETON_AUDIO_DEFAULT']);
+
+  await requirePublication(witness, sealedRestored, receipt);
+  await assert.rejects(requirePublication(witness, { ...sealedRestored, sha256: '0'.repeat(64) }, receipt),
+    { code: 'REMUX_OBS_MP4_UNQUALIFIED' });
+
+  // 6. Negative control A: 1 flipped coded video byte in mdat (chunk 2) must fail with /ordered coded packet changed/
+  const restoredBytes = await fs.readFile(restoredStage.file);
+  const tamperedMdatBytes = Buffer.from(restoredBytes);
+  tamperedMdatBytes[mdatBodyOffset + gopSize * 7 + 6] ^= 0x01; // Flip payload byte of chunk-2 keyframe packet
+  const tamperedMdatPath = path.join(tempRoot, 'tampered-mdat.mp4');
+  await fs.writeFile(tamperedMdatPath, tamperedMdatBytes, { flag: 'wx' });
+  const badMdatReceipt = await collectObsMp4({ ...baseCollectOptions, outputPath: tamperedMdatPath }, witness);
+  assert.equal(badMdatReceipt.status, 'failed');
+  assert.equal(badMdatReceipt.essenceEvidence, null);
+  assert.equal(badMdatReceipt.calls.length, 0);
+  assert.match(badMdatReceipt.failure.message, /ordered coded packet changed/);
+  assert.throws(() => ops.validate(plan, outputProbe, badMdatReceipt));
+
+  // 7. Negative control B: 1 flipped hvcC byte in moov must fail during native hvcC verification
+  const tamperedHvccBytes = Buffer.from(restoredBytes);
+  const moovStart = ftypBox.length + freeBox.length + mdatBox.length;
+  const hvccTag = tamperedHvccBytes.indexOf(Buffer.from('hvcC', 'ascii'), moovStart);
+  assert.ok(hvccTag > moovStart);
+  tamperedHvccBytes[hvccTag + 4 + 1] ^= 0x01; // Flip 1 byte inside hvcC body (keeping outputProbe unchanged)
+  const tamperedHvccPath = path.join(tempRoot, 'tampered-hvcc.mp4');
+  await fs.writeFile(tamperedHvccPath, tamperedHvccBytes, { flag: 'wx' });
+  const badHvccReceipt = await collectObsMp4({ ...baseCollectOptions, outputPath: tamperedHvccPath }, witness);
+  assert.equal(badHvccReceipt.status, 'failed');
+  assert.equal(badHvccReceipt.essenceEvidence, null);
+  assert.equal(badHvccReceipt.calls.length, 0);
+  assert.match(badHvccReceipt.failure.message, new RegExp(sha(videoConfig)));
+  assert.throws(() => ops.validate(plan, outputProbe, badHvccReceipt));
+});
+
+test('>4 GiB and 12-hour OBS sources stay within safe integer bounds across budgetForSource and deriveRemuxAssessmentBudget', () => {
+  const { createHash } = require('node:crypto');
+  const { budgetForSource } = require('../src/remux-obs-long-preparation.cjs');
+  const { METHOD, AUDIO_RATE, AAC_UNIT, AAC_PRIMING } = require('../src/remux-obs-mp4-clock.cjs');
+  const { assessRemux } = require('../src/remux-contract.cjs');
+  const { deriveRemuxAssessmentBudget } = require('../src/remux-operation.cjs');
+
+  const sha = value => createHash('sha256').update(value).digest('hex');
+  const videoHash = 'SHA256:' + sha('synthetic-hvcc');
+  const audioHash = 'SHA256:' + sha('synthetic-aac');
+  const sourceFingerprint = sha('synthetic-source-identity');
+  const request = { operation: 'remux', target: 'mp4', range: null, fileId: 'budget-bounds',
+    identityRevision: 1, draftRevision: 1, omissionRequestIds: [] };
+
+  const makeProbe = (bytes, duration, includeVideoExtradataSize = true) => ({
+    format: { format_name: 'matroska,webm', duration, size: String(bytes), nb_streams: 2, tags: {} },
+    chapters: [], programs: [], stream_groups: [],
+    streams: [
+      { index: 0, codec_type: 'video', codec_name: 'hevc', profile: 'Main', pix_fmt: 'yuv420p', field_order: 'progressive',
+        width: 1920, height: 1080, coded_width: 1920, coded_height: 1088, time_base: '1/1000', start_pts: 0,
+        avg_frame_rate: '60/1', r_frame_rate: '60/1', color_range: 'tv', color_space: 'bt709', color_transfer: 'bt709',
+        color_primaries: 'bt709', chroma_location: 'left', sample_aspect_ratio: '1:1', display_aspect_ratio: '16:9',
+        ...(includeVideoExtradataSize ? { extradata_size: 23 } : {}),
+        disposition: { default: 1 }, extradata_hash: videoHash },
+      { index: 1, codec_type: 'audio', codec_name: 'aac', profile: 'LC', sample_fmt: 'fltp',
+        sample_rate: String(AUDIO_RATE), channels: 2, channel_layout: 'stereo', time_base: '1/1000',
+        start_pts: 0, initial_padding: AAC_PRIMING, seek_preroll: AAC_UNIT, extradata_size: 2,
+        disposition: { default: 0 }, extradata_hash: audioHash },
+    ],
+  });
+
+  const cases = [
+    { label: '>4 GiB within 30 min', bytes: 4 * 1024 ** 3 + 1, duration: '1500.000000', withSize: true },
+    { label: '>4 GiB past 30 min', bytes: 5 * 1024 ** 3, duration: '1800.084000', withSize: true },
+    { label: '12-hour nominal', bytes: 3_366_113_023, duration: '43498.267000', withSize: true },
+    { label: '12-hour >4 GiB with extradata_size', bytes: 16 * 1024 ** 3 + 7, duration: '43498.267000', withSize: true },
+    { label: '12-hour >4 GiB worst-case 8 MiB header fallback', bytes: 16 * 1024 ** 3 + 7, duration: '43498.267000', withSize: false },
+  ];
+
+  const assertAllSafePositive = (obj, label) => {
+    for (const [key, value] of Object.entries(obj)) {
+      if (typeof value === 'number') {
+        assert.ok(Number.isSafeInteger(value) && value > 0, `${label}.${key} must be a positive safe integer, got ${value}`);
+      }
+    }
+  };
+
+  for (const row of cases) {
+    const probe = makeProbe(row.bytes, row.duration, row.withSize);
+    const prepBudget = budgetForSource({ size: String(row.bytes) }, probe);
+    assert.ok(prepBudget, `${row.label}: expected paged preparation budget`);
+    assertAllSafePositive(prepBudget, `${row.label}.prepBudget`);
+    assert.equal(prepBudget.maxSourceBytes, row.bytes);
+    assert.ok(Number.isSafeInteger(prepBudget.maxRecords * 256 + 8_388_608));
+    assert.ok(Number.isSafeInteger(prepBudget.maxRecords * 6 + 32_768));
+    assert.ok(Number.isSafeInteger(prepBudget.maxRecords * 8_333_333));
+    assert.ok(Number.isSafeInteger(prepBudget.maxDurationMs * 1_500_000));
+
+    const assessment = assessRemux({ request, probe, sourceFingerprint });
+    const derived = deriveRemuxAssessmentBudget(assessment, String(row.bytes), METHOD);
+    assertAllSafePositive(derived.budget, `${row.label}.budget`);
+    assertAllSafePositive(derived.resources, `${row.label}.resources`);
+    assert.ok(Number.isSafeInteger(derived.executionBudgetMs) && derived.executionBudgetMs > 0);
+    assert.equal(derived.budget.maxSourceBytes, row.bytes);
+    assert.ok(derived.budget.maxOutputBytes >= row.bytes + 20);
+    assert.ok(derived.budget.maxRecords >= prepBudget.maxRecords);
+    assert.ok(derived.budget.maxPcmBytes >= Math.ceil(Number(row.duration) * AUDIO_RATE) * 8);
+    assert.ok(derived.resources.outputReserveBytes > derived.budget.maxOutputBytes);
+  }
+
+  // Overflow refusal checks confirm neither budget path silently rounds past MAX_SAFE_INTEGER.
+  const twelveHourProbe = makeProbe(3_366_113_023, '43498.267000', true);
+  const twelveHourAssessment = assessRemux({ request, probe: twelveHourProbe, sourceFingerprint });
+  assert.throws(
+    () => deriveRemuxAssessmentBudget(twelveHourAssessment, String(BigInt(Number.MAX_SAFE_INTEGER) + 1n), METHOD),
+    { code: 'REMUX_PROPORTIONAL_BUDGET' },
+  );
+  assert.equal(budgetForSource({ size: String(Number.MAX_SAFE_INTEGER) }, makeProbe(Number.MAX_SAFE_INTEGER, '43498.267000')), null);
+  assert.equal(budgetForSource({ size: '1024' }, makeProbe(1024, '6005000.000000')), null);
+});
+

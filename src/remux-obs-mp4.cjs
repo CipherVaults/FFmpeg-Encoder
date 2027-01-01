@@ -244,7 +244,7 @@ async function verifyObsMovieTiming(meta, clock, audio) {
       assert.equal(await integer(edit, next + width * 2, 4), 65536n);
     }
   }
-  return { tracks, integer, expectedVideoHeader, audioTrackFlags };
+  return { tracks, integer, expectedVideoHeader, audioTrackFlags, only };
 }
 
 async function observeOutput(file, plan, probe, { budget, signal, onProgress }) {
@@ -268,7 +268,7 @@ async function observeOutput(file, plan, probe, { budget, signal, onProgress }) 
       const ftyp = nodes.find(node => node.type === 'ftyp');
       assert.ok(ftyp && (await meta.read(ftyp.body, 4)).toString('ascii') === 'isom');
       assert.ok(!nodes.some(node => ['moof', 'traf', 'sinf', 'tmcd', 'tref', 'chap'].includes(node.type)));
-      const { tracks, integer, expectedVideoHeader, audioTrackFlags } = await verifyObsMovieTiming(meta, plan.clock, audio);
+      const { tracks, integer, expectedVideoHeader, audioTrackFlags, only } = await verifyObsMovieTiming(meta, plan.clock, audio);
       if (plan.indexes) {
         const config = only('hvcC', tracks[0]);
         assert.ok(config.end - config.body <= 65536);

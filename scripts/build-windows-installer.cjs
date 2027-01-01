@@ -13,11 +13,13 @@ const { verifyRegularWindowsRuntime } = require('../src/regular-windows-runtime.
 const { hashFile, packageManifest, inventoryPackage } = require('./build-portable.cjs');
 
 const APP = 'FFmpeg Encoder.exe';
-const VERSION = '0.7.0-alpha.1';
-const PRODUCT = 'FFmpeg Encoder 0.7 Candidate';
-const SETUP = 'FFmpeg-Encoder-' + VERSION + '-regular-integration-Setup-win32-x64.exe';
+const VERSION = '0.7.0-beta.2';
+const PRODUCT = 'FFmpeg Encoder 0.7 Beta 2';
+const SETUP = 'FFmpeg-Encoder-' + VERSION + '-Setup-win32-x64.exe';
 const KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FFmpegEncoder070RegularCandidate';
-const ROOT = '$LOCALAPPDATA\\Programs\\' + PRODUCT;
+// The installed profile is stored beside the application. Retain the original
+// 0.7 directory and registration key across versions, even as the label changes.
+const ROOT = '$LOCALAPPDATA\\Programs\\FFmpeg Encoder 0.7 Candidate';
 const SHORTCUT = '$SMPROGRAMS\\' + PRODUCT + '.lnk';
 const NSIS_ARCHIVE = Object.freeze({
   filename: 'nsis-3.13.zip',
@@ -26,7 +28,7 @@ const NSIS_ARCHIVE = Object.freeze({
   upstream: 'https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/nsis-3.13.zip/download',
   corroboration: 'https://community.chocolatey.org/packages/nsis.portable/3.13.0',
 });
-const VALUES = ['InstallLocation', 'PayloadSha256', 'InstallState', 'DisplayName', 'DisplayVersion', 'UninstallString', 'NoModify', 'NoRepair'];
+const VALUES = ['InstallLocation', 'PayloadSha256', 'InstallState', 'DisplayName', 'DisplayVersion', 'DisplayIcon', 'UninstallString', 'NoModify', 'NoRepair'];
 const REQUIRED = ['LICENSE', 'LICENSES.chromium.html', APP, 'resources/app.asar', 'resources/binary-manifest.json',
   'resources/ffmpeg/ffmpeg.exe', 'resources/ffmpeg/ffprobe.exe', 'resources/third-party/ffmpeg-COPYING.GPLv3', 'resources/PORTABLE_README.txt'];
 
@@ -79,9 +81,9 @@ function renderSetup({ rows, stage, out, icon }) {
     'Unicode true', '!include "LogicLib.nsh"', '!include "x64.nsh"', 'Name ' + quote(PRODUCT), 'OutFile ' + quote(path.join(out, SETUP)),
     'Icon ' + quote(icon), 'UninstallIcon ' + quote(icon),
     'RequestExecutionLevel user', 'CRCCheck force', 'SetCompressor /SOLID lzma', 'SetCompressorDictSize 16',
-    'VIProductVersion 0.7.0.1', 'VIAddVersionKey "ProductName" ' + quote(PRODUCT),
-    'VIAddVersionKey "FileVersion" ' + quote(VERSION),
-    'VIAddVersionKey "FileDescription" "FFmpeg Encoder Windows candidate setup"',
+    'VIProductVersion 0.7.0.2', 'VIAddVersionKey "ProductName" ' + quote(PRODUCT),
+    'VIAddVersionKey "FileVersion" ' + quote(VERSION), 'VIAddVersionKey "ProductVersion" ' + quote(VERSION),
+    'VIAddVersionKey "FileDescription" "FFmpeg Encoder 0.7 Beta 2 setup"',
     'VIAddVersionKey "CompanyName" "FFmpeg Encoder project"', 'VIAddVersionKey "LegalCopyright" "See bundled notices"',
     'InstallDir ' + q(ROOT), 'ShowInstDetails show', 'ShowUninstDetails show',
     'Page instfiles', 'UninstPage uninstConfirm', 'UninstPage instfiles',
@@ -102,7 +104,7 @@ function renderSetup({ rows, stage, out, icon }) {
     '  complete:', '  FindClose $0', '  Return',
     '  absent:', '  IntCmp $2 2 done', '  IntCmp $2 3 done', '  Goto occupied', '  done:', '  Return',
     '  occupied:', '  SetErrorLevel 2',
-    '  MessageBox MB_OK|MB_ICONSTOP "Close and uninstall the existing 0.7 Candidate before reinstalling. Setup leaves your data in place." /SD IDOK',
+    '  MessageBox MB_OK|MB_ICONSTOP "Close FFmpeg Encoder and uninstall the previous 0.7 installation first. Setup retains your settings and history." /SD IDOK',
     '  Abort', 'FunctionEnd',
     'Section "Install"',
     '  SetOverwrite off', '  ClearErrors', '  SetOutPath "$INSTDIR"', '  IfErrors failed',
@@ -112,6 +114,7 @@ function renderSetup({ rows, stage, out, icon }) {
     '  WriteRegStr ' + fields('InstallState') + ' "pending"',
     '  WriteRegStr ' + fields('DisplayName') + ' ' + quote(PRODUCT),
     '  WriteRegStr ' + fields('DisplayVersion') + ' ' + quote(VERSION),
+    '  WriteRegStr ' + fields('DisplayIcon') + ' ' + q(installed(APP) + ',0'),
     '  WriteRegStr ' + fields('UninstallString') + " '$\\\"$INSTDIR\\Uninstall.exe$\\\"'",
     '  WriteRegDWORD ' + fields('NoModify') + ' 1', '  WriteRegDWORD ' + fields('NoRepair') + ' 1',
     '  IfErrors failed', ...files,
@@ -119,7 +122,7 @@ function renderSetup({ rows, stage, out, icon }) {
     '  CreateShortCut ' + [SHORTCUT, installed(APP), '', installed(APP)].map(q).join(' '), '  IfErrors failed',
     '  WriteRegStr ' + fields('InstallState') + ' "installed"', '  IfErrors failed', '  Goto installed',
     '  failed:', '  SetErrorLevel 4',
-    '  MessageBox MB_OK|MB_ICONSTOP "Setup stopped. Use the candidate uninstaller to remove files from a partial installation. Your data has been retained." /SD IDOK',
+    '  MessageBox MB_OK|MB_ICONSTOP "Setup stopped. Use the FFmpeg Encoder uninstaller to remove files from a partial installation. Your data has been retained." /SD IDOK',
     '  Abort', '  installed:', 'SectionEnd',
     'Function un.onInit',
     '  StrCmp $INSTDIR ' + q(ROOT) + ' 0 invalid', ...common('un.'),
@@ -139,7 +142,7 @@ function renderSetup({ rows, stage, out, icon }) {
     ...VALUES.map(name => '  DeleteRegValue ' + fields(name)),
     '  DeleteRegKey /ifempty HKCU ' + quote(KEY), '  RMDir "$INSTDIR"', '  Goto removed',
     '  removal_failed:', '  SetErrorLevel 5',
-    '  MessageBox MB_OK|MB_ICONSTOP "A candidate file is in use. Close FFmpeg Encoder and try again. Your data has been retained." /SD IDOK',
+    '  MessageBox MB_OK|MB_ICONSTOP "An application file is in use. Close FFmpeg Encoder and try again. Your data has been retained." /SD IDOK',
     '  Abort', '  removed:', 'SectionEnd', '',
   ].join('\r\n');
 }

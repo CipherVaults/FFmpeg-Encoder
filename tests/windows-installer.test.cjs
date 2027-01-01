@@ -7,7 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { createHash } = require('node:crypto');
 const { inventoryPackage, packageManifest } = require('../scripts/build-portable.cjs');
-const { APP, PRODUCT, KEY, NSIS_ARCHIVE, REQUIRED, renderSetup } = require('../scripts/build-windows-installer.cjs');
+const { APP, PRODUCT, VERSION, SETUP, KEY, NSIS_ARCHIVE, REQUIRED, renderSetup } = require('../scripts/build-windows-installer.cjs');
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const row = (name, data = name) => ({ path: name, sizeBytes: Buffer.byteLength(data), sha256: sha(data) });
@@ -74,6 +74,24 @@ test('installer uses one isolated current-user location, preserves state, and re
   assert.deepEqual(payloadDeletion, [APP, ...rows.filter(file => file.path !== APP).map(file => file.path), 'Uninstall.exe']);
   assert.doesNotMatch(remove, /\\data(?:\b|[\\"])/);
   assert(remove.indexOf('Delete "$INSTDIR\\' + APP + '"') < remove.indexOf('  Delete "$SMPROGRAMS'));
+});
+
+test('the Beta 2 installer updates the labels and keeps the original 0.7 data directory', () => {
+  const script = renderSetup({ rows: rowsFor(), ...locations });
+  assert.equal(VERSION, require('../package.json').version);
+  assert.equal(VERSION, '0.7.0-beta.2');
+  assert.equal(PRODUCT, 'FFmpeg Encoder 0.7 Beta 2');
+  assert.equal(SETUP, 'FFmpeg-Encoder-0.7.0-beta.2-Setup-win32-x64.exe');
+  assert(script.includes('VIProductVersion 0.7.0.2'));
+  assert(script.includes('VIAddVersionKey "ProductVersion" "' + VERSION + '"'));
+  assert(script.includes('InstallDir "$LOCALAPPDATA\\Programs\\FFmpeg Encoder 0.7 Candidate"'));
+  assert(script.includes('CreateShortCut "$SMPROGRAMS\\' + PRODUCT + '.lnk"'));
+  assert(script.includes('Delete "$SMPROGRAMS\\' + PRODUCT + '.lnk"'));
+  assert(script.includes('"DisplayName" "' + PRODUCT + '"'));
+  assert(script.includes('"DisplayVersion" "' + VERSION + '"'));
+  assert(script.includes('"DisplayIcon" "$INSTDIR\\FFmpeg Encoder.exe,0"'));
+  assert(script.includes('DeleteRegValue HKCU "' + KEY + '" "DisplayIcon"'));
+  assert.doesNotMatch(script, /0\.7\.0-alpha|FFmpegEncoder060Beta|FFmpeg Encoder 0\.6/);
 });
 
 test('rendering refuses incomplete packaging and untrusted NSIS literals', () => {

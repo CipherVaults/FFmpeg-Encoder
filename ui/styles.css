@@ -1491,6 +1491,10 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     margin-block-start: .35rem; font-variant-numeric: tabular-nums;
   }
   #encoding-telemetry #eta { color: var(--orange); }
+  /* Keep measured values with their units. Arabic placeholders retain their own direction. */
+  &:dir(rtl) :is(#encoding-telemetry dd, .operation-card-metrics dd, #result-original-size, #result-output-size, #saved-batch-original, #saved-batch-output) {
+    direction: ltr; unicode-bidi: plaintext; text-align: right;
+  }
   &[data-view="monitor"] {
     #cancel-bar { background: var(--background); border: 0; padding: .55rem var(--workspace-gutter) .89rem; align-items: center; }
     #cancel-bar :is(#active-job-summary,#active-job-progress,#view-jobs) { display: none; }
@@ -1933,7 +1937,7 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
 @media (max-height: 640px), (max-width: 760px) {
   :root[data-workbench="regular"] {
     #monitor-panel #current-file { font-size: clamp(1.12rem,3.6vh,1.44rem); }
-    #monitor-panel #encoding-telemetry { --stat-gap: .62rem; margin-block-start: .63rem; }
+    #monitor-panel #encoding-telemetry { --stat-gap: .38rem; margin-block-start: .39rem; }
     #monitor-panel #encoding-telemetry dd { font-size: 1.1rem; }
     #monitor-panel #encoding-telemetry dt { font-size: .8rem; }
     #batch-panel #batch-viewport { max-block-size: 36vh; }

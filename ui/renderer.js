@@ -1570,8 +1570,9 @@
   function mediaSummary(summary) {
     if (!summary || typeof summary !== 'object') return typeof summary === 'string' ? summary : '';
     const parts = [];
-    if (summary.width && summary.height) parts.push(`${summary.width} × ${summary.height}`);
-    if (finite(summary.frameRate)) parts.push(`${Number(summary.frameRate.toFixed(3))} fps`);
+    const dimensions = outputDimensions(summary);
+    if (dimensions) parts.push(dimensions);
+    if (finite(summary.frameRate)) parts.push(isolate(`${Number(summary.frameRate.toFixed(3))} fps`));
     if (summary.bitDepth) parts.push(t('{depth}-bit', { depth: summary.bitDepth }));
     if (finite(summary.durationSeconds)) parts.push(duration(summary.durationSeconds));
     const counts = summary.streamCounts || {};
@@ -2983,9 +2984,9 @@
       if (sizes) {
         entry.measuredOutput.textContent = isComparableFullFile(item)
           ? t('{original} original → {output} verified output · {change}', {
-            original: resultBytes(sizes.original), output: resultBytes(sizes.output),
+            original: isolate(resultBytes(sizes.original)), output: isolate(resultBytes(sizes.output)),
             change: measuredChange(sizes.original, sizes.output).label,
-          }) : t('{output} verified output', { output: resultBytes(sizes.output) });
+          }) : t('{output} verified output', { output: isolate(resultBytes(sizes.output)) });
       }
       const jobStage = snapshot.progress?.fileId === item.id ? snapshot.progress.stage : null;
       const verificationCoverage = remuxVerificationCoverage(item);
@@ -3203,8 +3204,8 @@
     const delta = original - output, percent = Math.abs(delta) / original * 100;
     const percentage = percent > 0 && percent < 0.05 ? '<0.1%' : `${Number(percent.toFixed(1))}%`;
     return delta === 0 ? { kind: 'same', label: t('Same size · 0 B (0%)') }
-      : delta > 0 ? { kind: 'saved', label: t('{size} saved · {percent} smaller', { size: resultBytes(delta), percent: percentage }) }
-        : { kind: 'grew', label: t('{size} larger · {percent} growth', { size: resultBytes(-delta), percent: percentage }) };
+      : delta > 0 ? { kind: 'saved', label: t('{size} saved · {percent} smaller', { size: isolate(resultBytes(delta)), percent: isolate(percentage) }) }
+        : { kind: 'grew', label: t('{size} larger · {percent} growth', { size: isolate(resultBytes(-delta)), percent: isolate(percentage) }) };
   }
 
   function renderSettledSizes(terminal) {
@@ -3267,7 +3268,7 @@
     if (view.phase !== 'running') return t(phaseLabels[view.phase] || 'Current operation');
     const progress = view.progress || {};
     const { speed, elapsed } = liveMeasurements(view, lane, progress, processingStages.has(progress.stage));
-    return [t('Speed {value}', { value: speed }), t('Batch elapsed {value}', { value: elapsed })].join(' · ');
+    return [t('Speed {value}', { value: isolate(speed) }), t('Batch elapsed {value}', { value: elapsed })].join(' · ');
   }
 
   function renderOtherOperations() {
@@ -3928,9 +3929,9 @@
         const bytes = document.createElement('p');
         bytes.className = 'hint';
         bytes.textContent = file.scope === 'full' && hasSize(file.originalBytes)
-          ? t('{original} original → {output} verified output · {change}', { original: resultBytes(file.originalBytes),
-            output: resultBytes(file.outputBytes), change: measuredChange(file.originalBytes, file.outputBytes).label })
-          : t('{output} verified output', { output: resultBytes(file.outputBytes) });
+          ? t('{original} original → {output} verified output · {change}', { original: isolate(resultBytes(file.originalBytes)),
+            output: isolate(resultBytes(file.outputBytes)), change: measuredChange(file.originalBytes, file.outputBytes).label })
+          : t('{output} verified output', { output: isolate(resultBytes(file.outputBytes)) });
         detail.append(bytes);
       }
       row.append(detail);

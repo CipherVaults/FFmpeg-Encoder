@@ -4108,7 +4108,7 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert(h.byId('remux-target-notice').textContent.includes(messages['Selected target is unavailable in this app session. Choose {targets} explicitly; your saved preference has not changed.'].split('{targets}')[0]));
 
     const encodeRun = { ...ready, phase: 'running', revision: 3, elapsedSeconds: 491, queuedFileIds: [file.id],
-      items: [{ ...file, status: 'running' }, blocked],
+      items: [{ ...file, summary: { ...file.summary, width: 1920, height: 1080, frameRate: 59.94 }, status: 'running' }, blocked],
       progress: { stage: 'encoding', fileId: file.id, percent: 43, speed: .97, fps: 58.2, bytes: 1610612736,
         duration: 1104, seconds: 475, etaSeconds: 649 } };
     const remuxRun = { ...remuxIdle, phase: 'running', revision: 3, elapsedSeconds: 4, batchId: 'mock-remux',
@@ -4118,6 +4118,11 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     h.update(aggregate(3, encodeRun, remuxRun, ['encode','remux']));
     await h.byId('tab-encode').click();
     get('monitor-heading','Encoding monitor');
+    if (code === 'ar') {
+      assert.match(h.byId('monitor-source').textContent, /\u20681920 × 1080\u2069/);
+      assert.match(h.byId('monitor-source').textContent, /\u206859\.94 fps\u2069/);
+      assert.match(h.byId('monitor-settings').textContent, /\u2066\u2068CQ\u2069 28\u2069/);
+    }
     assert(h.byId('monitor-settings').textContent.includes(messages['H.264 Archive Quality']));
     assert(h.byId('monitor-settings').textContent.includes(messages['{profile} · preset {preset} · {mode} {quality}'].split('{profile}')[1].split('{preset}')[0]));
     assert.equal(h.byId('current-file').textContent, rawName);

@@ -1958,7 +1958,10 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     #previous-job-body #results-panel > :is(.section-heading,#result-time) {
       position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); margin: 0;
     }
-    #result-size-summary { margin-block-start: 0; }
+    #result-size-summary, #result-size-summary .result-size-metrics { margin-block-start: 0; }
+    @media (max-height: 700px) {
+      #result-files #batch-panel, #results-panel > .action-row { margin-block-start: .5rem; }
+    }
     .operation-card {
       display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
       padding: .43rem .8rem; gap: .65rem;
@@ -1979,12 +1982,14 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #saved-batch-detail #saved-batch-new { margin-block-start: .65rem; }
   #encode-switcher {
     display: flex; align-items: center; gap: .4rem; margin-block-end: var(--desk-gap); min-inline-size: 0;
-    button { flex: 0 1 auto; font-size: .9rem; min-block-size: 2rem; text-wrap: balance; }
+    /* Give translated controls their natural width before allocating spare
+       room to the secondary readout. Never wrap a single word by letter. */
+    button { flex: 0 1 auto; min-inline-size: min-content; font-size: .9rem; min-block-size: 2rem; overflow-wrap: normal; text-wrap: balance; }
     button[aria-pressed="true"] { color: var(--orange); background: var(--desk-tint); border-color: var(--orange); }
   }
   &[data-theme="classic"] #encode-switcher button[aria-pressed="true"] { background: #0a246a; color: white; border-color: #404040 white white #404040; }
   #compact-readout {
-    flex: 0 1 auto; text-align: end; margin-inline-start: auto; min-inline-size: 0;
+    flex: 1 1 0; text-align: end; margin-inline-start: auto; min-inline-size: 0;
     color: var(--orange); font-size: .85rem; font-weight: 590; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   #compact-back { margin-block-start: var(--desk-gap); }
@@ -2035,6 +2040,21 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     #setup-panel #archive-quality-row { row-gap: .2rem; }
     #setup-panel #workbench-resolution-geometry { margin: 0; }
     #encode-switcher .subtle { min-height: 1.94rem; }
+    #workspace-encode #setup-panel { padding-block: .29rem; }
+  }
+}
+
+/* At extra large, a translated two-line label and the recipe explanation
+   can cost an entire control row. Keep both at the chosen text size. */
+@media (max-height: 790px) {
+  :root[data-workbench="regular"][data-interface-size="extra-large"] #workspace-encode #setup-panel {
+    padding-block: .32rem; gap: .22rem;
+    .label-line { line-height: 1.18; }
+    .label-line .control-help > summary { min-block-size: 1.28rem; block-size: 1.28rem; }
+    .field :is(input,select), .section-heading button, #prepare-batch { min-block-size: 1.86rem; }
+    #encode-prepare-actions { padding-block-start: .27rem; }
+    #archive-quality-row > .archive-actions { margin-block-start: .1rem; }
+    #archive-purpose { line-height: 1.22; }
   }
 }
 
@@ -2103,6 +2123,18 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     .filter-field { min-inline-size: 0; max-inline-size: 100%; }
     .filter-field #batch-filter { min-inline-size: 0; max-inline-size: min(14rem,100%); flex: 1; min-height: 2rem; }
     .file-tools .selection-actions { flex: 0 1 auto; }
+    @media (max-width: 800px) {
+      .file-tools { flex-wrap: nowrap; }
+      .file-tools .preview-toolbar { flex: 1 0 min(32%,11rem); }
+      .filter-field { inline-size: 100%; }
+      .filter-field label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+      .filter-field #batch-filter { text-overflow: ellipsis; }
+      .file-tools > :is(.selection-actions,#library-filters) { flex-wrap: nowrap; }
+      .selection-actions button.subtle {
+        min-inline-size: min-content; overflow-wrap: normal; text-wrap: balance;
+        padding: .15rem .36rem; line-height: 1.16; align-self: stretch;
+      }
+    }
     #attention-warning { line-height: 1.18; }
   }
 }
@@ -2177,6 +2209,17 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
       gap: .3rem;
       & > #preview-list { flex-basis: 5.6rem; min-block-size: 5.6rem; }
       #batch-viewport { min-block-size: 5.52rem; }
+    }
+    &:is([data-interface-size="large"],[data-interface-size="extra-large"]) {
+      .window-bar .workspace-tabs { gap: .1rem; flex-wrap: nowrap; }
+      .window-bar .workspace-tabs button { min-block-size: 2rem; padding: .25rem .32rem; overflow-wrap: normal; }
+      .app-menu > summary { gap: .38rem; padding-inline: .4rem; }
+      &[data-compact-pane="files"][data-workspace="encode"][data-view="review"] #batch-panel {
+        gap: .18rem; padding-block: .22rem;
+        & > #preview-list { flex-basis: 4.85rem; min-block-size: 4.85rem; }
+        #batch-viewport { min-block-size: 4.8rem; }
+        #preview-actions { padding-block-start: .24rem; }
+      }
     }
   }
 }

@@ -773,8 +773,8 @@ const SOURCE_PINS = {
     "sha256": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716"
   },
   "ui/styles.css": {
-    "bytes": 138105,
-    "sha256": "7a5f87ddbd0dd950e284407980025f5bb228ce501d017ff6ae6cc7f9df5b86a5"
+    "bytes": 140650,
+    "sha256": "6aebe2a090a1917f63b7e471f7269a54847a026f18345eee916ea4145f0609b8"
   },
   "src/remux-obs-mp4-clock.cjs": {
     "bytes": 3954,

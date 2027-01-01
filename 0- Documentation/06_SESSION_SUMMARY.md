@@ -1,3 +1,7 @@
+# Faster Windows folder inspection · January 2, 2027
+
+The [Windows preview](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) stopped rebuilding unchanged file rows during inspection. In the earlier run, 105 cached results took over five minutes. That interval now took under ten seconds. The whole folder took 1 min 47 s with 408 cached. All 461 decisions and inspection records matched. The fully cached controlled run took 27 s with zero fresh probes. No personal video was encoded or changed. Beta 2 remains installed and published.
+
 # Windows Encode selection verified · January 1, 2027
 
 The [updated preview](Execution%20Summaries/2027-01-01_Windows_Encode_Intake.md) selected 461 of 461 eligible recordings in one pass. It reused 408 cached records and completed the other 53. The pass took 6 min 40 s, including a slow interval early on. The AV1 preset, quality changes and manual choices worked without further inspections. The app saved three separate generated clips. No personal recording was encoded or modified.

@@ -1039,8 +1039,16 @@ class EncoderService extends EventEmitter {
     // snapshots, to keep the file list responsive on a large cached folder.
     if (this.plan?.encodeFacts) {
       const now = performance.now();
-      if (this.state.preparation.updatingSettings || now < this.plan.nextProgress) return;
-      this.plan.nextProgress = now + 120;
+      const { updatingSettings, total, resolved } = this.state.preparation;
+      if (updatingSettings || now < this.plan.nextProgress) return;
+      // Each large-folder snapshot crosses IPC and updates the Windows
+      // accessibility tree. Show new results up to four times a second,
+      // with a slower heartbeat while the same files are still being read.
+      const large = total >= 100;
+      if (large && resolved === this.plan.lastReportedCount && now < this.plan.nextHeartbeat) return;
+      this.plan.nextProgress = now + (large ? 250 : 120);
+      this.plan.lastReportedCount = resolved;
+      this.plan.nextHeartbeat = now + 1000;
     }
     this.emitState();
   }

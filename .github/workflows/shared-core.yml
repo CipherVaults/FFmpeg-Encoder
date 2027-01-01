@@ -63,8 +63,9 @@ jobs:
       - name: Check automatic Encode inspection and previous-output selection
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-
-          node --test --test-name-pattern='^Windows Encode '
+          node --test --test-name-pattern='^(Windows Encode |large Encode preparation |disk inventory checks )'
           tests/ui-workbench.test.cjs tests/encoder-service.test.cjs
+          tests/inspection-workers.test.cjs tests/inspection-cache.test.cjs
       - name: Check subtitle range disclosure and scratch storage admission
         if: github.ref == 'refs/heads/codex/v0.7-windows-integration'
         run: >-

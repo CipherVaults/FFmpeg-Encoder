@@ -321,13 +321,21 @@ class DiagnosticJournal {
       await this.#guard(directory);
       const names = await this.io.readdir(directory);
       if (names.length > this.limits.entries) throw fail('DIAGNOSTIC_ENTRY_LIMIT', 'Too many diagnostic files.');
-      for (const name of names) {
-        const stat = await this.io.lstat(path.join(directory, name));
-        // Unknown files consume space but never become cleanup authority.
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
-          throw fail('UNSAFE_DIAGNOSTIC_FILE', 'An unsafe or unaccountable diagnostic entry was preserved.');
+      // Inspect every entry on each admission, including foreign files. Overlap
+      // only independent metadata reads and drain the group even on failure.
+      const width = 16;
+      for (let i = 0; i < names.length; i += width) {
+        const results = await Promise.allSettled(names.slice(i, i + width)
+          .map(async name => this.io.lstat(path.join(directory, name))));
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason;
+          const stat = result.value;
+          // Unknown files consume space but never become cleanup authority.
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+            throw fail('UNSAFE_DIAGNOSTIC_FILE', 'An unsafe or unaccountable diagnostic entry was preserved.');
+          }
+          bytes += stat.size; entries++;
         }
-        bytes += stat.size; entries++;
       }
     }
     return { bytes, entries };

@@ -224,16 +224,29 @@ class InspectionCache {
   async #files() {
     const entries = [];
     let count = 0;
+    // The serialized cache owner still checks every candidate before eviction.
+    // Read a bounded group of metadata together and retain enumeration order.
+    const pending = [];
+    const inspect = async () => {
+      const results = await Promise.allSettled(pending.map(async name => fs.lstat(path.join(this.directory, name))));
+      for (const [index, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          if (result.reason?.code === 'ENOENT') continue;
+          throw result.reason;
+        }
+        const stat = result.value, name = pending[index];
+        if (stat.isFile() && !stat.isSymbolicLink()) entries.push({ filename: path.join(this.directory, name), name, size: stat.size, time: stat.mtimeMs });
+      }
+      pending.length = 0;
+    };
     const directory = await fs.opendir(this.directory);
     for await (const entry of directory) {
       if (++count > 10000) throw new Error('Cache namespace has excessive entries.');
       if (!RECORD_NAME.test(entry.name) && !TEMP_NAME.test(entry.name)) continue;
-      const filename = path.join(this.directory, entry.name);
-      try {
-        const stat = await fs.lstat(filename);
-        if (stat.isFile() && !stat.isSymbolicLink()) entries.push({ filename, name: entry.name, size: stat.size, time: stat.mtimeMs });
-      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      pending.push(entry.name);
+      if (pending.length === 16) await inspect();
     }
+    if (pending.length) await inspect();
     return entries;
   }
 

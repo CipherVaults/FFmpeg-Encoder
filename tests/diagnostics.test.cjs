@@ -25,6 +25,37 @@ async function fixture(t, options = {}) {
 }
 const event = (reason = 'OUTPUT_VALIDATED', context = {}) => ({ stage: 'validation', reason, context });
 
+test('admission checks every log in bounded groups and drains failed checks before later writes', async t => {
+  const h = await fixture(t);
+  let active = 0, peak = 0, count = 0, inject = false;
+  const io = { ...fs, lstat: async (name, ...args) => {
+    if (path.dirname(name) !== h.events || !name.endsWith('.foreign')) return fs.lstat(name, ...args);
+    count++;
+    peak = Math.max(peak, ++active);
+    try {
+      if (inject && count === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      await new Promise(resolve => setImmediate(resolve));
+      return await fs.lstat(name, ...args);
+    } finally { active--; }
+  } };
+  const journal = h.open({ io });
+  assert.equal((await journal.startSession()).persisted, true);
+  for (let i = 0; i < 35; i++) await fs.writeFile(path.join(h.events, i + '.foreign'), 'keep');
+  assert.equal((await journal.append(event())).persisted, true);
+  assert.equal(count, 35);
+  assert.ok(peak > 1 && peak <= 16);
+  inject = true; count = 0;
+  const blocked = await journal.append(event());
+  assert.equal(blocked.persisted, false);
+  assert.equal(blocked.status.lastFailure.code, 'EBUSY');
+  assert.equal(active, 0);
+  inject = false; count = 0;
+  assert.equal((await journal.append(event())).persisted, true);
+  assert.equal(count, 35);
+  assert.equal((await fs.readdir(h.events)).filter(name => name.endsWith('.foreign')).length, 35);
+  assert.equal((await journal.closeSession()).persisted, true);
+});
+
 test('durable ordered transitions and bounded ID-based reads survive reopening', async t => {
   const h = await fixture(t), journal = h.open();
   const start = await journal.startSession(); assert.equal(start.persisted, true);

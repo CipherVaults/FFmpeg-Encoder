@@ -36,6 +36,38 @@ async function harness(t, inspect, { run } = {}) {
   return { service, prepare };
 }
 
+test('large Encode preparation coalesces status-only work and still publishes new results and heartbeats', () => {
+  const updates = [];
+  const progress = { total: 461, resolved: 0 };
+  const plan = { encodeFacts: new Map(), nextProgress: 0 };
+  const service = { state: { preparation: progress }, plan, emitState() { updates.push(progress.resolved); } };
+  const tick = () => EncoderService.prototype.emitInspectionProgress.call(service);
+  tick();
+  assert.deepEqual(updates, [0]);
+  plan.nextProgress = Infinity;
+  progress.resolved++;
+  tick();
+  assert.deepEqual(updates, [0]);
+  plan.nextProgress = 0;
+  tick();
+  assert.deepEqual(updates, [0, 1]);
+  plan.nextProgress = 0;
+  plan.nextHeartbeat = Infinity;
+  tick();
+  assert.deepEqual(updates, [0, 1]);
+  plan.nextHeartbeat = 0;
+  tick();
+  assert.deepEqual(updates, [0, 1, 1]);
+  progress.updatingSettings = true;
+  progress.resolved++;
+  plan.nextProgress = 0;
+  tick();
+  assert.deepEqual(updates, [0, 1, 1]);
+  service.plan = {};
+  tick();
+  assert.deepEqual(updates, [0, 1, 1, 2]);
+});
+
 test('two real owned children overlap while preview and plan keep deterministic source order', async t => {
   let active = 0; let maximum = 0;
   const completed = []; const children = [];

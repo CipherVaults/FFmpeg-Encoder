@@ -205,8 +205,8 @@
     labelsByElement.get(node)?.delete(null);
     node.textContent = detail;
   }
-  function refreshLabels() {
-    for (const node of document.querySelectorAll('[data-localized-label]')) {
+  function refreshLabels(root = document) {
+    for (const node of root.querySelectorAll('[data-localized-label]')) {
       for (const [attribute, { key, params }] of labelsByElement.get(node) || []) {
         const value = t(key, typeof params === 'function' ? params() : params);
         if (attribute) node.setAttribute(attribute, value);
@@ -388,14 +388,21 @@
   const selectedRecipe = () => recipes().find(recipe => recipe.id === selectedRecipeId && recipe.profileId === byId('profile').value);
   const isBusy = () => busyPhases.has(snapshot.phase);
   const finite = value => typeof value === 'number' && Number.isFinite(value);
-  const put = (id, value) => { byId(id).textContent = String(value ?? ''); };
+  // A same-value DOM assignment still creates Windows accessibility work.
+  // Only apply this to leaf labels and boolean form properties.
+  const setText = (node, value) => { if (node.childElementCount || node.textContent !== value) node.textContent = value; };
+  const setDisabled = (node, value) => { if (node.disabled !== Boolean(value)) node.disabled = Boolean(value); };
+  const put = (id, value) => setText(byId(id), String(value ?? ''));
   // Selection/attention notices retain their live roles, but recurring Jobs
   // snapshots must not replace unchanged text nodes in those notices.
   const putStatusChange = (id, text) => {
     const node = byId(id);
     if (node.textContent !== text) node.textContent = text;
   };
-  const visible = (id, show) => { byId(id).hidden = !show; };
+  const visible = (id, show) => {
+    const node = byId(id);
+    if (node.hidden !== !show) node.hidden = !show;
+  };
   const isGenerated = item => item.origin?.kind === 'generated' || item.status === 'generated';
   const canAuthorize = item => isGenerated(item) && !item.reencodeAuthorized && item.status === 'generated';
 
@@ -1685,11 +1692,15 @@
     const retainedIds = snapshot.phase === 'ready' ? eligibleIds : new Set((snapshot.items || []).map(item => item.id));
     selectedIds = new Set([...selectedIds].filter(id => retainedIds.has(id)));
     for (const checkbox of byId('batch-items').querySelectorAll('[data-testid="encode-file"]')) {
-      checkbox.checked = selectedIds.has(checkbox.dataset.fileId);
-      checkbox.disabled = !canSelect || !eligibleIds.has(checkbox.dataset.fileId);
+      const checked = selectedIds.has(checkbox.dataset.fileId);
+      if (checkbox.checked !== checked) checkbox.checked = checked;
+      setDisabled(checkbox, !canSelect || !eligibleIds.has(checkbox.dataset.fileId));
     }
     const showPlannedSubtitles = canSelect && !hasOperationEdits();
     for (const entry of itemRows.values()) {
+      if (entry.intakeKey && entry.plannedKey === entry.intakeKey && entry.showPlanned === showPlannedSubtitles) continue;
+      entry.plannedKey = entry.intakeKey;
+      entry.showPlanned = showPlannedSubtitles;
       renderSubtitleChanges(entry, showPlannedSubtitles);
       renderAacRangeEdges(entry, showPlannedSubtitles);
       renderChapterRange(entry, showPlannedSubtitles);
@@ -1710,8 +1721,9 @@
     byId('clear-selection').disabled = !canSelect || !selectedIds.size && !(checkingFiles() && encodeSelection.all);
     reencodeChoices = new Set([...reencodeChoices].filter(id => authorizable.has(id)));
     for (const checkbox of byId('batch-items').querySelectorAll('[data-testid="choose-reencode"]')) {
-      checkbox.checked = reencodeChoices.has(checkbox.dataset.fileId);
-      checkbox.disabled = !canSelect || remuxTargetChanged() || !authorizable.has(checkbox.dataset.fileId);
+      const checked = reencodeChoices.has(checkbox.dataset.fileId);
+      if (checkbox.checked !== checked) checkbox.checked = checked;
+      setDisabled(checkbox, !canSelect || remuxTargetChanged() || !authorizable.has(checkbox.dataset.fileId));
     }
     visible('chosen-output-actions', !aggregateSnapshot || reencodeChoices.size > 0);
     byId('reencode-selected').disabled = !canSelect || remuxTargetChanged() || !reencodeChoices.size;
@@ -1862,6 +1874,7 @@
   function focusFile(id, openDetails = false, opener = itemRows.get(id)?.inspect) {
     if (!itemRows.has(id)) return;
     focusedFileId = id;
+    if (checkingFiles()) renderOperationActions();
     renderFocusedFile();
     if (openDetails) {
       closeHelp();
@@ -1873,7 +1886,10 @@
     const previous = itemRows.get(displayedFileId);
     const entry = itemRows.get(focusedFileId);
     if (fileDetailsLauncher) fileDetailsLauncher.disabled = !itemRows.size;
-    if (previous && previous !== entry && previous.body.parentElement !== previous.details) previous.details.append(previous.body);
+    if (previous && previous !== entry && previous.body.parentElement !== previous.details) {
+      if (previous.dialogOnly) previous.body.remove();
+      else previous.details.append(previous.body);
+    }
     if (!entry) {
       focusedFileId = null; displayedFileId = null;
       byId('focused-file-details-slot').replaceChildren();
@@ -1886,7 +1902,10 @@
       closeWorkbenchDialog(fileDialog);
     } else {
       displayedFileId = focusedFileId;
-      if (entry.body.parentElement !== byId('focused-file-details-slot')) byId('focused-file-details-slot').append(entry.body);
+      if (entry.body.parentElement !== byId('focused-file-details-slot')) {
+        if (entry.dialogOnly) refreshLabels(entry.body);
+        byId('focused-file-details-slot').append(entry.body);
+      }
       const item = entry.item, request = draftFiles.get(item.id)?.request;
       byId('focused-file-name').dir = 'auto';
       put('focused-file-name', item.name);
@@ -1911,8 +1930,9 @@
     }
     byId('focused-file-clear').disabled = !entry;
     for (const [id, row] of itemRows) {
-      row.inspect.setAttribute('aria-pressed', String(id === focusedFileId));
-      row.row.setAttribute('data-focused', String(id === focusedFileId));
+      const pressed = String(id === focusedFileId);
+      if (row.inspect.getAttribute('aria-pressed') !== pressed) row.inspect.setAttribute('aria-pressed', pressed);
+      if (row.row.getAttribute('data-focused') !== pressed) row.row.setAttribute('data-focused', pressed);
     }
     renderWorkbenchGeometry();
   }
@@ -1923,7 +1943,9 @@
     const key = JSON.stringify([locale?.current(), chosen.map(item => [item.id, item.name, item.status, Boolean(outsideFileListView(item)), item.remux?.audioShift])]);
     // Keep the selected-set controls alive across unrelated progress/default
     // updates, so a keyboard user does not lose focus during inspection.
-    if (key !== selectedReviewKey) {
+    // Build the secondary review list on demand while the primary list
+    // fills. Keep the visible selection count current even when collapsed.
+    if (key !== selectedReviewKey && (!checkingFiles() || byId('selected-review').open)) {
     selectedReviewKey = key;
     list.replaceChildren();
     for (const item of chosen) {
@@ -2263,6 +2285,11 @@
     byId('batch-app-defaults-apply').disabled = !editable || hasOperationEdits();
     for (const entry of itemRows.values()) {
       const controls = entry.operationControls, available = editable && draftFiles.has(entry.item.id);
+      // The hidden, disabled editors have no edits to apply. Refresh their
+      // labels on focus, on an item change and on the final Ready snapshot.
+      const lockedKey = !available && !entry.operationEdits.size && entry.item.id !== focusedFileId && entry.intakeKey;
+      if (lockedKey && entry.lockedKey === lockedKey) continue;
+      entry.lockedKey = lockedKey;
       entry.operationFields.disabled = !available;
       const shown = entry.operationEditor.dataset;
       if (shown.interval !== controls.mode.value) shown.interval = controls.mode.value;
@@ -3009,7 +3036,12 @@
       if (entry) loadEncodingDetails(entry);
     });
     body.append(output, measuredOutput, outputControls, outputNotice, summary, reason, refusal.node, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, samplingBlock, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
-    details.append(name, body);
+    // The regular Encode list opens the editor in a dialog. Keep each
+    // editor and its draft alive off the document until the user opens it.
+    // Windows then only has to expose the file rows and the active editor.
+    const dialogOnly = automaticEncode();
+    details.append(name);
+    if (!dialogOnly) details.append(body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
     const inspect = document.createElement('button'); inspect.type = 'button'; inspect.className = 'subtle inspect-file';
@@ -3036,7 +3068,7 @@
     const savedSize = document.createElement('td');
     savedSize.className = 'library-result';
     row.append(useCell, fileCell, dimensions, length, size, savedSize, statusCell);
-    return { row, checkbox, details, body, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    return { row, checkbox, details, body, dialogOnly, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, samplingBlock, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
@@ -3052,12 +3084,26 @@
     for (const [id, entry] of itemRows) {
       if (!ids.has(id)) { entry.row.remove(); itemRows.delete(id); }
     }
+    // During folder inspection all file editors are locked. The complete
+    // item and draft determine each row. A different phase, locale, draft or
+    // verdict must refresh it. Selection, filters and focus stay independent.
+    const intake = checkingFiles() && !snapshot.preparation?.updatingSettings
+      ? [snapshot.planId, snapshot.phase, snapshot.operationDraft?.id, snapshot.operationDraft?.revision, locale?.current()] : null;
     // Keep each row and native details element alive as statuses change. That
     // preserves focus, expansion and scroll without virtualizing this file scale.
     for (const [index, item] of items.entries()) {
       let entry = itemRows.get(item.id);
       if (!entry) { entry = createItemRow(item); itemRows.set(item.id, entry); }
       entry.item = item;
+      // Populate the Windows list as decisions arrive. Broadcasting hundreds
+      // of disabled placeholders at once can stall the Windows accessibility
+      // bridge before inspection has resolved even the first few files.
+      const hidden = Boolean(intake && item.status === 'pending') || !matchesFilter(item);
+      if (entry.row.hidden !== hidden) entry.row.hidden = hidden;
+      if (tbody.children[index] !== entry.row) tbody.insertBefore(entry.row, tbody.children[index] || null);
+      const intakeKey = intake && JSON.stringify([intake, item, draftFiles.get(item.id)]);
+      if (intakeKey && entry.intakeKey === intakeKey) continue;
+      entry.intakeKey = intakeKey;
       entry.untested.hidden = item.hardwareTier !== 'untested';
       renderFileOperation(entry);
       renderRemuxDecisions(entry);
@@ -3138,8 +3184,6 @@
           : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
         entry.status.title = entry.reason.textContent || entry.status.textContent;
       }
-      entry.row.hidden = !matchesFilter(item);
-      if (tbody.children[index] !== entry.row) tbody.insertBefore(entry.row, tbody.children[index] || null);
     }
     const counts = { all: items.length, ready: items.filter(item => item.status === 'ready').length, attention: items.filter(item => attentionStatuses.has(item.status)).length,
       skipped: items.filter(item => item.status === 'skipped').length, generated: items.filter(previousOutput).length };
@@ -3870,8 +3914,8 @@
     // A focused details body may live in the inspector, outside the table.
     // Lock identity-bound actions by their retained references, never subtree.
     for (const entry of itemRows.values()) {
-      entry.action.disabled = locked || !ready;
-      entry.reencode.disabled = locked || !ready || remuxTargetChanged();
+      setDisabled(entry.action, locked || !ready);
+      setDisabled(entry.reencode, locked || !ready || remuxTargetChanged());
     }
     const recovery = snapshot.provenanceRecovery;
     if (byId('provenance-notice')) {
@@ -4155,7 +4199,8 @@
   byId('focused-file-clear').addEventListener('click', () => { focusedFileId = null; renderFocusedFile(); });
   byId('review-selected').addEventListener('click', () => {
     const review = byId('selected-review'); review.open = !review.open;
-    syncReviewDisclosure();
+    if (review.open && checkingFiles()) renderSelectedReview();
+    else syncReviewDisclosure();
     if (review.open) review.querySelector('summary').focus();
   });
   function syncReviewDisclosure() {
@@ -4166,7 +4211,8 @@
         { count: byId('selected-review-list').dataset.count || '0' }));
   }
   byId('selected-review').addEventListener('toggle', () => {
-    syncReviewDisclosure();
+    if (byId('selected-review').open && checkingFiles()) renderSelectedReview();
+    else syncReviewDisclosure();
     if (!byId('selected-review').open && byId('selected-review').contains(document.activeElement)) focusAvailable(byId('review-selected'));
   });
   byId('selected-review').addEventListener('keydown', event => {

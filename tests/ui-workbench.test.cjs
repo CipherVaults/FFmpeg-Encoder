@@ -2354,6 +2354,78 @@ test('Windows Encode cannot switch to an unavailable NVIDIA profile or recipe', 
   }
 });
 
+test('Windows Encode keeps unchanged rows quiet, with live controls and a fresh selection review during inspection', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  let finish;
+  const h = await harness({ ...api, prepareBatch: () => new Promise(resolve => { finish = resolve; }) });
+  const by = h.byId;
+  await by('welcome-folder').click();
+  const pending = by('choose-output').click();
+  await settle();
+  const progress = (revision, ready) => state(revision, 'preparing', {
+    planId: 'one', preparation: { resolved: ready, total: items.length, active: 1, reused: ready },
+    items: items.map((item, index) => index < ready ? { ...item } : { ...item, status: 'pending' }),
+  });
+  h.update(progress(2, 1));
+  const row = by('batch-items').children[0], checkbox = row.querySelector('[data-testid="encode-file"]');
+  const stateCell = row.children[row.children.length - 1].children[0];
+  const later = by('batch-items').children[1];
+  assert.equal(row.hidden, false);
+  assert.equal(later.hidden, true, 'pending entries stay out of the accessibility tree');
+  assert.equal(by('start-batch').disabled, true);
+  const writes = [];
+  for (const node of [row, stateCell, row.querySelector('[data-testid="inspect-file"]')]) {
+    const set = node.setAttribute.bind(node);
+    node.setAttribute = (...args) => { writes.push(args[0]); set(...args); };
+  }
+  const replace = row.children[5].replaceChildren.bind(row.children[5]);
+  row.children[5].replaceChildren = (...args) => { writes.push('size'); replace(...args); };
+  checkbox.focus();
+  h.update(progress(3, 2));
+  assert.deepEqual(writes, []);
+  assert.equal(by('batch-items').children[0], row);
+  assert.equal(checkbox.ownerDocument.activeElement, checkbox);
+  assert.equal(later.hidden, false, 'a new result appears without replacing the first row');
+  assert.equal(later.querySelector('[data-testid="encode-file"]').checked, true);
+  assert.equal(row.querySelector('.file-detail-body'), null);
+  await row.querySelector('[data-testid="inspect-file"]').click();
+  const editor = by('focused-file-details-slot').querySelector('.file-detail-body');
+  assert.ok(editor);
+  await by('close-file-details').click();
+  await by('batch-items').children[1].querySelector('[data-testid="inspect-file"]').click();
+  assert.equal(editor.isConnected, false);
+  await by('close-file-details').click();
+  await row.querySelector('[data-testid="inspect-file"]').click();
+  assert.equal(by('focused-file-details-slot').querySelector('.file-detail-body'), editor);
+  await by('close-file-details').click();
+  assert.equal(by('selected-count').textContent, '2 selected · 6 found');
+  assert.equal(by('selected-review-list').dataset.count, '2');
+  await by('review-selected').click();
+  assert.match(by('selected-review-list').textContent, /clip1\.mkv/);
+  checkbox.checked = false;
+  await checkbox.emit('change');
+  h.update(progress(4, 3));
+  assert.equal(checkbox.checked, false);
+  assert.doesNotMatch(by('selected-review-list').textContent, /clip0\.mkv/);
+  await by('library-filter-generated').click();
+  assert.equal(row.hidden, true);
+  assert.equal(by('batch-items').children[1].hidden, false);
+  await by('library-filter-all').click();
+  assert.equal(row.hidden, false);
+  const changed = progress(5, 4);
+  changed.workspaces.encode.items[0].status = 'unsupported';
+  h.update(changed);
+  assert.equal(checkbox.disabled, true);
+  assert.equal(checkbox.checked, false);
+  assert.match(stateCell.textContent, /Unsupported/);
+  finish(state(6, 'ready', { planId: 'one' }));
+  await pending;
+  assert.equal(checkbox.disabled, false);
+  assert.equal(checkbox.checked, false);
+  assert.equal(by('selected-count').textContent, '1 selected · 6 found');
+  assert.equal(h.calls.some(c => c.name === 'startBatch'), false);
+});
+
 test('Windows Encode respects Clear for later arrivals and returns to the folders after cancelling inspection', async () => {
   const { api, state, items } = autoEncodeFixture();
   let finish;

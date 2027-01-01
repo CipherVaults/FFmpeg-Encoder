@@ -346,6 +346,13 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  const currentEncodeIntakeDeltas={
    'src/encoder-service.cjs': [216875,'f0b2725f5c3dc4ff3dee3ed1864bddccebaef07936f1cf74169d8f82af2b377a'],
  };
+ // The latency pass changes only progress delivery in the shared service
+ // and bounded metadata scheduling in the cache and diagnostic journal.
+ const currentProgressDeltas={
+   'src/diagnostics.cjs': [50001,'efff81becb66b9208db34a82bd056ff4deee8584e0c41ad82e0518d9f91b3c80'],
+   'src/inspection-cache.cjs': [14699,'6109f239811a95f50021172811bb1721fd5e2edb4946058c4cffd5c7f1c736ad'],
+   'src/encoder-service.cjs': [217391,'a1c55dadd3e038ad065bdb8a4adeb3d62932888e82983c440a5547375d6abff3'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -388,7 +395,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(name==='src/diagnostics.cjs'){
    assert.equal(hash,'fa785aaca639324959339acceefbeaf7bfa1dfce4d38d27598b20c4d82df7901');
-   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+   const [bytesExpected,shaExpected]=currentProgressDeltas[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else if(name==='src/native-file-controls.cjs'){
@@ -403,7 +410,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentEncodeIntakeDeltas[name] || currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=currentProgressDeltas[name] || currentEncodeIntakeDeltas[name] || currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

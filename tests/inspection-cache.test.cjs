@@ -247,6 +247,40 @@ test('hot cache uses LRU entry and byte caps', async t => {
   assert.equal(await cache.lookup(identity(0)), null);
 });
 
+test('disk inventory checks the last partial group and never evicts on a failed read', async t => {
+  const { cache } = await fixture(t);
+  const fresh = await inspection();
+  assert.equal(await cache.store(identity(), fresh), true);
+  const old = [filename(cache)];
+  for (let i = 1; i < 35; i++) {
+    const file = filename(cache, identity(i));
+    await fs.writeFile(file, 'foreign');
+    old.push(file);
+  }
+  const checked = new Set();
+  const lstat = fs.lstat;
+  let fail = true, active = 0, peak = 0;
+  t.mock.method(fs, 'lstat', async (file, ...args) => {
+    if (!old.includes(file)) return lstat(file, ...args);
+    peak = Math.max(peak, ++active);
+    try {
+      checked.add(file);
+      if (fail && checked.size === 18) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      await new Promise(resolve => setImmediate(resolve));
+      return await lstat(file, ...args);
+    } finally { active--; }
+  });
+  assert.equal(await cache.store(identity(40), fresh), false);
+  assert.equal(active, 0);
+  assert.ok(peak > 1 && peak <= 16);
+  assert.equal((await fs.readdir(cache.directory)).length, old.length);
+  fail = false;
+  checked.clear();
+  assert.equal(await cache.store(identity(40), fresh), true);
+  assert.deepEqual(checked, new Set(old));
+  assert.equal((await cache.lookup(identity(40))).probe.streams[0].codec_name, 'hevc');
+});
+
 test('invalid identities never become filesystem paths and clear is serialized after writes', async t => {
   const { cache } = await fixture(t);
   const fresh = await inspection();

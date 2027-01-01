@@ -993,6 +993,20 @@ test('workbench resolution displays main-owned effective geometry and ignores pr
   assert.equal(h.calls.filter(call => call.name === 'getEncodingDetails').length, 2);
 });
 
+test('a hidden AAC draft cannot block switching back to audio copy', async () => {
+  const h = await processingHarness();
+  const policy = h.control(0, 'audioPolicy'), rate = h.control(0, 'aacBitrateKbps');
+  policy.value = 'precision-aac'; await policy.emit('change');
+  rate.value = 'oops'; await rate.emit('input');
+  await h.row(0).querySelector('form').emit('submit');
+  assert.equal(h.calls.some(call => call.name === 'updateFileOperations'), false);
+  policy.value = 'copy'; await policy.emit('change');
+  assert.equal(rate.disabled, true);
+  await h.row(0).querySelector('form').emit('submit');
+  const change = h.calls.find(call => call.name === 'updateFileOperations');
+  assert.deepEqual(change.args[0].overrides, { audioPolicy: 'copy', aacBitrateKbps: null });
+});
+
 test('range sliders reflect known duration and preserve exact text until the user moves a boundary', async () => {
   const h = await processingHarness({ durationSeconds: 12.123456, rangeLimitUs: 12123456,
     fileOverrides: [{ range: { startUs: 1234567, endUs: 9123456 } }] });
@@ -2268,6 +2282,8 @@ for (const operation of ['encode', 'remux']) {
     await h.byId('batch-filter').emit('change');
     assert.equal(h.calls.some(call => call.name === 'reencodeOutputs'), false);
     assert.equal(h.byId('select-ready').disabled, false, 'the action also works with generated-only candidates');
+    assert.doesNotMatch(h.byId('preview-message').textContent, /Nothing to (encode|remux)/);
+    if (mp4) assert.equal(h.byId('start-batch').disabled, true, 'previous outputs still require validation before Start');
     await h.byId('select-ready').click();
     assert.deepEqual(h.calls.filter(call => call.name === 'reencodeOutputs').map(call => call.args[0]), [
       { planId, fileIds: ['generated-eligible','generated-incompatible','generated-collides'] },
@@ -3231,10 +3247,14 @@ test('coordinated workbench keeps native picks, live foreground and terminal out
   assert.equal(h.byId('monitor-panel').hidden, true);
   const cards = h.byId('operation-overview-list').children;
   assert.equal(cards.length, 2);
+  assert.equal(h.byId('cancel-bar').hidden, true, 'Current jobs has one Cancel control per running job');
+  assert.equal(h.byId('peer-operation-bar').hidden, true);
   assert.match(cards[0].textContent, /Harbor\.mkv.*25\.0%.*0\.97×.*≈.*01:33.*Cancel Encode/);
   assert.match(cards[1].textContent, /Studio\.mp4.*25\.0%.*0\.97×.*Unavailable.*01:33.*Cancel Remux/);
   await h.byId('tab-remux').click();
   assert.equal(h.byId('monitor-panel').hidden, false);
+  assert.equal(h.byId('cancel-bar').hidden, false);
+  assert.equal(h.byId('peer-operation-bar').hidden, false);
 
   h.update(put('remux', { phase: 'completed', elapsedSeconds: 5, progress: null, counts: { success: 1 },
     items: [{ ...remux, status: 'success', outputName: 'Studio.mkv', outputDisposition: { published: true, bytes: 113_000_000 },
@@ -3358,7 +3378,26 @@ test('Encode progress and new-batch setup use the same workflow in every interfa
     const check = h.byId('batch-items').querySelector('[data-testid="encode-file"]');
     assert.equal(check.checked, true, language);
     assert.equal(h.byId('location-panel').hidden, false, language);
+    assert.equal(h.byId('preview-preference').hidden, true, language);
+    h.setNarrow(true);
+    const view = h.document.documentElement.dataset;
+    assert.equal(h.byId('encode-switcher').hidden, false, language);
+    assert.equal(view.compactPane, 'files', language);
+    await h.byId('compact-options').click();
+    assert.equal(view.compactPane, 'options', language);
+    assert.equal(h.byId('compact-options').getAttribute('aria-pressed'), 'true', language);
+    assert.equal(h.byId('quality').valueAsNumber, 26, language);
+    await h.byId('compact-places').click();
+    assert.equal(h.byId('compact-back').hidden, false, language);
+    await h.byId('compact-back').click();
+    assert.equal(h.document.activeElement, h.byId('compact-files'), language);
+    h.setNarrow(false);
+    assert.equal(h.byId('encode-switcher').hidden, true, language);
+    assert.equal(h.document.activeElement, h.byId('batch-heading'), language);
+    if (language === 'ar') h.setNarrow(true);
+    assert.equal(check.checked, true, language);
     await h.byId('start-batch').click();
+    assert.equal(h.byId('encode-switcher').hidden, true, language);
     for (const id of ['location-panel', 'setup-panel', 'source-heading-bar', 'batch-panel', 'workbench-context']) {
       assert.equal(h.byId(id).hidden, true, language + ': ' + id);
     }
@@ -3997,9 +4036,37 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
 
     await h.byId('tab-encode').click();
     get('input-unavailable', missing);
-    const expectedAttention = messages['Needs attention: {files}. Expand a filename for its reason and available actions.'];
-    assert(h.byId('attention-warning').textContent.startsWith(expectedAttention.split('{files}')[0]));
-    assert(h.byId('attention-warning').textContent.includes(code === 'en' ? 'unsupported' : messages.Unsupported));
+    const batchOptions = h.byId('open-batch-options'), dialog = h.byId('batch-options-dialog');
+    assert.equal(batchOptions.hidden, false);
+    await batchOptions.click();
+    assert.equal(dialog.open, true);
+    assert.equal(batchOptions.getAttribute('aria-expanded'), 'true');
+    assert.equal(h.document.activeElement.id, 'batch-options-heading');
+    assert.equal(dialog.contains(h.byId('batch-operation-editor')), true);
+    assert.equal(h.byId('batch-operation-summary').textContent.includes(messages['HDR handling']), false);
+    const resolution = h.byId('batch-operation-resolution');
+    resolution.value = '1080'; await resolution.emit('change');
+    await dialog.emit('cancel');
+    assert.equal(dialog.open, false);
+    assert.equal(batchOptions.getAttribute('aria-expanded'), 'false');
+    assert.equal(h.document.activeElement.id, 'open-batch-options');
+    assert.equal(h.byId('start-batch').disabled, true);
+    const pendingEdits = h.byId('review-operation-edits');
+    assert.equal(pendingEdits.hidden, false);
+    assert.equal(h.byId('prepared-readiness').hidden, true);
+    await pendingEdits.click();
+    assert.equal(dialog.open, true);
+    assert.equal(resolution.value, '1080');
+    await h.byId('batch-operation-discard').click();
+    assert.equal(resolution.value, 'source');
+    assert.equal(pendingEdits.hidden, true);
+    assert.equal(h.byId('prepared-readiness').hidden, false);
+    await h.byId('back-from-batch-options').click();
+    assert.equal(dialog.open, false);
+    assert.equal(h.document.activeElement.id, 'open-batch-options');
+    const issue = messages['{count} {status}'].replace('{count}', '1').replace('{status}', code === 'en' ? 'unsupported' : messages.Unsupported);
+    const guidance = messages['Choose a filename for details and available fixes.'];
+    assert.equal(h.byId('attention-warning').textContent, [messages['Needs attention'], issue, guidance].join(' · '));
     const headers = h.byId('batch-viewport').querySelectorAll('th').map(node => node.textContent);
     assert(headers.includes(messages.Duration) && headers.includes(messages['File size']));
 

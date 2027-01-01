@@ -445,6 +445,7 @@ summary:hover { color: var(--text); }
 .selection-summary { display: flex; gap: .25rem .8rem; flex-wrap: wrap; }
 .selection-summary .muted { font-size: .78rem; }
 .attention-warning { color: var(--warning-text); border-left: 2px solid var(--warning-accent); padding-left: .7rem; font-size: .81rem; margin-top: .65rem; overflow-wrap: anywhere; }
+.file-tools, .file-tweaks { display: contents; }
 .reencode-toolbar { margin-top: .75rem; padding: .1rem .75rem .65rem; border-left: 2px solid var(--permission-accent); background: var(--permission-background); }
 .reencode-toolbar .action-row { margin-top: .6rem; }
 .reencode-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .7rem; margin-top: .45rem; }
@@ -1340,6 +1341,13 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #av1-standard-quick { grid-template-columns: repeat(2,minmax(0,1fr)); margin-block-start: .22rem; }
   :is(#archive-quick,#av1-standard-quick) button { min-height: 2rem; padding: .25rem .28rem; font-size: .83rem; }
   #archive-quality-row .hint, #workbench-resolution-geometry { font-size: .83rem; margin: 0; }
+  #setup-panel #workbench-resolution-reset {
+    min-block-size: 1.65rem; padding: .1rem .42rem; min-inline-size: 0; max-inline-size: 46%;
+    font-size: .83rem; color: var(--orange); background: transparent; border-color: transparent;
+  }
+  #setup-panel #workbench-resolution-reset:is(:hover,:focus-visible):enabled {
+    background: var(--desk-tint); border-color: var(--orange);
+  }
   #active-recipe { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   #encode-prepare-actions { margin-block-start: auto; padding-block-start: .75rem; }
   #encode-prepare-actions:has(#profile-readout:not([hidden])) {
@@ -1353,7 +1361,8 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   &[data-view="review"]:not([data-stale="true"]) #prepare-batch {
     background: var(--subtle); color: var(--text); border-color: var(--control-border); min-height: 2.1rem; font-size: .86rem;
   }
-  &[data-view="review"]:not([data-stale="true"]) #prepare-batch:hover { background: var(--control-hover); }
+  &[data-view="review"]:not([data-stale="true"]) #prepare-batch:enabled:hover { background: var(--control-hover); }
+  &[data-view="review"]:not([data-stale="true"]) #prepare-batch:disabled { color: var(--muted); opacity: .72; }
   #batch-panel {
     display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; height: 100%; gap: .56rem; min-inline-size: 0;
     container: file-library / inline-size;
@@ -1368,19 +1377,19 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #batch-panel #library-filters, #batch-panel .selection-actions { flex: 1 1 auto; gap: .35rem; margin: 0; }
   #batch-panel .selection-actions { justify-content: flex-end; }
   :is(#library-filters,.selection-actions) button.subtle { min-block-size: 2rem; font-size: .82rem; padding: .25rem .55rem; }
-  #batch-panel > #batch-operation-editor:not([open]) { order: 1; flex: 0 1 auto; border: 0; padding: 0; }
+  #batch-panel .file-tweaks > #batch-operation-editor:not([open]) { order: 1; flex: 0 1 auto; border: 0; padding: 0; }
   #batch-operation-editor:not([open]) > summary {
     display: inline-flex; align-items: center; min-block-size: 2rem; border: 1px solid var(--control-border);
     font-size: .84rem; border-radius: min(5px,var(--desk-radius)); padding: .25rem .62rem; background: var(--subtle); color: var(--text); font-weight: 560;
   }
   #batch-operation-editor:not([open]) > summary:hover { background: var(--control-hover); }
-  #batch-panel > .library-detail-actions { order: 1; flex: 0 1 auto; }
+  #batch-panel .library-detail-actions { flex: 0 1 auto; }
   #show-file-details { min-block-size: 2rem; padding-inline: .62rem; font-size: .84rem; }
   #batch-panel > #preview-actions { order: 2; }
   #batch-panel #start-batch { min-inline-size: min(100%, 10.7rem); }
   #result-files #batch-panel :is(.selection-cell,.selection-summary,.selection-actions,#library-filters,#preview-message,#preview-actions,#batch-operation-editor,#reencode-toolbar) { display: none; }
   #batch-panel:has(#preview-actions:not([hidden]) #selected-review[open]) {
-    & > :is(#preview-list,.library-detail-actions,#library-filters,.selection-actions,.preview-toolbar,#batch-operation-editor:not([open])) { display: none; }
+    & > :is(#preview-list,.preview-toolbar) { display: none; }
     & #preview-actions { display: flex; flex-direction: column; gap: .7rem; }
     & #selected-review { margin: 0; order: -1; }
     & #selected-review-list { max-block-size: clamp(7rem,calc(100dvh - 30rem),32rem); }
@@ -1646,15 +1655,6 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
 @media (min-width: 901px) {
   :root[data-workbench="regular"] {
     #workbench-context:not(:focus-within) { display: none; }
-    #batch-panel { display: grid; align-content: start; grid-template-columns: auto minmax(0,1fr); }
-    #batch-panel > * { grid-column: 1/-1; }
-    #batch-panel #library-filters { grid-column: 1; }
-    #batch-panel .selection-actions { grid-column: 2; }
-    #batch-panel:not(:has(#reencode-toolbar:not([hidden]))) .selection-actions { align-self: center; }
-    #batch-panel:has(#reencode-toolbar:not([hidden])) :is(#library-filters,.selection-actions) { grid-column: 1/-1; }
-    #batch-panel #batch-operation-editor:not([open]) { grid-column: 1; justify-self: start; }
-    #batch-panel .library-detail-actions { grid-column: 2; justify-self: start; }
-    #batch-panel:has(#batch-operation-editor[open],#batch-operation-editor[hidden]) .library-detail-actions { grid-column: 1/-1; }
   }
 }
 @media (min-width: 1040px) and (max-width: 1280px) {
@@ -1864,6 +1864,8 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #batch-panel .file-details > summary.file-name {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     text-align: start; white-space: normal; overflow-wrap: anywhere; line-height: 1.29; font-size: .92rem;
+    /* Padding below a clamped line exposes the next line in Chromium. */
+    padding-block: 0; margin-block: .1rem .25rem;
   }
   #batch-panel .file-details > summary.file-name:hover { text-decoration: underline; text-underline-offset: .18rem; }
   #batch-panel button.inspect-file {
@@ -1937,5 +1939,225 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
     #batch-panel #batch-viewport { max-block-size: 36vh; }
     #advanced-encoding-dialog { max-inline-size: calc(100% - 1rem); max-block-size: calc(100% - var(--advanced-top) - .45rem); }
     #advanced-encoding-dialog .workbench-dialog-header { position: sticky; top: 0; background: var(--surface); z-index: 1; padding: .5rem; margin: 0; }
+  }
+}
+
+/* Small windows use the same queue and controls one pane at a time. */
+:root[data-workbench="regular"] {
+  &[data-phase="running"] .phase-badge::before { background: var(--orange); }
+  #saved-batch-files > li > div { flex: 1 1 auto; }
+  #saved-batch-files > li > div > p:first-of-type { padding-inline-start: .5rem; }
+  #saved-batch-metrics dd { font-size: clamp(1rem,1.57vw,1.8rem); }
+  #previous-job-result:not([hidden]) #result-files #batch-panel #batch-viewport { max-block-size: clamp(8rem,calc(100dvh - 37rem),25rem); }
+  .operation-card-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .operation-card-metrics > div { display: flex; flex-direction: column; gap: .26rem; }
+  .operation-card-metrics dd { margin-block-start: auto; }
+  @media (max-width: 980px) {
+    .operation-card-metrics { grid-template-columns: repeat(auto-fit,minmax(min(8rem,100%),1fr)); }
+  }
+  #saved-batch-detail #saved-batch-basis { font-size: .86rem; }
+  #saved-batch-detail #saved-batch-metrics { margin-block-start: .65rem; }
+  #saved-batch-detail #saved-batch-new { margin-block-start: .65rem; }
+  #encode-switcher {
+    display: flex; align-items: center; gap: .4rem; margin-block-end: var(--desk-gap); min-inline-size: 0;
+    button { flex: 0 1 auto; font-size: .9rem; min-block-size: 2rem; text-wrap: balance; }
+    button[aria-pressed="true"] { color: var(--orange); background: var(--desk-tint); border-color: var(--orange); }
+  }
+  &[data-theme="classic"] #encode-switcher button[aria-pressed="true"] { background: #0a246a; color: white; border-color: #404040 white white #404040; }
+  #compact-readout {
+    flex: 0 1 auto; text-align: end; margin-inline-start: auto; min-inline-size: 0;
+    color: var(--orange); font-size: .85rem; font-weight: 590; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #compact-back { margin-block-start: var(--desk-gap); }
+  &[data-compact-pane="places"] {
+    #workspace-encode:has(#batch-panel:not([hidden])):not(:has(.operation-run-slot > :not([hidden]))) { display: none; }
+    .folder-grid { grid-template-columns: minmax(0,1fr); gap: .6rem; }
+    .folder-field { padding: .7rem; }
+    .folder-field .path-box { white-space: normal; overflow-wrap: anywhere; }
+  }
+  &:is([data-compact-pane="files"],[data-compact-pane="options"]) {
+    #source-heading-bar, #location-panel, #workspace-encode #workbench-context { display: none; }
+    #workspace-encode:has(#batch-panel:not([hidden])):not(:has(.operation-run-slot > :not([hidden]))) { display: block; }
+  }
+  &[data-compact-pane="files"] {
+    #workspace-encode #setup-panel { display: none; }
+    #batch-panel { padding: .62rem .69rem; gap: .42rem; }
+    #batch-panel #batch-viewport { max-block-size: clamp(6.2rem,calc(100dvh - 21.8rem),34rem); }
+    #batch-panel .selection-actions { justify-content: end; }
+    @media (max-height: 700px) {
+      #batch-panel #prepared-readiness { display: none; }
+    }
+    #batch-panel #preview-actions { padding-block-start: .4rem; }
+    #batch-panel #prepared-readiness { margin-block-end: .25rem; }
+    #batch-panel #selected-review-list { max-block-size: clamp(6rem,calc(100dvh - 21rem),29rem); }
+    #batch-panel .file-details > summary.file-name { line-height: 1.2; }
+    #batch-panel td:has(> .file-details) { height: 2.65rem; }
+    #batch-panel td, #batch-panel th { padding-block: .28rem; }
+  }
+  &[data-compact-pane="options"] {
+    #encode-batch-slot { display: none; }
+    #workspace-encode #setup-panel .settings-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    #workspace-encode #setup-panel .settings-grid > .field:has(#profile) { grid-area: 1 / 1; }
+    #workspace-encode #setup-panel .settings-grid > .field:has(#workbench-resolution) { grid-area: 1 / 2; }
+    #setup-panel #encode-prepare-actions { padding-block-start: .35rem; margin: 0; }
+    #setup-panel #profile-readout { display: none; }
+    #setup-panel #prepare-batch { margin-inline-start: auto; }
+  }
+}
+@media (max-height: 580px) {
+  :root[data-workbench="regular"]:is([data-compact-pane="files"],[data-compact-pane="options"]) {
+    --desk-gap: 6px; --desk-space: 9px;
+    #batch-panel, #setup-panel { padding-block: .45rem; gap: .35rem; }
+    #batch-panel #batch-viewport { max-block-size: clamp(5.5rem,calc(100dvh - 20.5rem),17rem); }
+    #workspace-encode #setup-panel .settings-grid { row-gap: .22rem; }
+    #setup-panel .settings-grid .field { gap: .1rem; }
+    #setup-panel .label-line { min-height: 1.18rem; }
+    #setup-panel .field :is(input,select), #setup-panel #archive-quality-row button { min-block-size: 1.9rem; }
+    #setup-panel #archive-quality-row { row-gap: .2rem; }
+    #setup-panel #workbench-resolution-geometry { margin: 0; }
+    #encode-switcher .subtle { min-height: 1.94rem; }
+  }
+}
+
+/* A long folder shares space with the controls that act on it. Only
+   the rows scroll. Expanded editors and warnings can grow the page. */
+:root[data-workbench="regular"] {
+  #batch-panel .file-tools, #batch-panel .file-tweaks {
+    display: flex; flex-wrap: wrap; gap: .45rem; align-items: center;
+  }
+  #batch-panel .file-tools > :is(#library-filters,.selection-actions) {
+    flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; flex-wrap: wrap;
+  }
+  #batch-panel .file-tools { justify-content: space-between; }
+  #batch-panel .file-tweaks { order: 1; }
+  #batch-panel .file-tweaks > * { min-inline-size: 0; margin: 0; }
+  #batch-panel .file-tweaks > details[open] { flex-basis: 100%; }
+  #batch-panel:has(#preview-actions:not([hidden]) #selected-review[open]) {
+    & > :is(.file-tools,.file-tweaks:not(:has(details[open]))) { display: none; }
+    & .library-detail-actions { display: none; }
+  }
+  #batch-panel #reencode-toolbar {
+    margin: 0; background: none; border: 0; padding: 0;
+    .output-caution { display: flex; align-items: center; gap: .38rem; }
+    .hint { margin: 0; font-size: .82rem; color: var(--muted); }
+    .control-help { flex: none; }
+  }
+  #batch-panel #attention-warning { margin: 0; font-size: .81rem; }
+  #batch-panel #operation-unsaved-notice {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+    margin: 0; border: 0; border-inline-start: 2px solid var(--warning-accent); padding-inline: .65rem 0;
+  }
+  #review-operation-edits { flex: none; max-inline-size: 40%; font-size: .84rem; min-block-size: 2rem; }
+  #batch-panel .status-cell { width: 6.5rem; }
+  #batch-panel .status-cell .status { hyphens: auto; }
+  #batch-panel:has(#stale-notice:not([hidden])) .file-tools { display: none; }
+  #batch-panel #generated-source-permission { margin-block-end: .15rem; }
+  &[data-view="results"] #batch-panel :is(.file-tools,.file-tweaks) { display: none; }
+  &[data-view="review"][data-workspace="encode"]:is([data-compact-pane=""],[data-compact-pane="files"]) {
+    .workspace-content { block-size: 100%; display: flex; flex-direction: column; }
+    .workspace-content > * { flex: none; }
+    #workspace-encode { flex: 1 0 0; min-block-size: min-content; }
+    #encode-batch-slot { min-block-size: 0; block-size: 100%; }
+    #batch-panel {
+      block-size: 100%; display: flex; flex-flow: column nowrap; align-items: stretch;
+      gap: .46rem;
+      & > * { flex: none; }
+      & > #preview-list { display: flex; flex-direction: column; flex: 1 0 6.8rem; min-block-size: 6.8rem; }
+      #batch-viewport { flex: 1 1 0; min-block-size: 6.1rem; block-size: 0; max-block-size: none; }
+      #preview-actions { margin-block-start: auto; padding-block-start: .45rem; }
+      #selected-review[open] { display: flex; flex-direction: column; min-block-size: 0; flex: 1 1 0; }
+      &:has(#selected-review[open]) #preview-actions { flex: 1 0 10rem; }
+      #selected-review[open] #selected-review-list { flex: 1 1 0; min-block-size: 4rem; max-block-size: none; max-height: none; }
+    }
+    #batch-panel:has(#selected-review[open]) > #preview-list { display: none; }
+    #batch-panel:has(#reencode-toolbar:not([hidden]),#attention-warning:not([hidden])) #prepared-readiness { display: none; }
+  }
+}
+
+/* In short windows the same native filter fits beside both selection
+   actions, even when the list contains all five status categories. */
+@media (max-height: 620px) {
+  :root[data-workbench="regular"][data-compact-pane="files"] #batch-panel {
+    .file-tools #library-filters { display: none; }
+    .file-tools .preview-toolbar { display: flex; margin: 0; flex: 1 1 7rem; min-inline-size: 0; }
+    .preview-toolbar :is(#preview-collapse,#filter-count) { display: none; }
+    .filter-field { min-inline-size: 0; max-inline-size: 100%; }
+    .filter-field #batch-filter { min-inline-size: 0; max-inline-size: min(14rem,100%); flex: 1; min-height: 2rem; }
+    .file-tools .selection-actions { flex: 0 1 auto; }
+    #attention-warning { line-height: 1.18; }
+  }
+}
+
+/* File and batch decisions share the frame used by Advanced Encode. */
+:root[data-workbench="regular"] {
+  #open-batch-options { font-size: .84rem; min-block-size: 2rem; padding-inline: .62rem; }
+  #batch-options-dialog, #file-details-dialog {
+    inline-size: min(44rem, calc(100vw - 2rem)); max-block-size: calc(100dvh - 6.25rem);
+    border-radius: var(--desk-radius); border-color: var(--overlay-line);
+  }
+  #batch-options-dialog {
+    overflow: hidden;
+    &[open] { display: flex; flex-direction: column; }
+    .workbench-dialog-header { align-items: center; padding: .8rem 1rem; border-block-end: 1px solid var(--border); }
+    .workbench-dialog-footer { flex: none; display: flex; justify-content: end; padding: .6rem 1rem; border-block-start: 1px solid var(--border); }
+    #batch-options-body { padding: .9rem 1.05rem; overflow: auto; overscroll-behavior: contain; }
+    legend { color: var(--text); font-size: .9rem; }
+    #batch-operation-editor { padding: 0; margin: .55rem 0; border: 0; }
+    #batch-operation-editor > summary { display: none; }
+    #batch-operation-fields { padding: .7rem; border-color: var(--border); }
+    #batch-operation-apply:not(:disabled) { background: var(--orange); color: var(--primary-text); }
+    #batch-operation-notice:empty { display: none; }
+    #batch-operation-scope { margin: .45rem 0 .75rem; }
+    .app-default-adoption { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; align-items: center; }
+    .app-default-adoption > :is(label,select) { grid-column: 1/-1; }
+    .app-default-adoption p { grid-area: 3 / 1; margin: 0; }
+    .app-default-adoption select { margin: 0; }
+    .app-default-adoption button { grid-area: 3 / 2; max-inline-size: 16rem; }
+    select { min-inline-size: 0; inline-size: 100%; }
+    #batch-options-explanation { border-block-start: 1px solid var(--border); margin-top: .8rem; padding-block-start: .7rem; }
+    @media (max-width: 820px) {
+      .app-default-adoption { grid-template-columns: minmax(0,1fr); }
+      .app-default-adoption :is(p,button) { grid-area: auto; max-inline-size: none; }
+    }
+  }
+  #file-details-dialog #focused-file-details-slot[data-lead="metadata"] [data-testid="source-media-summary"],
+  #file-details-dialog #focused-file-details-slot[data-lead="reason"] .item-reason,
+  #file-details-dialog .focused-settings:has(#focused-file-settings:empty),
+  #file-details-dialog .focused-settings .eyebrow { display: none; }
+  #file-details-dialog .focused-settings .hint { margin: 0; font-size: .9rem; }
+  #file-details-dialog #focused-file-summary { font-size: .95rem; }
+  #file-details-dialog legend { color: var(--text); }
+  #file-details-dialog .operation-fields select { min-inline-size: 0; inline-size: 100%; }
+  #file-details-dialog .operation-editor {
+    scroll-margin-block-start: .5rem;
+    [data-testid="file-operation-summary"] { display: none; }
+    &[data-interval="full"] :is(.range-duration, .field:has(.range-boundary)) { display: none; }
+    &:not([data-audio="precision-aac"]) .field:has([data-testid="file-operation-aacBitrateKbps"]) { display: none; }
+    fieldset { min-width: 0; margin: .6rem 0; padding: .65rem; border-color: var(--border); }
+    .operation-fields { margin-top: 0; }
+    .operation-fields label { font-size: .88rem; }
+    .action-row button { margin-top: 0; }
+    .operation-notice:empty { display: none; }
+    .operation-guide { margin-block-start: .85rem; }
+  }
+  #file-details-dialog :is(.sampling-note, .operation-guide) summary { color: var(--muted); font-size: .9rem; }
+  #file-details-dialog :is(.sampling-note, .operation-guide) { margin-block-start: .6rem; }
+  #file-details-dialog .file-details-body { scrollbar-gutter: auto; scroll-padding-block-start: 4.25rem; }
+  #file-details-dialog #focused-file-name {
+    position: sticky; inset-block-start: 0; z-index: 2; background: var(--surface);
+    padding-block: .3rem 0; border-block-end: .3rem solid var(--surface); box-shadow: 0 1px var(--border);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  @media (max-height: 590px) {
+    #file-details-dialog #focused-file-name { -webkit-line-clamp: 1; }
+    #file-details-dialog .file-details-body { scroll-padding-block-start: 2.65rem; }
+  }
+  #file-details-dialog .focused-file-details-slot { overflow-wrap: anywhere; }
+  @media (max-height: 550px) {
+    &[data-compact-pane="files"][data-workspace="encode"][data-view="review"] #batch-panel {
+      gap: .3rem;
+      & > #preview-list { flex-basis: 5.6rem; min-block-size: 5.6rem; }
+      #batch-viewport { min-block-size: 5.52rem; }
+    }
   }
 }

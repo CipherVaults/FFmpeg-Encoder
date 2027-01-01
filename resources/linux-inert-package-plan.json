@@ -781,7 +781,7 @@
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
       "bytes": 48404,
-      "sha256": "942dd678e40018685843d2209f585823698654afba64f0f518d26f36aefc3f05"
+      "sha256": "8be74528485094e819a884970688df18f2c453b2d8d3d51a888fe57d7598b20f"
     },
     {
       "root": "source",
@@ -2076,16 +2076,16 @@
       "source": "ui/index.html",
       "target": "electron/resources/app/ui/index.html",
       "group": "application",
-      "bytes": 58196,
-      "sha256": "cf990cf55afd7aac15c839c00d0f89c3e3e14e61ef330aba627443691e5098f5"
+      "bytes": 60492,
+      "sha256": "5f4531c08275418bd9e52adf95f5e04657d1578b94d5e0ef94228c889033c768"
     },
     {
       "root": "source",
       "source": "ui/locale-catalog.js",
       "target": "electron/resources/app/ui/locale-catalog.js",
       "group": "application",
-      "bytes": 533524,
-      "sha256": "747df4d784fcfa8b8c5879609a56f947b3c8dd48e3af1a404e756478af916d5c"
+      "bytes": 544500,
+      "sha256": "c281aabdfc6221d2054ecfdc0e6f783cf26847a7451fdb6b174aff5987fba001"
     },
     {
       "root": "source",
@@ -2100,16 +2100,16 @@
       "source": "ui/renderer.js",
       "target": "electron/resources/app/ui/renderer.js",
       "group": "application",
-      "bytes": 284764,
-      "sha256": "037d20a4406839f2d5dbddfb2039597a9581217e43941f10c83407e08660a3d7"
+      "bytes": 297231,
+      "sha256": "325d5d7dbf7d42b92f6502e893b07e950052fdb59ffef33bfd6c831e0980bea9"
     },
     {
       "root": "source",
       "source": "ui/styles.css",
       "target": "electron/resources/app/ui/styles.css",
       "group": "application",
-      "bytes": 123554,
-      "sha256": "23df7c39a989549c048800cafe26cad6d7d841588cd3f3fa7ee7150186b329c3"
+      "bytes": 136982,
+      "sha256": "581fb3aa3c890f4617bf70f37a99f95a50046c06e1de624d48b6a36e6fa22b28"
     },
     {
       "root": "guidance",

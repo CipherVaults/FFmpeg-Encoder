@@ -197,6 +197,13 @@
     labelsByElement.set(node, labels);
     node.setAttribute('data-localized-label', '');
   }
+  function setOperationNotice(node, key, detail = '') {
+    if (key) return setLabel(node, key);
+    // A reset, a new draft or a raw diagnostic must also retire the old
+    // translation. Changing the app language must never revive a stale result.
+    labelsByElement.get(node)?.delete(null);
+    node.textContent = detail;
+  }
   function refreshLabels() {
     for (const node of document.querySelectorAll('[data-localized-label]')) {
       for (const [attribute, { key, params }] of labelsByElement.get(node) || []) {
@@ -262,6 +269,14 @@
       return canTryMatroska()
         ? message + ' ' + t(directRemux() ? 'To try a stream copy, choose Matroska (.mkv).' : 'To try a stream copy, choose Matroska (.mkv) and prepare again.')
         : message;
+    }
+    if (aggregateSnapshot && !isRemux() && status === 'unsupported'
+        && (code === 'GEOMETRY_ORIENTATION_UNKNOWN' || reason === 'Orientation is missing or malformed.')) {
+      return t('The app can’t verify the video’s orientation for this resize. Try Keep source resolution for this file and check it again.');
+    }
+    if (aggregateSnapshot && status === 'unsupported'
+        && reason === 'The transfer characteristic is missing or unknown in all inspected evidence.') {
+      return t('This video has no usable transfer tag. The app can’t tell how to reproduce its brightness. Check the source export settings and include the correct color tags.');
     }
     const exact = ownedText(reason);
     if (!locale || exact) return exact;
@@ -390,6 +405,8 @@
 
   const advancedDialog = byId('advanced-encoding-dialog');
   const fileDialog = byId('file-details-dialog');
+  const batchDialog = byId('batch-options-dialog');
+  const batchTrigger = byId('open-batch-options');
   const advancedTrigger = byId('toggle-encoder-settings');
   const fileDetailsLauncher = byId('show-file-details');
   const dialogOpeners = new WeakMap();
@@ -425,9 +442,11 @@
       encoderFieldHomes = [];
       advancedTrigger.setAttribute('aria-expanded', 'false');
     }
+    if (dialog === batchDialog) batchTrigger.setAttribute('aria-expanded', 'false');
     const opener = dialogOpeners.get(dialog);
     dialogOpeners.delete(dialog);
-    if (!focusAvailable(opener) && !focusAvailable(dialog === advancedDialog ? advancedTrigger : fileDetailsLauncher)
+    const fallback = dialog === advancedDialog ? advancedTrigger : dialog === batchDialog ? batchTrigger : fileDetailsLauncher;
+    if (!focusAvailable(opener) && !focusAvailable(fallback)
         && !focusAvailable(dialog === fileDialog && laneKeys.includes(activeWorkspace) ? filesDrawerTrigger(activeWorkspace) : null)) {
       focusAvailable(byId('tab-' + activeWorkspace));
     }
@@ -485,7 +504,34 @@
     for (const id of ['close-file-details', 'close-file-details-header']) {
       byId(id).addEventListener('click', () => closeWorkbenchDialog(fileDialog));
     }
-    for (const dialog of [advancedDialog, fileDialog]) {
+    function showBatchOptions(opener) {
+      if (!aggregateSnapshot || batchTrigger.hidden || batchDialog.open) return;
+      closeHelp();
+      batchTrigger.setAttribute('aria-expanded', 'true');
+      byId('batch-options-body').scrollTop = 0;
+      openWorkbenchDialog(batchDialog, opener, byId('batch-options-heading'));
+    }
+    batchTrigger.addEventListener('click', () => showBatchOptions(batchTrigger));
+    const reviewEdits = byId('review-operation-edits');
+    reviewEdits.addEventListener('click', () => {
+      if (!aggregateSnapshot || isRemux() || reviewEdits.hidden || !discardableOperationDraft()) return;
+      if (batchOperationEdits.size) return showBatchOptions(reviewEdits);
+      // The user may have filtered the edited row out of view. Recover the
+      // actual editor without changing the current selection or filter.
+      const pending = [...itemRows.values()].find(entry => entry.operationEdits.size && draftFiles.has(entry.item.id));
+      if (!pending) return;
+      focusFile(pending.item.id, true, reviewEdits);
+      pending.operationEditor.open = true;
+      const [field] = pending.operationEdits;
+      const control = pending.operationControls[field === 'range' ? 'mode'
+        : field === 'aacBitrateKbps' && pending.operationControls.audioPolicy.value !== 'precision-aac' ? 'audioPolicy' : field];
+      if (!focusAvailable(control)) focusAvailable(pending.operationEditor.querySelector('summary'));
+      pending.operationEditor.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+    });
+    for (const id of ['close-batch-options', 'back-from-batch-options']) {
+      byId(id).addEventListener('click', () => closeWorkbenchDialog(batchDialog));
+    }
+    for (const dialog of [advancedDialog, fileDialog, batchDialog]) {
       dialog.addEventListener('close', () => finishWorkbenchDialog(dialog));
       dialog.addEventListener('cancel', event => {
         event.preventDefault();
@@ -924,8 +970,10 @@
     if (!settings) return '';
     const profile = profiles().find(item => item.id === settings.profileId);
     const recipe = recipes().find(item => item.id === settings.recipeId);
+    const compactAv1 = aggregateSnapshot && profile?.id === 'av1-nvidia'
+      && recipe?.id === 'archive-quality-av1-v1';
     const labels = [t(profile?.label || settings.profileId),
-      settings.recipeId ? t(recipe?.label || settings.recipeId) : ''].filter(Boolean);
+      settings.recipeId ? t(compactAv1 ? 'Archive Quality' : recipe?.label || settings.recipeId) : ''].filter(Boolean);
     return t('{profile} · preset {preset} · {mode} {quality}', {
       profile: labels.join(' · '), preset: isolate(settings.preset),
       mode: profile?.quality.mode ? isolate(profile.quality.mode) : t('Quality'), quality: settings.quality,
@@ -1527,7 +1575,9 @@
     if (summary.bitDepth) parts.push(t('{depth}-bit', { depth: summary.bitDepth }));
     if (finite(summary.durationSeconds)) parts.push(duration(summary.durationSeconds));
     const counts = summary.streamCounts || {};
-    if (counts.audio) parts.push(t('{count} audio', { count: counts.audio }));
+    if (counts.audio) parts.push(aggregateSnapshot
+      ? counts.audio === 1 ? t('1 audio track') : t('{count} audio tracks', { count: counts.audio })
+      : t('{count} audio', { count: counts.audio }));
     if (counts.subtitle) parts.push(t(counts.subtitle === 1 ? '{count} subtitle' : '{count} subtitles', { count: counts.subtitle }));
     if (counts.attachment) parts.push(t(counts.attachment === 1 ? '{count} attachment' : '{count} attachments', { count: counts.attachment }));
     return parts.join(' · ');
@@ -1583,6 +1633,7 @@
       checkbox.checked = reencodeChoices.has(checkbox.dataset.fileId);
       checkbox.disabled = !canSelect || remuxTargetChanged() || !authorizable.has(checkbox.dataset.fileId);
     }
+    visible('chosen-output-actions', !aggregateSnapshot || reencodeChoices.size > 0);
     byId('reencode-selected').disabled = !canSelect || remuxTargetChanged() || !reencodeChoices.size;
     const hiddenChoices = (snapshot.items || []).filter(item => reencodeChoices.has(item.id) && outsideFileListView(item)).length;
     put('reencode-selected-count', [t('{count} chosen for authorization', { count: reencodeChoices.size }), hiddenChoices ? t('{count} hidden', { count: hiddenChoices }) : ''].filter(Boolean).join(' · '));
@@ -1608,7 +1659,70 @@
     return byId(name === 'remux' ? 'remux-files-toggle' : 'files-toggle');
   }
 
+  // All window sizes use the original controls and one main-owned selection.
+  // On a short display, give the file list and encoder their own views so
+  // reviewing a folder of recordings doesn't put Start behind the settings.
+  const compactViews = ['files', 'options', 'places'];
+  let compactPane = 'files', compactPlan = null;
+  function compactEncode() {
+    return Boolean(aggregateSnapshot && activeWorkspace === 'encode' && !isRemux()
+      && snapshot.planId && snapshot.phase === 'ready' && editorOwnsFileList('encode')
+      && (narrowFilesLayout?.matches || window.innerHeight <= 660
+        || (window.innerWidth < 1100 && window.innerHeight < 730
+          && ['large','extra-large'].includes(document.documentElement.dataset.interfaceSize))));
+  }
+  function syncCompactEncode(preferred) {
+    const group = byId('encode-switcher');
+    const active = compactEncode();
+    const target = document.activeElement;
+    const setting = byId('setup-panel'), places = byId('location-panel');
+    if (active) {
+      if (compactPlan !== snapshot.planId) {
+        compactPlan = snapshot.planId;
+        compactPane = 'files';
+      }
+      if (preferred) compactPane = preferred;
+      else if (group.hidden) {
+        if (setting.contains(target)) compactPane = 'options';
+        else if (places.contains(target) || byId('source-heading-bar').contains(target)) compactPane = 'places';
+        else if (byId('batch-panel').contains(target)) compactPane = 'files';
+      }
+    }
+    const leaveSwitch = !active && !group.hidden && (group.contains(target) || target === byId('compact-back') || target === byId('compact-inspect'));
+    document.documentElement.dataset.compactPane = active ? compactPane : '';
+    visible('encode-switcher', active);
+    visible('compact-back', active && compactPane === 'places');
+    const inspect = byId('compact-inspect');
+    visible('compact-inspect', active && compactPane === 'files' && dirty);
+    inspect.disabled = byId('prepare-batch').disabled;
+    if (active) {
+      for (const key of compactViews) byId('compact-' + key).setAttribute('aria-pressed', String(key === compactPane));
+      const readout = byId('profile-readout');
+      const text = readout.hidden ? '' : readout.textContent;
+      putStatusChange('compact-readout', text);
+      byId('compact-readout').title = text;
+    }
+    if (leaveSwitch && activeWorkspace === 'encode' && editorOwnsFileList('encode')) {
+      focusAvailable(compactPane === 'options' ? byId('profile') : compactPane === 'places' ? byId('choose-input') : byId('batch-heading'));
+    }
+  }
+  function chooseCompactPane(key) {
+    if (!compactEncode()) return;
+    closeHelp();
+    syncCompactEncode(key);
+    byId('workspace-viewport').scrollTop = 0;
+    byId('compact-' + key).focus();
+  }
+  for (const key of compactViews) byId('compact-' + key).addEventListener('click', () => chooseCompactPane(key));
+  byId('compact-back').addEventListener('click', () => chooseCompactPane('files'));
+  byId('compact-inspect').addEventListener('click', () => {
+    const inspect = byId('prepare-batch');
+    if (compactEncode() && compactPane === 'files' && dirty && !inspect.disabled) inspect.click();
+  });
+  window.addEventListener('resize', () => { if (aggregateSnapshot) syncCompactEncode(); });
+
   function syncFilesLayout() {
+    if (aggregateSnapshot) syncCompactEncode();
     if (activeWorkspace === 'encode' || activeWorkspace === 'remux') {
       const workspace = byId(`workspace-${activeWorkspace}`);
       const trigger = filesDrawerTrigger(activeWorkspace);
@@ -1629,7 +1743,7 @@
   function filesDrawerExpanded() {
     // Remember the narrow drawer choice across resizes without overriding a
     // collapsed preview. The trigger describes the list it actually controls.
-    return filesDrawerOpen && !previewCollapsed;
+    return compactEncode() || (filesDrawerOpen && !previewCollapsed);
   }
 
   function syncFilesDrawerPresentation() {
@@ -1683,6 +1797,7 @@
       focusedFileId = null; displayedFileId = null;
       byId('focused-file-details-slot').replaceChildren();
       put('focused-file-name', t('Inspect a file'));
+      byId('focused-file-name').removeAttribute('title');
       put('focused-file-origin', t('Focus is separate from batch selection.'));
       put('focused-file-state', t('Choose Inspect beside any file.'));
       put('focused-file-summary', t('Review preservation, processing requests and resolved arguments without changing selection.'));
@@ -1694,18 +1809,24 @@
       const item = entry.item, request = draftFiles.get(item.id)?.request;
       byId('focused-file-name').dir = 'auto';
       put('focused-file-name', item.name);
+      byId('focused-file-name').title = item.name;
       put('focused-file-origin', [originLabel(item), generationSummary(item)].filter(Boolean).join(' · '));
       put('focused-file-state', [entry.status.textContent, t(selectedIds.has(item.id) ? 'Selected for this batch' : 'Not selected'), outsideFileListView(item) ? t('Outside current file-list view') : ''].filter(Boolean).join(' · '));
-      put('focused-file-summary', refusalText(item.reason, item.reasonCode, item.status) || sourceMediaSummary(item.summary) || t('Inspection details are unavailable.'));
-      put('focused-file-settings', request ? t('This file · {processing}. Exact requests remain subject to main validation; see origin and effective details below.', { processing: processingLabel(request) }) : t('Read-only file details. No processing authority is granted by Inspect.'));
+      const reason = refusalText(item.reason, item.reasonCode, item.status);
+      put('focused-file-summary', reason || sourceMediaSummary(item.summary) || t('Inspection details are unavailable.'));
+      byId('focused-file-details-slot').dataset.lead = reason ? 'reason' : 'metadata';
+      if (aggregateSnapshot) {
+        put('focused-file-settings', request ? processingLabel(request) : '');
+      } else {
+        put('focused-file-settings', request ? t('This file · {processing}. Exact requests remain subject to main validation; see origin and effective details below.', { processing: processingLabel(request) }) : t('Read-only file details. No processing authority is granted by Inspect.'));
+      }
     }
     const other = entry && !attentionStatuses.has(entry.item.status)
       ? (snapshot.items || []).find(item => item.id !== focusedFileId && attentionStatuses.has(item.status)) : null;
     visible('file-readiness-peer', Boolean(other));
     if (other) {
       put('file-readiness-peer-name', other.name);
-      const reason = Object.hasOwn(refusalCopy, other.reasonCode) ? t(refusalCopy[other.reasonCode]) : '';
-      put('file-readiness-peer-reason', ownedText(other.reason) || reason || t('Needs attention'));
+      put('file-readiness-peer-reason', refusalText(other.reason, other.reasonCode, other.status) || t('Needs attention'));
     }
     byId('focused-file-clear').disabled = !entry;
     for (const [id, row] of itemRows) {
@@ -1851,7 +1972,9 @@
     const item = (snapshot.items || []).find(row => row.id === fileId);
     if (!item) {
       workbenchGeometry = null;
-      show('Inspect a file or select one to see output dimensions.');
+      show(aggregateSnapshot && selectedIds.size > 1
+        ? 'Choose a single file to see its output dimensions.'
+        : 'Inspect a file or select one to see output dimensions.');
       return;
     }
     const source = outputDimensions(item.summary);
@@ -2005,7 +2128,7 @@
       } else throw new Error(t('Choose Full or one time range.'));
     }
     for (const key of ['resolution', 'audioPolicy']) if (entry.operationEdits.has(key)) overrides[key] = controls[key].value;
-    if (entry.operationEdits.has('aacBitrateKbps')) {
+    if (entry.operationEdits.has('aacBitrateKbps') && controls.audioPolicy.value === 'precision-aac') {
       const text = controls.aacBitrateKbps.value.trim();
       if (text && (!/^\d{1,4}$/.test(text) || Number(text) < 32 || Number(text) > 1536)) throw new Error(t('AAC bitrate must be a whole number from 32 to 1536 kb/s, or blank for the layout default.'));
       overrides.aacBitrateKbps = text ? Number(text) : null;
@@ -2032,9 +2155,23 @@
     return t('Current request: {settings}', { settings: `${range} (${operationOrigin(origins.range)}) · ${resolution} (${operationOrigin(origins.resolution)}) · ${audio} (${operationOrigin(origins.audioPolicy)})${request.aacBitrateKbps ? ` · AAC ${request.aacBitrateKbps} kb/s` : ''}` });
   }
 
+  const editingLocked = () => drainingEncodePreferences || isBusy() || cancelPending || viewPendingCommands() > 0 || developerSessionClosed;
+
+  function syncPrepareButton(locked) {
+    const pending = Boolean(aggregateSnapshot && !isRemux() && hasOperationEdits());
+    const disabled = locked || pending || !inputFolder?.id || !outputFolder?.id
+      || inputFolder.available === false || outputFolder.available === false || !settingsValid();
+    byId('prepare-batch').disabled = disabled;
+    byId('compact-inspect').disabled = disabled;
+  }
+
   function renderOperationActions() {
     const editable = Boolean(editableOperationDraft()), ids = [...selectedIds].filter(id => draftFiles.has(id));
-    visible('operation-unsaved-notice', hasOperationEdits());
+    const pending = hasOperationEdits();
+    visible('operation-unsaved-notice', pending);
+    visible('review-operation-edits', Boolean(pending && aggregateSnapshot && !isRemux() && discardableOperationDraft()));
+    visible('prepared-readiness', !(pending && aggregateSnapshot && !isRemux()));
+    if (aggregateSnapshot && !isRemux()) syncPrepareButton(editingLocked());
     byId('batch-operation-fields').disabled = !editable;
     byId('batch-operation-apply').disabled = !editable || !batchOperationEdits.size;
     byId('batch-operation-discard').disabled = !discardableOperationDraft() || !batchOperationEdits.size;
@@ -2043,6 +2180,9 @@
     for (const entry of itemRows.values()) {
       const controls = entry.operationControls, available = editable && draftFiles.has(entry.item.id);
       entry.operationFields.disabled = !available;
+      const shown = entry.operationEditor.dataset;
+      if (shown.interval !== controls.mode.value) shown.interval = controls.mode.value;
+      if (shown.audio !== controls.audioPolicy.value) shown.audio = controls.audioPolicy.value;
       controls.start.disabled = controls.end.disabled = !available || controls.mode.value !== 'range';
       renderRangeSliders(entry, available);
       controls.aacBitrateKbps.disabled = !available || controls.audioPolicy.value !== 'precision-aac';
@@ -2119,17 +2259,34 @@
   function renderBatchOperations() {
     const draft = snapshot.operationDraft;
     const show = draft?.operation === 'encode' && draft.batchDefaults?.values;
+    // Keep a single form. Moving it preserves the draft values and all
+    // existing apply/discard handlers across dialog opens and batch edits.
+    const editor = byId('batch-operation-editor');
+    if (aggregateSnapshot && !batchDialog.contains(editor)) {
+      byId('batch-options-fields').append(editor);
+      editor.open = true;
+      byId('batch-options-explanation').append(byId('batch-operation-summary'), byId('batch-operation-limits'));
+    }
+    if (aggregateSnapshot) putStatusChange('batch-operation-scope', t('Changes apply to this batch. Individual overrides stay in place. After applying, select any earlier outputs again.'));
+    const offer = Boolean(aggregateSnapshot && show && snapshot.phase === 'ready');
+    if (!offer && batchDialog.open) closeWorkbenchDialog(batchDialog);
+    visible('open-batch-options', offer);
     visible('batch-operation-editor', Boolean(show));
-    if (!show) { batchOperationKey = null; batchOperationEdits.clear(); return; }
+    if (!show) {
+      setOperationNotice(byId('batch-operation-notice'), null);
+      batchOperationKey = null; batchOperationEdits.clear(); return;
+    }
     const key = `${draft.id}:${draft.revision}`;
     if (key !== batchOperationKey) {
+      setOperationNotice(byId('batch-operation-notice'), null);
       batchOperationKey = key; batchOperationEdits.clear();
       for (const [field, id] of Object.entries(batchOperationFields)) byId(id).value = draft.batchDefaults.values[field];
       byId('batch-app-defaults-choice').value = 'keep';
     }
     const labels = { resolution: 'Resolution', fullAudioPolicy: 'Full-video audio', rangeAudioPolicy: 'Trimmed audio', hdrPolicy: 'HDR handling' };
     const values = { ...operationAudioLabels, source: 'Keep source', preserve: 'Preserve qualified HDR', sdr: 'Convert to SDR, where qualified' };
-    const fields = Object.keys(batchOperationFields).map(field => {
+    const shown = Object.keys(batchOperationFields).filter(field => !aggregateSnapshot || field !== 'hdrPolicy');
+    const fields = shown.map(field => {
       const value = draft.batchDefaults.values[field];
       const display = Object.hasOwn(values, value) ? t(values[value]) : value;
       return t('{field}: {value} ({origin})', { field: t(labels[field]), value: display, origin: operationOrigin(draft.batchDefaults.origins[field]) });
@@ -2151,7 +2308,7 @@
       controls.start.value = secondsText(request.range?.startUs); controls.end.value = secondsText(request.range?.endUs);
       controls.resolution.value = request.resolution; controls.audioPolicy.value = request.audioPolicy;
       controls.aacBitrateKbps.value = request.aacBitrateKbps === null ? '' : String(request.aacBitrateKbps ?? '');
-      entry.operationNotice.textContent = '';
+      setOperationNotice(entry.operationNotice, null);
     }
     entry.operationSummary.textContent = processingLabel(file.request);
     entry.operationDuration.textContent = finite(entry.item.summary?.durationSeconds) && entry.item.summary.durationSeconds > 0
@@ -2169,14 +2326,14 @@
       const fileIds = selected ? [...selectedIds].filter(id => draftFiles.has(id)) : [entry.item.id];
       if (!fileIds.length || !draftFiles.has(entry.item.id)) throw new Error(t('Select files from this current draft.'));
       const request = { ...operationRequest(), fileIds, overrides: readOperationEdits(entry) };
-      entry.operationNotice.textContent = '';
+      setOperationNotice(entry.operationNotice, null);
       await command(async () => {
         const next = await api.updateFileOperations(request); applySnapshot(next);
-        entry.operationNotice.textContent = next.phase === 'ready'
-          ? t('Changed fields applied. Review each resulting file status; unsupported requests have not been approved for encoding.')
-          : t('Repreparation did not finish ready. Review the current batch error before proceeding.');
+        setOperationNotice(entry.operationNotice, next.phase === 'ready'
+          ? 'File settings applied. Check which files are ready.'
+          : 'Repreparation did not finish ready. Review the current batch error before proceeding.');
       });
-    } catch (error) { entry.operationNotice.textContent = error?.message || String(error); }
+    } catch (error) { setOperationNotice(entry.operationNotice, null, error?.message || String(error)); }
   }
 
   function createOperationEditor(item) {
@@ -2195,8 +2352,9 @@
       resolution: [['source', 'Keep source resolution'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p']],
       audioPolicy: [['copy', 'Copy, where qualified'], ['precision-aac', 'Precision AAC'], ['precision-flac', 'Precision FLAC']],
     };
-    for (const [key, label] of [['mode', 'Interval'], ['start', 'Start seconds (included)'], ['end', 'End seconds (excluded)'],
-      ['resolution', 'Resolution'], ['audioPolicy', 'Audio policy'], ['aacBitrateKbps', 'AAC kb/s (blank = layout default)']]) {
+    for (const [key, label] of [['mode', 'Interval'], ['resolution', 'Resolution'],
+      ['start', 'Start seconds (included)'], ['end', 'End seconds (excluded)'],
+      ['audioPolicy', 'Audio policy'], ['aacBitrateKbps', 'AAC kb/s (blank = layout default)']]) {
       const field = document.createElement('div'); field.className = 'field';
       const caption = document.createElement('label'); setLabel(caption, label); caption.setAttribute('for', `${prefix}-${key}`);
       const control = document.createElement(options[key] ? 'select' : 'input'); control.id = `${prefix}-${key}`; control.dataset.testid = `file-operation-${key}`;
@@ -2205,7 +2363,7 @@
       const edited = () => {
         const entry = itemRows.get(item.id); if (!entry || !editableOperationDraft()) return;
         entry.operationEdits.add(['mode', 'start', 'end'].includes(key) ? 'range' : key);
-        entry.operationNotice.textContent = ''; syncSelection();
+        setOperationNotice(entry.operationNotice, null); syncSelection();
       };
       control.addEventListener('change', edited); if (!options[key]) control.addEventListener('input', edited);
       controls[key] = control; field.append(caption, control);
@@ -2233,7 +2391,19 @@
     discard.addEventListener('click', () => { const entry = itemRows.get(item.id); if (entry && discardableOperationDraft()) { entry.operationKey = null; renderFileOperation(entry); syncSelection(); } });
     buttons.append(apply, selected, discard); form.append(fields, buttons);
     const notice = document.createElement('p'); notice.className = 'operation-notice'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite'); notice.dataset.testid = 'file-operation-notice';
-    editor.append(heading, summary, info, durationInfo, form, notice);
+    if (aggregateSnapshot) {
+      const guide = document.createElement('details'), guideTitle = document.createElement('summary');
+      guide.className = 'operation-guide';
+      setLabel(guideTitle, 'Exact times and audio defaults');
+      guide.append(guideTitle, info);
+      durationInfo.className = 'hint range-duration';
+      editor.append(heading, summary, durationInfo, form, notice, guide);
+      editor.addEventListener('toggle', () => {
+        if (editor.open && fileDialog.open && document.activeElement === heading) {
+          editor.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+        }
+      });
+    } else editor.append(heading, summary, info, durationInfo, form, notice);
     return { operationEditor: editor, operationSummary: summary, operationDuration: durationInfo, operationFields: fields,
       operationControls: controls, operationApply: apply, operationApplySelected: selected, operationDiscard: discard,
       operationNotice: notice, operationKey: null, operationEdits: new Set() };
@@ -2638,6 +2808,13 @@
     const refusal = technicalDetails();
     const sampling = document.createElement('p');
     sampling.className = 'file-detail';
+    const samplingBlock = aggregateSnapshot ? document.createElement('details') : sampling;
+    if (aggregateSnapshot) {
+      const samplingHeading = document.createElement('summary');
+      setLabel(samplingHeading, 'Color inspection limits');
+      samplingBlock.className = 'sampling-note';
+      samplingBlock.append(samplingHeading, sampling);
+    }
     const timing = document.createElement('p');
     timing.className = 'file-detail';
     timing.dataset.testid = 'operation-timing';
@@ -2746,7 +2923,7 @@
       const entry = itemRows.get(item.id);
       if (entry) loadEncodingDetails(entry);
     });
-    body.append(output, measuredOutput, outputControls, outputNotice, summary, reason, refusal.node, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, sampling, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
+    body.append(output, measuredOutput, outputControls, outputNotice, summary, reason, refusal.node, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, verificationCoverage, metadata, samplingBlock, operation.operationEditor, remuxDetails, previousDetails, action, commandDetails);
     details.append(name, body);
     // Classification and its deliberate action stay visible in compact rows.
     // Heavy provenance/argument details expand only when requested.
@@ -2775,7 +2952,7 @@
     savedSize.className = 'library-result';
     row.append(useCell, fileCell, dimensions, length, size, savedSize, statusCell);
     return { row, checkbox, details, body, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
-      verificationCoverage, metadata, sampling, action, status, untested, item, key: '', origin, previous, ...operation,
+      verificationCoverage, metadata, sampling, samplingBlock, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
       commandDetails, commandHeading, commandNotice, commandExecutable, commandDestination, commandArgs, commandTechnical, commandKey: null };
@@ -2840,8 +3017,10 @@
         // plain text only; media metadata never becomes HTML or IPC authority.
         entry.metadata.textContent = [...(item.summary?.metadataNotices || []), ...(item.hdr?.notice ? [item.hdr.notice] : [])].join(' ');
         entry.metadata.hidden = !entry.metadata.textContent;
-        entry.sampling.textContent = item.summary?.samplingLimit ? t('Color inspection limits: {description}', { description: t(item.summary.samplingLimit) }) : '';
-        entry.sampling.hidden = !entry.sampling.textContent;
+        const samplingLimit = item.summary?.samplingLimit ? t(item.summary.samplingLimit) : '';
+        entry.sampling.textContent = !aggregateSnapshot && samplingLimit
+          ? t('Color inspection limits: {description}', { description: samplingLimit }) : samplingLimit;
+        entry.samplingBlock.hidden = !samplingLimit;
         entry.action.hidden = item.status !== 'ambiguous';
         entry.origin.textContent = originLabel(item);
         entry.origin.dataset.original = String(entry.origin.textContent === t('Original'));
@@ -2904,13 +3083,19 @@
         count, status: (locale?.current() ?? 'en') === 'en' ? label.toLowerCase() : label,
       }) : '';
     }).filter(Boolean);
-    putStatusChange('attention-warning', problems.length
-      ? t('Needs attention: {files}. Expand a filename for its reason and available actions.', { files: problems.join(' · ') }) : '');
+    const attention = aggregateSnapshot
+      ? [t('Needs attention'), ...problems, t('Choose a filename for details and available fixes.')].join(' · ')
+      : t('Needs attention: {files}. Expand a filename for its reason and available actions.', { files: problems.join(' · ') });
+    putStatusChange('attention-warning', problems.length ? attention : '');
     visible('empty-message', !items.length);
     visible('reencode-toolbar', counts.generated > 0 && snapshot.phase === 'ready' && !dirty);
-    put('reencode-warning', [t('Select all eligible includes compatible generated outputs in this batch.'),
-      isRemux() ? t('Remux copies qualified streams without a new lossy encoding generation.')
-        : t('Re-encoding an already compressed video can introduce additional quality loss.')].join(' '));
+    const permission = t('Select all eligible includes compatible generated outputs in this batch.');
+    const warning = isRemux() ? t('Remux copies qualified streams without a new lossy encoding generation.')
+      : t('Re-encoding an already compressed video can introduce additional quality loss.');
+    put('previous-output-scope', [permission, warning].join(' '));
+    put('reencode-warning', aggregateSnapshot
+      ? isRemux() ? permission : t('Select all eligible includes earlier outputs. Re-encoding may reduce quality.')
+      : [permission, warning].join(' '));
     put('generated-source-permission', isRemux()
       ? t('Filtering does not authorize files. Remux source permission applies only to unchanged files in this preparation.')
       : t('Filtering does not authorize files. Re-encoding permission applies only to unchanged files in this preparation.'));
@@ -3087,7 +3272,8 @@
 
   function renderOtherOperations() {
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
-    visible('peer-operation-bar', Boolean(peer));
+    const overview = aggregateSnapshot && activeWorkspace === 'jobs';
+    visible('peer-operation-bar', Boolean(peer && !overview));
     if (peer) {
       const view = aggregateSnapshot.workspaces[peer];
       const file = view.items?.find(item => item.id === view.progress?.fileId)?.name || '';
@@ -3211,7 +3397,12 @@
     byId('current-file').title = item?.name || '';
     put('current-file', item?.name || (snapshot.phase === 'checking' ? t('Testing available encoders…') : snapshot.phase === 'preparing' ? t('Inspecting input media…') : t('Waiting for the current operation to settle…')));
     const position = filePosition(snapshot, item);
-    put('monitor-count', position ? t('File {index} of {total}', position) : '');
+    // Inspection is concurrent. A file's list index is unrelated to the
+    // number already checked, especially when adding earlier outputs.
+    put('monitor-count', preparing && aggregateSnapshot
+      ? preparation.total > 0 && finite(preparation.resolved)
+        ? t('{resolved} of {total} checked', { resolved: preparation.resolved, total: preparation.total }) : ''
+      : position ? t('File {index} of {total}', position) : '');
     // Post-encode work is indeterminate. Never keep a stale encoding percent,
     // speed or ETA visible as though probing/publication were still an encode.
     const processing = cancelPending || snapshot.phase === 'cancelling' || (!preparing && processingStages.has(progress.stage));
@@ -3353,6 +3544,10 @@
     desktop.phase = phase;
     desktop.stale = String(Boolean(dirty || snapshot.encodingSettingsStale));
     visible('size-setting', regularWorkspace);
+    // Regular workspaces already expand every new selection, including
+    // large folders. Retain the stored legacy value for other workspaces.
+    visible('preview-preference', !regularWorkspace);
+    if (regularWorkspace) putStatusChange('app-settings-integration-note', t('New batches start with these defaults. Use Batch options to apply them to a selection. Files in progress keep their settings.'));
     if (welcomesInput) {
       const home = byId('workspace-' + activeWorkspace);
       const welcome = byId('source-welcome');
@@ -3408,14 +3603,17 @@
       : ready ? t('This {operation} batch is prepared but has not started. Review its files and start the selected items in {operation}.', { operation: operationName() }) : t('No batch is running. Choose folders and prepare an Encode or Remux batch.'));
     put('jobs-open-encode', t('Go to {operation}', { operation: operationName() }));
     visible('preview-actions', ready);
-    visible('cancel-bar', busy || cancelPending);
+    // Current jobs supplies an independent Cancel action on each running
+    // operation card. All other workspaces retain their global controls.
+    const inOverview = aggregateSnapshot && activeWorkspace === 'jobs' && laneBusy(displayedOperation);
+    visible('cancel-bar', (busy || cancelPending) && !inOverview);
     put('cancel-explanation', checking ? t('Cancel this capability check.') : t('Cancellation stops this operation and the remaining queue.'));
     byId('cancel-batch').disabled = !snapshot.batchId || cancelPending || phase === 'cancelling';
     put('cancel-batch', phase === 'cancelling' || cancelPending ? t('Cancelling…') : phase === 'preparing' ? t('Cancel inspection') : checking ? t('Cancel check')
       : aggregateSnapshot ? t('Cancel {operation}', { operation: laneName(displayedOperation) }) : t('Cancel batch'));
     renderOtherOperations();
     if (savedBatchResult) renderSavedBatchNewAction();
-    const locked = drainingEncodePreferences || busy || cancelPending || viewPendingCommands() > 0 || developerSessionClosed;
+    const locked = editingLocked();
     if (developerSessionChoices) for (const {button, kind} of developerSessionChoices.buttons) button.disabled = busy || viewPendingCommands() > 0 || cancelPending || developerSessionChoices.pending || (developerSessionChoices.selected === kind && !(developerSessionChoices.replaceClosed && developerSessionClosed));
     if (ordinaryRecovery) ordinaryRecovery.disabled = !developerSessionClosed || busy || viewPendingCommands() > 0 || cancelPending || ordinaryRecovery.restarting === true;
     byId('native-settings-fields').disabled = Boolean(developerPreview) || locked || !nativeState || Boolean(nativeState.ownerBlock);
@@ -3479,7 +3677,7 @@
     const recipeRefusal = activeRecipe?.reason || candidate?.reason;
     put('recipe-unavailable', unavailableRecipe ? [t(activeRecipe?.label || candidate?.label || selectedRecipeId), ownedText(recipeRefusal) || t('Recipe unavailable on this computer.'), t(selectedRecipeId ? 'Select Use standard options or Tested Default to review a batch without this recipe.' : 'Standard settings and Tested Default remain available.')].filter(Boolean).join(' · ') : '');
     for (const id of ['forget-preferences', 'clear-inspection-cache']) byId(id).disabled = locked || !capabilities;
-    byId('prepare-batch').disabled = locked || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false || !settingsValid();
+    syncPrepareButton(locked);
     byId('new-batch').disabled = locked || !terminal;
     put('new-batch', t(regularEncode ? 'Set up a new batch' : 'Choose files for another batch'));
     const accessibleOutputs = (snapshot.items || []).filter(completedOutputId);
@@ -3517,11 +3715,14 @@
     putStatusChange('monitor-settings', regularEncode && settingsSummary
       ? t('Output settings · {settings}', { settings: settingsSummary }) : settingsSummary);
     const hasEligible = (snapshot.items || []).some(item => selectableStatuses.has(item.status));
-    byId('batch-panel').dataset.eligible = String(hasEligible);
+    // An earlier output is only a candidate until main has checked it.
+    // Offer the selection action without promising readiness or enabling Start.
+    const hasCandidates = (snapshot.items || []).some(canAuthorize);
+    byId('batch-panel').dataset.eligible = String(hasEligible || hasCandidates);
     const outdated = regularEncode && editingSources && !ready && !byId('batch-panel').hidden;
     visible('stale-notice', outdated);
     put('batch-heading', t(inlineResults ? 'File results' : 'Files and selection'));
-    put('preview-message', ready && !hasEligible
+    put('preview-message', ready && !hasEligible && !hasCandidates
       ? t(isRemux()
         ? 'Nothing to remux in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.'
         : 'Nothing to encode in this batch. Review the skipped or unsupported reasons below, or change your folders and settings.')
@@ -3530,6 +3731,7 @@
           ? 'Select files to remux. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'
           : 'Select files to encode. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'));
     renderItems(); renderTelemetry();
+    syncCompactEncode();
     // A focused details body may live in the inspector, outside the table.
     // Lock identity-bound actions by their retained references, never subtree.
     for (const entry of itemRows.values()) {
@@ -3586,6 +3788,9 @@
   }
 
   function batchResultCounts(counts) {
+    if (counts.success > 0 && ['failed','blocked','skipped','cancelled','unprocessed'].every(k => counts[k] === 0)) {
+      return t('{n} saved', { n: counts.success });
+    }
     return [
       t('{n} saved', { n: counts.success }), t('{n} failed', { n: counts.failed }),
       t('{n} blocked', { n: counts.blocked }), t('{n} skipped', { n: counts.skipped }),
@@ -3830,7 +4035,7 @@
     }
   });
   for (const name of ['encode', 'remux']) byId(`workspace-${name}`).addEventListener('keydown', event => {
-    if (!event.defaultPrevented && event.key === 'Escape' && activeWorkspace === name && editorOwnsFileList(name) && filesDrawerExpanded() && !activeHelp) {
+    if (!event.defaultPrevented && event.key === 'Escape' && !compactEncode() && activeWorkspace === name && editorOwnsFileList(name) && filesDrawerExpanded() && !activeHelp) {
       event.preventDefault(); setFilesDrawer(false, true);
     }
   });
@@ -3841,17 +4046,17 @@
   byId('app-settings-reset').addEventListener('click', () => { void saveAppDefaults(true); });
   for (const [field, id] of Object.entries(batchOperationFields)) byId(id).addEventListener('change', () => {
     if (!editableOperationDraft()) return;
-    batchOperationEdits.add(field); put('batch-operation-notice', ''); syncSelection();
+    batchOperationEdits.add(field); setOperationNotice(byId('batch-operation-notice'), null); syncSelection();
   });
   byId('batch-operation-discard').addEventListener('click', () => {
     if (!discardableOperationDraft()) return;
-    batchOperationKey = null; renderBatchOperations(); put('batch-operation-notice', ''); syncSelection();
+    batchOperationKey = null; renderBatchOperations(); setOperationNotice(byId('batch-operation-notice'), null); syncSelection();
   });
   byId('batch-operation-form').addEventListener('submit', event => {
     event.preventDefault();
     if (!editableOperationDraft() || !batchOperationEdits.size) return;
     if ([...itemRows.values()].some(entry => entry.operationEdits.size)) {
-      put('batch-operation-notice', t('Apply or discard file edits before changing batch defaults. The unsubmitted file edits remain intact.')); return;
+      setOperationNotice(byId('batch-operation-notice'), 'Apply or discard file edits before changing batch defaults. The unsubmitted file edits remain intact.'); return;
     }
     const request = operationRequest(), defaults = snapshot.operationDraft.batchDefaults;
     // Main's batch setter replaces the complete override snapshot. Reconstruct
@@ -3861,8 +4066,9 @@
     for (const field of batchOperationEdits) overrides[field] = byId(batchOperationFields[field]).value;
     void command(async () => {
       const next = await api.updateBatchOperationDefaults({ ...request, overrides }); applySnapshot(next);
-      put('batch-operation-notice', next.phase === 'ready' ? t('Batch defaults applied. Review the newly prepared statuses; qualification refusals remain blocked.')
-        : t('Repreparation did not finish ready. Review the current batch error before proceeding.'));
+      setOperationNotice(byId('batch-operation-notice'), next.phase === 'ready'
+        ? 'Batch settings applied. Check which files are ready.'
+        : 'Repreparation did not finish ready. Review the current batch error before proceeding.');
     });
   });
   byId('batch-app-defaults-apply').addEventListener('click', () => {
@@ -3872,8 +4078,10 @@
     const request = { ...operationRequest(), resetFileOverrides: choice === 'reset' };
     void command(async () => {
       const next = await api.applyAppDefaultsToBatch(request); applySnapshot(next);
-      put('batch-operation-notice', next.phase !== 'ready' ? t('Repreparation did not finish ready. Review the current batch error before proceeding.')
-        : choice === 'reset' ? t('Saved App Settings applied; file overrides and ranges were reset. Review all statuses.') : t('Saved App Settings applied; existing file overrides and ranges were kept. Review all statuses.'));
+      setOperationNotice(byId('batch-operation-notice'), next.phase !== 'ready'
+        ? 'Repreparation did not finish ready. Review the current batch error before proceeding.'
+        : choice === 'reset' ? 'Saved App Settings applied; file overrides and ranges were reset. Review all statuses.'
+          : 'Saved App Settings applied; existing file overrides and ranges were kept. Review all statuses.');
     });
   });
   for (const id of Object.values(defaultFields)) byId(id).addEventListener('change', () => { defaultsDirty = true; renderDefaultActions(); });

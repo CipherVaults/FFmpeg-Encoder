@@ -1,3 +1,9 @@
+# Windows Beta 2 published · January 1, 2027
+
+Ahmed authorized the [0.7.0-beta.2 release](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2) as the current safe Windows build. The [release record and final checklist](Execution%20Summaries/2027-01-01_Windows_Beta_2_Release.md) identifies the tested application, installer, engine, release tag and download hashes. On the owner PC, the installed Candidate was replaced and 0.6 removed through their own uninstallers. All 816 profile files matched after migration. The private review copy stays independent.
+
+The exact release revision passed both hosted source jobs. The original Remux run had 17 failures. Correcting two test assumptions led to 176 focused passes, including transport checks. The public downloads are unsigned. The Windows TS timing target is still unmet. A new full regression, real long-recording and concurrent desktop checks, accessibility, independent Windows hardware and clean Linux packaging remain separate. Beta 2 publication does not accept final 0.7.
+
 # Windows Beta 2 review · January 1, 2027
 
 Ahmed requested a focused preview on the Windows integration branch. Local Codex recovered the cloud handover and compared the installed 0.7 Candidate with the design and the actual application. The new app keeps the file list out of the running monitor, offers four interface sizes, and puts Archive Quality beside the encoder. Advanced options remain accessible. Results, saved activity, setting up another batch and restarting were checked in the portable. All three themes and eight interface languages were exercised.

@@ -1,42 +1,74 @@
-<p align="center"><img src="docs/readme/gauge-icon.png" width="82" alt="FFmpeg Encoder Gauge icon"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/assets/logo-gauge-2026-11-14/gauge-win-midtone-128.png" width="76" alt="FFmpeg Encoder"></p>
 
 # FFmpeg Encoder
 
-**Batch-encode videos on your own PC, without writing FFmpeg commands.**
+**Make videos smaller or change their container on your Windows PC.** Choose files, check what will happen to each one, and start the batch. The app runs FFmpeg locally. Your footage stays on your computer.
 
-FFmpeg Encoder is a desktop interface for [FFmpeg](https://ffmpeg.org/). Point it at a folder of clips, choose how to encode them, and review the batch before you start. FFmpeg does the encoding on your computer; there is no upload step.
+## Windows x64 · 0.7 Beta 2
 
-**[Download Windows installer](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.6.0-beta.1/FFmpeg-Encoder-0.6.0-beta.1-Setup-win32-x64.exe)** · **[Download portable ZIP](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.6.0-beta.1/FFmpeg-Encoder-0.6.0-beta.1-win32-x64.zip)** · [Release notes](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.6.0-beta.1)
+**[Download the installer](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-Setup-win32-x64.exe)** · **[Download the portable ZIP](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-win32-x64.zip)** · [Full patch notes](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2) · [SHA-256 checksums](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/SHA256SUMS.txt)
 
-> **Available now: v0.6 Beta for Windows x64.** Both downloads bundle FFmpeg 9.1 and FFprobe. No separate FFmpeg install is needed. Windows may warn because these builds are unsigned; compare your file with the [published SHA-256 checksums](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.6.0-beta.1/SHA256SUMS.txt).
+Beta 2 is the current recommended Windows release. It includes FFmpeg and FFprobe 9.1. The builds are unsigned, so Windows may show an unknown publisher warning. Check the download against the published checksum before running it. Final 0.7 is still in development.
 
-## Visual preview
+![The Windows Beta 2 Encode monitor shows the current recording, source and output dimensions, AV1 settings, progress, speed, FPS, sizes and time](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/encode-monitor.png)
 
-![FFmpeg Encoder v0.7 development workbench showing folder pickers, encoder controls, and a file inspector](https://ahmed-selected-work.ahmedessam5500.chatgpt.site/images/ffmpeg-workbench-gauge.svg)
+### Which download should I use?
 
-*Graphite workbench from v0.7 Linux development. This is a real app capture with Gauge artwork applied for the preview; the Windows v0.6 Beta download has a different layout.*
+| If you want to… | What to do |
+| --- | --- |
+| Install once and use the Start menu | Run **[Windows Setup](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-Setup-win32-x64.exe)** for your account. Open **FFmpeg Encoder 0.7 Beta 2** from Start. |
+| Replace an installed 0.7 Candidate | Finish any jobs, close the app and back up its `data` folder. Uninstall **FFmpeg Encoder 0.7 Candidate** through Windows Installed apps, then run Setup. The new app uses the same 0.7 data folder. Version 0.6 has a separate profile. |
+| Keep a separate portable copy | Extract the **[whole ZIP](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/FFmpeg-Encoder-0.7.0-beta.2-win32-x64.zip)** into a new writable folder. Open **FFmpeg Encoder.exe** there. Keep the files together. Its settings and history live in the adjacent `data` folder. |
 
-
-## What you can do in v0.6 Beta
+### Choose your workflow
 
 | | |
 | --- | --- |
-| **Encode a folder of clips** | Batch-process supported SDR video into MKV with H.264, H.265 (HEVC), or AV1. Use your CPU or a supported NVIDIA GPU. |
-| **Check the batch before encoding** | See what's ready, what needs attention, and which files will be skipped. Expand a prepared file to see the actual FFmpeg arguments. |
-| **Keep more than the picture** | Preserve compatible audio, subtitles, chapters, attachments, and metadata. The app flags cases it cannot safely handle. |
-| **Protect your originals** | Existing destinations are not replaced. On supported local NTFS drives, you can write beside the originals; recognized outputs are excluded from the next batch by default. |
-| **Spend less time setting up repeat jobs** | The app remembers folders and per-profile settings. On eligible local drives, it can reuse inspection results for unchanged files. |
+| **Encode** | Choose H.264, H.265 (HEVC) or AV1. Keep the original resolution or set a 2160p, 1440p, 1080p or 720p limit. Review the files before starting. |
+| **Remux** | Copy compatible streams into MKV, MP4 or MOV without re-encoding. Choose the destination and target container to start inspection. The app explains which files need a decision and which it cannot copy safely. |
+| **Activity** | Follow running jobs and reopen saved results. See the file names, settings, time taken and size change, then set up the next batch. |
 
-## Try your first encode
+For a first encode, add a short SDR clip and choose a separate output folder. Pick a CPU profile and **Keep source**, then choose **Inspect files**. Review the output name, check the files you want, and choose **Start selected files**. Play the result before starting a large batch.
 
-1. **Install or extract.** The installer sets up the app for your Windows account. For portable use, extract the entire ZIP to a new writable folder and open **FFmpeg Encoder.exe**. Keep its files together.
-2. **Pick your folders and profile.** Start with separate input and output folders and an **H.264 CPU** profile. Select a short SDR clip.
-3. **Review, encode, and play the result.** Check the batch preview before you start. Verify the new MKV before processing a larger folder.
+**Select all eligible** includes compatible earlier outputs. It leaves blocked files and existing destinations protected. Re-encoding can reduce quality. To change only the container, try Remux first.
 
-**Beta scope:** Windows x64 and SDR video. NVIDIA encoding was tested on one RTX 5060; it requires a compatible GPU and driver. AMD/Intel hardware encoding, HDR conversion, Linux packages, and the v0.7 workspaces are not part of this download. See the [release notes](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.6.0-beta.1) for known issues, the changes since v0.5, and what was tested.
+### Quality controls where you use them
 
-## Source, licensing, and feedback
+On a compatible NVIDIA Ada or Blackwell GPU, choose **AV1 · NVIDIA → Archive Quality** in **Encode settings**. Try **Detail 30**, **Balanced 32** or **Smaller 36** on a short sample. Lower CQ generally retains more detail and takes more space. You can still edit the preset and CQ directly, or open **Advanced** to inspect the exact options.
 
-- **Released app source:** [v0.6.0-beta.1 tag](https://github.com/CipherVaults/FFmpeg-Encoder/tree/v0.6.0-beta.1) · [changelog](https://github.com/CipherVaults/FFmpeg-Encoder/blob/v0.6.0-beta.1/CHANGELOG.md). The default branch contains v0.7 development source and is not the Beta build.
-- **Bundled engine:** FFmpeg 9.1 is a separate component under GPL-3.0-or-later for this build. The [matching engine source and build materials](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.6.0-beta.1/FFmpeg-Encoder-0.6.0-beta.1-ffmpeg-9.1-source.zip) and [third-party notices](https://github.com/CipherVaults/FFmpeg-Encoder/blob/v0.6.0-beta.1/resources/third-party/FFmpeg-README.txt) are separate from this UI's source. A license file for the app itself has not been published.
-- **Feedback:** Include the app version, Windows version, and encoding profile. Remove personal filenames and paths from any logs you share. [Project portfolio](https://ahmed-selected-work.ahmedessam5500.chatgpt.site/) · [All releases](https://github.com/CipherVaults/FFmpeg-Encoder/releases).
+![Compact Encode settings with output resolution, Archive Quality, three editable AV1 starting points and Advanced](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/encode-archive.png)
+
+### See what changed
+
+The running view separates current file size from the final estimate. Once the app verifies and saves the output, the result shows actual sizes and elapsed time. Choose **Set up a new batch** to return to your folders and settings.
+
+![A completed three-file AV1 test batch with file-by-file results and a button to start another batch](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/batch-result.png)
+
+*This example uses three short test recordings. Compression and speed depend on your footage, hardware and settings.*
+
+<details>
+<summary><b>Appearance and languages · Light and Classic screenshots</b></summary>
+
+Use **App menu → App Settings** to choose Graphite, Light or Classic, adjust the interface size, and set defaults for future jobs. The interface supports English, Arabic, Spanish, French, German, Brazilian Portuguese, Simplified Chinese and Japanese.
+
+![App Settings in Light with theme, language, interface size and defaults for future batches](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/light-settings.png)
+
+![The live monitor in Classic with a right-to-left Arabic interface](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/classic-arabic.png)
+
+</details>
+
+<details>
+<summary><b>How to check your installed version</b></summary>
+
+Open **App menu → About** for the app and engine versions, technical details, credits and notices.
+
+![About on the installed Windows build showing 0.7.0-beta.2 and both 9.1 engines](https://raw.githubusercontent.com/CipherVaults/FFmpeg-Encoder/v0.7.0-beta.2/docs/readme/beta-2/about.png)
+
+</details>
+
+## Compatibility and source
+
+- **Windows x64, SDR video.** Support depends on the actual tracks and timing. Hardware profiles require a compatible device and driver. AMD and Intel options remain experimental. See [known limits and verification](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2) before a large batch.
+- **App source.** Use the [Beta 2 tag](https://github.com/CipherVaults/FFmpeg-Encoder/tree/v0.7.0-beta.2) and [changelog](https://github.com/CipherVaults/FFmpeg-Encoder/blob/v0.7.0-beta.2/CHANGELOG.md) to match this download. Development branches can differ from the release. [Previous Windows releases](https://github.com/CipherVaults/FFmpeg-Encoder/releases) · [Earlier Linux development notes](https://github.com/CipherVaults/FFmpeg-Encoder/blob/e4c4e3ba6cee884fcfabd8721647a22713a3f076/README.md).
+- **Engine source.** The [Windows engine manifest](https://github.com/CipherVaults/FFmpeg-Encoder/blob/v0.7.0-beta.2/resources/regular-windows-engine-manifest.json) lists the FFmpeg 9.1 build as GPL-3.0-or-later. [Download the matching source and build materials](https://github.com/CipherVaults/FFmpeg-Encoder/releases/download/v0.7.0-beta.2/windows-regular-ffmpeg-9.1-source-faea502a4add-complete.zip). The Windows downloads include third-party notices in `resources/third-party`. The engine license is separate from the app.
+- **Feedback.** Include the app version, Windows version, chosen profile, the input and output formats and the exact message. Remove private names and paths from logs and screenshots. [Project portfolio](https://ahmed-selected-work.ahmedessam5500.chatgpt.site/)

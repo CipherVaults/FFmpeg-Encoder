@@ -1956,8 +1956,8 @@
       "source": "src/workspace-coordinator.cjs",
       "target": "electron/resources/app/src/workspace-coordinator.cjs",
       "group": "application",
-      "bytes": 20467,
-      "sha256": "a5b89051a8df30ec975e88dc48a6775c472c740f4e982ec432799445fd775f72"
+      "bytes": 21507,
+      "sha256": "54355982bc954e1886f043d640a356bf935f8cc34121f3ca3a34235eec84e49d"
     },
     {
       "root": "source",

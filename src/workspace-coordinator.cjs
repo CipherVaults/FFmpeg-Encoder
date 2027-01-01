@@ -4,6 +4,10 @@ const { EventEmitter } = require('node:events');
 const path = require('node:path');
 
 const OPERATIONS = Object.freeze(['encode', 'remux']);
+const ENCODE_OVERLAP_DRAFTS = new Set([
+  'updateFileOperations', 'updateBatchOperationDefaults', 'applyAppDefaultsToBatch',
+  'reprepareEncodingSettings', 'treatAsOriginal', 'reencodeOutputs',
+]);
 
 function failure(code, message) {
   return Object.assign(new Error(message), { code });
@@ -131,18 +135,23 @@ class WorkspaceCoordinator extends EventEmitter {
     }
   }
 
-  #protectStageFolder(operation, request) {
+  #protectStagePaths(operation, paths) {
     const peer = this.#lanes[operation === 'encode' ? 'remux' : 'encode'];
     if (peer.state.phase !== 'running' || typeof peer.plan?.output !== 'string') return;
-    const local = this.#lanes[operation];
-    for (const field of ['inputFolderId', 'outputFolderId']) {
-      const ownedPath = local.folders.get(Object.getOwnPropertyDescriptor(request, field)?.value)?.path;
+    for (const ownedPath of paths) {
       if (typeof ownedPath !== 'string') continue;
       const relative = path.relative(peer.plan.output, ownedPath);
       if (relative.split(path.sep)[0].toLowerCase().startsWith('.ffmpeg-encoder-')) {
         throw failure('PROTECTED_SOURCE', 'Select a folder outside the other workspace’s temporary output.');
       }
     }
+  }
+
+  #protectStageFolder(operation, request) {
+    const local = this.#lanes[operation];
+    if (!local.folders) return;
+    this.#protectStagePaths(operation, ['inputFolderId', 'outputFolderId']
+      .map(field => local.folders.get(Object.getOwnPropertyDescriptor(request, field)?.value)?.path));
   }
 
   requireIdle(selector) {
@@ -306,12 +315,25 @@ class WorkspaceCoordinator extends EventEmitter {
     return this.snapshot();
   }
 
+  #canOverlapDraft(operation, method, request) {
+    if (method === 'setEncodePreservationDecisions') return false;
+    if (operation === 'remux') return true;
+    const lane = this.#lanes.encode;
+    if (!ENCODE_OVERLAP_DRAFTS.has(method) || lane.plan?.operation !== 'encode') return false;
+    // Match #prepare's observed-capability and ordinary-profile boundary.
+    // Encode preservation decisions remain exclusive.
+    const target = method === 'reprepareEncodingSettings' ? request : { settings: lane.plan.settings };
+    return Boolean(lane.workspaceCanPrepare?.(target));
+  }
+
   async #changeDraft(method, request) {
     const operation = this.#owner(request, 'planId', 'STALE_PLAN');
-    this.#requireMediaSlot(operation, operation === 'remux');
+    const lane = this.#lanes[operation];
+    this.#requireMediaSlot(operation, this.#canOverlapDraft(operation, method, request));
+    this.#protectStagePaths(operation, [lane.plan?.input, lane.plan?.output]);
     this.#pending.add(operation);
     this.#foreground = operation;
-    try { await this.#lanes[operation][method](request); }
+    try { await lane[method](request); }
     finally {
       this.#pending.delete(operation);
       this.#publish();

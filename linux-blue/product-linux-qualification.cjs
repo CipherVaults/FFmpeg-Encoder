@@ -761,8 +761,8 @@ const SOURCE_PINS = {
     "sha256": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1"
   },
   "src/workspace-coordinator.cjs": {
-    "bytes": 20467,
-    "sha256": "a5b89051a8df30ec975e88dc48a6775c472c740f4e982ec432799445fd775f72"
+    "bytes": 21507,
+    "sha256": "54355982bc954e1886f043d640a356bf935f8cc34121f3ca3a34235eec84e49d"
   },
   "src/workspace-storage-monitor.cjs": {
     "bytes": 7169,

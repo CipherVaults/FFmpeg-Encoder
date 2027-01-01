@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -9,8 +10,9 @@ const path = require('node:path');
 const { registerIpc } = require('../src/ipc.cjs');
 const { WorkspaceCoordinator } = require('../src/workspace-coordinator.cjs');
 const { EncoderService } = require('../src/encoder-service.cjs');
+const { OperationDraft } = require('../src/operation-draft.cjs');
 const { Preferences, PREFERENCES_NAMESPACE, PREFERENCES_FILE } = require('../src/preferences.cjs');
-const { ARCHIVE_RECIPE, PROFILES } = require('../src/media.cjs');
+const { ARCHIVE_RECIPE, ARCHIVE_RECIPES, PROFILES } = require('../src/media.cjs');
 
 class ControlledLane extends EventEmitter {
   constructor(kind) {
@@ -441,4 +443,305 @@ test('mixed start refuses canonical aliases, source and destination crossings, a
   }
   assert.equal(remux.calls.some(call => call[0] === 'started'), false);
   await service.closeOperationResources();
+});
+
+async function readyEncodeDraftFixture(t, { storage = { closeAdmission() {}, async close() {} }, remuxOverlap = true } = {}) {
+  const parent = await fs.realpath(os.tmpdir());
+  const stateDir = await fs.mkdtemp(path.join(parent, 'coordinated-draft-overlap-'));
+  t.after(() => fs.rm(stateDir, { recursive: true, force: true }));
+  const encode = new EncoderService({
+    ffmpeg: 'fixture-ffmpeg.exe', ffprobe: 'fixture-ffprobe.exe', stateDir,
+    run: () => assert.fail('Draft overlap fixture must not start any media tool.'),
+  });
+  const remux = new ControlledLane('remux');
+  remux.plan = { output: path.join(stateDir, 'remux-output') };
+  if (remuxOverlap) {
+    remux.workspaceWriteClaims = () => [{ source: 'remux/source.mkv', destination: 'remux/output.mp4', identity: '7:71' }];
+  }
+  encode.capabilityResult = {
+    profiles: PROFILES.map(profile => ({ ...profile, available: true })),
+    recipes: ARCHIVE_RECIPES.map(recipe => ({ ...recipe, available: true })),
+    versions: {},
+  };
+  const app = await encode.getAppSettings();
+  const draft = new OperationDraft({ operation: 'encode', appDefaults: app.defaults, appDefaultsRevision: app.revision });
+  const fileReady = randomUUID(), fileAmbiguous = randomUUID(), fileGenerated = randomUUID();
+  draft.addSources([fileReady, fileAmbiguous, fileGenerated].map(fileId => ({ fileId, identityRevision: 0 })));
+  const initialSettings = { profileId: 'h265-cpu', preset: 'slow', quality: 25 };
+  const planId = randomUUID();
+  encode.plan = {
+    operation: 'encode', id: planId, input: path.join(stateDir, 'encode-input'), output: path.join(stateDir, 'encode-output'),
+    settings: initialSettings, sameFolder: false, draft,
+    entries: new Map(), baseline: new Map(), reservedPaths: new Set(), reservedIdentities: new Set(),
+    overrides: new Map(), ambiguities: new Map(), generated: new Map(), reencodeAuthorizations: new Map(),
+    encodePreservationGrants: new Map(), encodePreservationCandidates: new Map(), encodingSettingsStale: false,
+  };
+  encode.state = {
+    ...encode.state, operation: 'encode', phase: 'ready', planId, batchId: randomUUID(),
+    settings: initialSettings, operationDraft: draft.snapshot(), encodingSettingsStale: false,
+    items: [
+      { id: fileReady, name: 'clip.mkv', outputName: 'clip_H265-CPU.mkv', status: 'ready', reason: '', reencodeAuthorized: false },
+      { id: fileAmbiguous, name: 'legacy_H265-CPU.mkv', outputName: 'legacy_H265-CPU_H265-CPU.mkv', status: 'ambiguous', reason: '', reencodeAuthorized: false },
+      { id: fileGenerated, name: 'prior_H265-CPU.mkv', outputName: 'prior_H265-CPU_H265-CPU.mkv', status: 'generated', reason: '', origin: { kind: 'generated' }, reencodeAuthorized: false },
+    ],
+  };
+  const draftCalls = [];
+  let draftGate = null;
+  encode.reprepareDraft = async () => {
+    draftCalls.push(['reprepareDraft', encode.plan.settings.profileId, encode.plan.draft.snapshot().revision]);
+    encode.state.phase = 'preparing';
+    encode.emitState();
+    if (draftGate) await draftGate;
+    encode.plan.id = randomUUID();
+    encode.state.planId = encode.plan.id;
+    encode.state.settings = encode.plan.settings;
+    encode.state.operationDraft = encode.plan.draft.snapshot();
+    encode.state.phase = 'ready';
+    encode.emitState();
+    return encode.snapshot();
+  };
+  encode.treatAsOriginal = async request => {
+    assert.equal(request.planId, encode.plan.id);
+    draftCalls.push(['treatAsOriginal', request.fileId]);
+    encode.state.phase = 'preparing';
+    encode.emitState();
+    const item = encode.state.items.find(entry => entry.id === request.fileId);
+    item.status = 'ready';
+    encode.state.phase = 'ready';
+    encode.emitState();
+    return encode.snapshot();
+  };
+  encode.reencodeOutputs = async request => {
+    assert.equal(request.planId, encode.plan.id);
+    draftCalls.push(['reencodeOutputs', ...request.fileIds]);
+    encode.state.phase = 'preparing';
+    encode.emitState();
+    for (const fileId of request.fileIds) {
+      const item = encode.state.items.find(entry => entry.id === fileId);
+      item.status = 'ready';
+      item.reencodeAuthorized = true;
+    }
+    encode.state.phase = 'ready';
+    encode.emitState();
+    return encode.snapshot();
+  };
+  encode.setEncodePreservationDecisions = async request => {
+    draftCalls.push(['setEncodePreservationDecisions', request.planId]);
+    return encode.snapshot();
+  };
+  const service = new WorkspaceCoordinator({ encode, remux, storage });
+  return {
+    encode, remux, service, stateDir, draftCalls, files: { fileReady, fileAmbiguous, fileGenerated },
+    setDraftGate(promise) { draftGate = promise; },
+    restart: () => new Preferences({ directory: stateDir }).load(),
+  };
+}
+
+test('ready ordinary Encode draft edits overlap a running Remux without disturbing it and persist preferences', async t => {
+  const { encode, remux, service, draftCalls, files, setDraftGate, restart } = await readyEncodeDraftFixture(t);
+  const remuxReady = (await service.prepareRemuxBatch(await selectFolders(service, 'remux', 'peer'))).workspaces.remux;
+  service.startBatch({ planId: remuxReady.planId });
+  const frozenRunning = remux.snapshot();
+  assert.deepEqual(service.snapshot().activeOperations, ['remux']);
+
+  const currentDraft = () => {
+    const view = service.snapshot().workspaces.encode;
+    return { planId: view.planId, draftId: view.operationDraft.id, revision: view.operationDraft.revision };
+  };
+
+  // 1. Resolution change (rememberEncodeResolution + updateBatchOperationDefaults) with in-flight exclusivity check.
+  assert.equal((await service.rememberEncodeResolution({ resolution: '1080' })).persisted, true);
+  const hold = deferred();
+  setDraftGate(hold.promise);
+  const pendingResolution = service.updateBatchOperationDefaults({ ...currentDraft(), overrides: { resolution: '1080' } });
+  try {
+    assert.equal(service.busy, true);
+    assert.equal(service.needsCloseConfirmation, true);
+    assert.deepEqual(service.snapshot().activeOperations, ['encode', 'remux']);
+    await assert.rejects(service.saveSettings(archiveSettings), { code: 'BUSY' });
+    await assert.rejects(service.forgetPreferences(), { code: 'BUSY' });
+    assert.throws(() => service.startBatch({ planId: encode.state.planId, fileIds: [files.fileReady] }), { code: 'BUSY' });
+  } finally {
+    setDraftGate(null);
+    hold.release();
+  }
+  const afterResolution = (await pendingResolution).workspaces.encode;
+  assert.equal(afterResolution.phase, 'ready');
+  assert.equal(afterResolution.operationDraft.batchDefaults.values.resolution, '1080');
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+  assert.deepEqual(service.snapshot().activeOperations, ['remux']);
+
+  // 2. Per-file operation override (updateFileOperations).
+  const afterFileEdit = (await service.updateFileOperations({
+    ...currentDraft(), fileIds: [files.fileReady], overrides: { resolution: '720' },
+  })).workspaces.encode;
+  assert.equal(afterFileEdit.operationDraft.files.find(file => file.fileId === files.fileReady).request.resolution, '720');
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+
+  // 3. Apply App Settings defaults to batch (applyAppDefaultsToBatch).
+  const afterDefaults = (await service.applyAppDefaultsToBatch({
+    ...currentDraft(), resetFileOverrides: false,
+  })).workspaces.encode;
+  assert.equal(afterDefaults.operationDraft.batchDefaults.values.resolution, 'source');
+  assert.equal(afterDefaults.operationDraft.files.find(file => file.fileId === files.fileReady).request.resolution, '720');
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+
+  // 4. Ambiguous file permission (treatAsOriginal) and generated-output re-encode (reencodeOutputs).
+  const afterOriginal = (await service.treatAsOriginal({ planId: currentDraft().planId, fileId: files.fileAmbiguous })).workspaces.encode;
+  assert.equal(afterOriginal.items.find(item => item.id === files.fileAmbiguous).status, 'ready');
+  const afterReencode = (await service.reencodeOutputs({ planId: currentDraft().planId, fileIds: [files.fileGenerated] })).workspaces.encode;
+  assert.equal(afterReencode.items.find(item => item.id === files.fileGenerated).reencodeAuthorized, true);
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+
+  // 5. Archive Quality / CQ / preset edits + reprepareEncodingSettings (after saveSettings rotates planId).
+  assert.equal((await service.saveSettings(archiveSettings)).persisted, true);
+  assert.equal(service.snapshot().workspaces.encode.encodingSettingsStale, true);
+  const afterArchive = (await service.reprepareEncodingSettings({ ...currentDraft(), settings: archiveSettings })).workspaces.encode;
+  assert.equal(afterArchive.encodingSettingsStale, false);
+  assert.deepEqual(afterArchive.settings, archiveSettings);
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+
+  // 6. Tested Default reset + reprepare, then customized Archive CQ/preset + reprepare.
+  const nvidiaProfile = PROFILES.find(profile => profile.id === 'h265-nvidia');
+  const testedDefault = { profileId: 'h265-nvidia', preset: nvidiaProfile.defaultPreset, quality: nvidiaProfile.quality.default };
+  assert.equal((await service.resetProfile({ profileId: 'h265-nvidia' })).persisted, true);
+  const afterReset = (await service.reprepareEncodingSettings({ ...currentDraft(), settings: testedDefault })).workspaces.encode;
+  assert.deepEqual(afterReset.settings, testedDefault);
+
+  const editedArchive = { ...archiveSettings, preset: 'p6', quality: 27 };
+  assert.equal((await service.saveSettings(editedArchive)).persisted, true);
+  const afterEdited = (await service.reprepareEncodingSettings({ ...currentDraft(), settings: editedArchive })).workspaces.encode;
+  assert.deepEqual(afterEdited.settings, editedArchive);
+  assert.equal(afterEdited.operationDraft.files.find(file => file.fileId === files.fileReady).request.resolution, '720');
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+  assert.deepEqual(service.snapshot().activeOperations, ['remux']);
+  assert.ok(draftCalls.some(call => call[0] === 'treatAsOriginal'));
+  assert.ok(draftCalls.some(call => call[0] === 'reencodeOutputs'));
+
+  // 7. Persisted preferences survive restart and running Remux cancels cleanly by its original batchId.
+  const restored = await restart();
+  assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p6', quality: 27, recipeId: ARCHIVE_RECIPE.id });
+  assert.equal(restored.encodeResolution, '1080');
+  const cancelled = await service.cancelBatch({ batchId: remuxReady.batchId });
+  assert.equal(cancelled.workspaces.remux.phase, 'cancelled');
+  assert.equal(cancelled.workspaces.encode.phase, 'ready');
+  await service.closeOperationResources();
+});
+
+test('Encode draft overlap keeps exclusive, vendor, uncached, preparing-Remux, storage, stage and running-Encode guards', async t => {
+  const { encode, remux, service, draftCalls, files } = await readyEncodeDraftFixture(t);
+  const currentDraft = () => {
+    const view = service.snapshot().workspaces.encode;
+    return { planId: view.planId, draftId: view.operationDraft.id, revision: view.operationDraft.revision };
+  };
+  const allOrdinaryDraftEdits = (settings = archiveSettings) => [
+    () => service.updateBatchOperationDefaults({ ...currentDraft(), overrides: { resolution: '1080' } }),
+    () => service.reprepareEncodingSettings({ ...currentDraft(), settings }),
+    () => service.updateFileOperations({ ...currentDraft(), fileIds: [files.fileReady], overrides: { resolution: '720' } }),
+    () => service.applyAppDefaultsToBatch({ ...currentDraft(), resetFileOverrides: false }),
+    () => service.treatAsOriginal({ planId: currentDraft().planId, fileId: files.fileAmbiguous }),
+    () => service.reencodeOutputs({ planId: currentDraft().planId, fileIds: [files.fileGenerated] }),
+  ];
+
+  // 1. While Remux is preparing (not yet running): preferences work, all draft edits fail BUSY.
+  const remuxFolders = await selectFolders(service, 'remux', 'peer');
+  const holdPrepare = deferred(), enteredPrepare = deferred();
+  const basePrepare = remux.prepareRemuxBatch.bind(remux);
+  remux.prepareGate = holdPrepare.promise;
+  remux.prepareRemuxBatch = async request => {
+    const pending = basePrepare(request);
+    enteredPrepare.release();
+    return pending;
+  };
+  const preparing = service.prepareRemuxBatch(remuxFolders);
+  await enteredPrepare.promise;
+  try {
+    assert.equal((await service.saveSettings(archiveSettings)).persisted, true);
+    assert.equal((await service.rememberEncodeResolution({ resolution: '1080' })).persisted, true);
+    assert.equal((await service.resetProfile({ profileId: 'h265-nvidia' })).persisted, true);
+    for (const runEdit of allOrdinaryDraftEdits()) await assert.rejects(runEdit, { code: 'BUSY' });
+    await assert.rejects(service.setEncodePreservationDecisions({ ...currentDraft(), decisionIds: [] }), { code: 'BUSY' });
+    assert.equal(draftCalls.length, 0);
+  } finally { holdPrepare.release(); }
+  const remuxReady = (await preparing).workspaces.remux;
+
+  // 2. While Remux is running: setEncodePreservationDecisions stays exclusive; vendor/unknown/accessor/uncached/native/stage stay blocked.
+  encode.plan.encodingSettingsStale = false;
+  encode.state.encodingSettingsStale = false;
+  service.startBatch({ planId: remuxReady.planId });
+  const frozenRunning = remux.snapshot();
+
+  await assert.rejects(service.setEncodePreservationDecisions({ ...currentDraft(), decisionIds: ['decision-1'] }), { code: 'BUSY' });
+  for (const profileId of ['h265-amf', 'h265-qsv', 'unknown-profile']) {
+    await assert.rejects(service.reprepareEncodingSettings({
+      ...currentDraft(), settings: { profileId, preset: 'balanced', quality: 26 },
+    }), { code: 'BUSY' });
+  }
+  await assert.rejects(service.reprepareEncodingSettings({ ...currentDraft() }), { code: 'BUSY' });
+  let getterInvoked = 0;
+  const accessorRequest = Object.defineProperty({ ...currentDraft() }, 'settings', {
+    enumerable: true, get() { getterInvoked++; return archiveSettings; },
+  });
+  await assert.rejects(service.reprepareEncodingSettings(accessorRequest), { code: 'BUSY' });
+  assert.equal(getterInvoked, 0);
+
+  // Vendor or unknown profile on the existing Encode plan blocks non-settings draft edits.
+  const savedSettings = encode.plan.settings;
+  for (const profileId of ['h265-amf', 'unknown-profile']) {
+    encode.plan.settings = { profileId, preset: 'balanced', quality: 26 };
+    for (const runEdit of [
+      () => service.updateBatchOperationDefaults({ ...currentDraft(), overrides: { resolution: '1080' } }),
+      () => service.updateFileOperations({ ...currentDraft(), fileIds: [files.fileReady], overrides: { resolution: '720' } }),
+      () => service.applyAppDefaultsToBatch({ ...currentDraft(), resetFileOverrides: false }),
+      () => service.treatAsOriginal({ planId: currentDraft().planId, fileId: files.fileAmbiguous }),
+      () => service.reencodeOutputs({ planId: currentDraft().planId, fileIds: [files.fileGenerated] }),
+    ]) await assert.rejects(runEdit, { code: 'BUSY' });
+  }
+  encode.plan.settings = savedSettings;
+
+  // Uncached capabilities block all ordinary draft edits while Remux runs.
+  const savedCapabilities = encode.capabilityResult;
+  encode.capabilityResult = null;
+  for (const runEdit of allOrdinaryDraftEdits()) await assert.rejects(runEdit, { code: 'BUSY' });
+  encode.capabilityResult = savedCapabilities;
+
+  // Native-encode plans cannot overlap Remux on any draft edit.
+  encode.plan.operation = 'native-encode';
+  for (const runEdit of allOrdinaryDraftEdits()) await assert.rejects(runEdit, { code: 'BUSY' });
+  encode.plan.operation = 'encode';
+
+  // Peer stage folder protection still applies to overlapping draft edits.
+  const savedInput = encode.plan.input;
+  encode.plan.input = path.join(remux.plan.output, '.ffmpeg-encoder-stage1');
+  await assert.rejects(service.updateBatchOperationDefaults({ ...currentDraft(), overrides: { resolution: '1080' } }), { code: 'PROTECTED_SOURCE' });
+  encode.plan.input = savedInput;
+
+  // When Encode itself is running, all draft edits and preference saves fail BUSY.
+  encode.state.phase = 'running';
+  for (const runEdit of allOrdinaryDraftEdits()) await assert.rejects(runEdit, { code: 'BUSY' });
+  await assert.rejects(service.saveSettings(archiveSettings), { code: 'BUSY' });
+  await assert.rejects(service.rememberEncodeResolution({ resolution: '720' }), { code: 'BUSY' });
+  await assert.rejects(service.resetProfile({ profileId: 'h265-nvidia' }), { code: 'BUSY' });
+  encode.state.phase = 'ready';
+
+  assert.equal(draftCalls.length, 0);
+  assert.deepEqual(remux.snapshot(), frozenRunning);
+  await service.closeOperationResources();
+
+  // 3. Without storage or without Remux overlap write claims, ordinary draft edits still fail BUSY.
+  for (const options of [{ storage: null, remuxOverlap: true }, { remuxOverlap: false }]) {
+    const isolated = await readyEncodeDraftFixture(t, options);
+    const ready = (await isolated.service.prepareRemuxBatch(await selectFolders(isolated.service, 'remux', 'peer'))).workspaces.remux;
+    isolated.service.startBatch({ planId: ready.planId });
+    const view = isolated.service.snapshot().workspaces.encode;
+    const base = { planId: view.planId, draftId: view.operationDraft.id, revision: view.operationDraft.revision };
+    await assert.rejects(isolated.service.updateBatchOperationDefaults({ ...base, overrides: { resolution: '1080' } }), { code: 'BUSY' });
+    await assert.rejects(isolated.service.reprepareEncodingSettings({ ...base, settings: archiveSettings }), { code: 'BUSY' });
+    await assert.rejects(isolated.service.updateFileOperations({ ...base, fileIds: [isolated.files.fileReady], overrides: { resolution: '720' } }), { code: 'BUSY' });
+    await assert.rejects(isolated.service.applyAppDefaultsToBatch({ ...base, resetFileOverrides: false }), { code: 'BUSY' });
+    await assert.rejects(isolated.service.treatAsOriginal({ planId: base.planId, fileId: isolated.files.fileAmbiguous }), { code: 'BUSY' });
+    await assert.rejects(isolated.service.reencodeOutputs({ planId: base.planId, fileIds: [isolated.files.fileGenerated] }), { code: 'BUSY' });
+    assert.equal(isolated.draftCalls.length, 0);
+    await isolated.service.closeOperationResources();
+  }
 });

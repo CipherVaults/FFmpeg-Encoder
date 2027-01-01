@@ -4078,3 +4078,222 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert.equal(h.calls.some(call => ['prepareBatch','startBatch','cancelBatch'].includes(call.name)),false);
   });
 }
+
+test('coordinated UI keeps Encode settings and ready-draft edits working while Remux prepares and runs', async t => {
+  const { randomUUID } = require('node:crypto');
+  const { EventEmitter } = require('node:events');
+  const fsp = require('node:fs/promises');
+  const os = require('node:os');
+  const { WorkspaceCoordinator } = require('../src/workspace-coordinator.cjs');
+  const { EncoderService } = require('../src/encoder-service.cjs');
+  const { OperationDraft } = require('../src/operation-draft.cjs');
+  const { Preferences } = require('../src/preferences.cjs');
+  const { ARCHIVE_RECIPE, ARCHIVE_RECIPES, PROFILES } = require('../src/media.cjs');
+
+  const stateDir = await fsp.mkdtemp(path.join(await fsp.realpath(os.tmpdir()), 'ui-encode-overlap-'));
+  const encodeInput = path.join(stateDir, 'encode-in'), encodeOutput = path.join(stateDir, 'encode-out');
+  await fsp.mkdir(encodeInput); await fsp.mkdir(encodeOutput);
+  t.after(() => fsp.rm(stateDir, { recursive: true, force: true }));
+
+  const encode = new EncoderService({
+    ffmpeg: 'fixture-ffmpeg.exe', ffprobe: 'fixture-ffprobe.exe', stateDir,
+    run: () => assert.fail('UI overlap test must not start any media tool.'),
+  });
+  encode.capabilityResult = {
+    profiles: PROFILES.map(item => ({ ...item, available: true })),
+    recipes: ARCHIVE_RECIPES.map(item => ({ ...item, available: true })),
+    versions: {},
+  };
+  const fileId = randomUUID();
+  encode.prepareSourceBatch = async (request, operation) => {
+    const settings = structuredClone(request.settings);
+    const app = await encode.getAppSettings();
+    const draft = new OperationDraft({ operation, appDefaults: app.defaults, appDefaultsRevision: app.revision });
+    if (request.batchOverrides) draft.setBatchOverrides({ draftId: draft.id, revision: 0, overrides: request.batchOverrides });
+    draft.addSources([{ fileId, identityRevision: 0 }]);
+    const planId = randomUUID();
+    encode.plan = {
+      operation, id: planId, input: encodeInput, output: encodeOutput, settings, sameFolder: false, draft,
+      entries: new Map(), baseline: new Map(), reservedPaths: new Set(), reservedIdentities: new Set(),
+      overrides: new Map(), ambiguities: new Map(), generated: new Map(), reencodeAuthorizations: new Map(),
+      encodePreservationGrants: new Map(), encodePreservationCandidates: new Map(), encodingSettingsStale: false,
+    };
+    encode.state = {
+      ...encode.state, operation, phase: 'ready', planId, batchId: randomUUID(), settings,
+      operationDraft: draft.snapshot(), encodingSettingsStale: false,
+      items: [{ id: fileId, name: 'clip.mkv', outputName: 'clip_out.mkv', status: 'ready', reason: '', reencodeAuthorized: false, summary: { width: 1920, height: 1080, durationSeconds: 20 } }],
+    };
+    encode.emitState();
+    return encode.snapshot();
+  };
+  encode.reprepareDraft = async () => {
+    encode.state.phase = 'preparing';
+    encode.emitState();
+    encode.plan.id = randomUUID();
+    encode.state.planId = encode.plan.id;
+    encode.state.settings = encode.plan.settings;
+    encode.state.operationDraft = encode.plan.draft.snapshot();
+    encode.state.phase = 'ready';
+    encode.state.items[0].status = 'ready';
+    encode.emitState();
+    return encode.snapshot();
+  };
+
+  class RemuxLane extends EventEmitter {
+    constructor() {
+      super();
+      this.folders = new Map();
+      this.rememberedFolders = {};
+      this.plan = { output: path.join(stateDir, 'remux-out') };
+      this.state = { operation: 'remux', revision: 0, phase: 'idle', planId: null, batchId: null, items: [], counts: {}, remuxSupport: { targets: ['mp4', 'matroska'], notice: '' } };
+    }
+    get busy() { return ['preparing', 'running', 'cancelling'].includes(this.state.phase); }
+    snapshot() { return structuredClone(this.state); }
+    project(values) { Object.assign(this.state, values); this.state.revision++; this.emit('update', this.snapshot()); }
+    requireIdle() { if (this.busy) throw Object.assign(new Error('busy'), { code: 'BUSY' }); }
+    async registerFolder(folder, role) {
+      this.requireIdle();
+      const id = 'remux-' + role;
+      this.folders.set(id, { path: folder, role });
+      return (this.rememberedFolders[role] = { id, path: folder, available: true });
+    }
+    async prepareRemuxBatch() {
+      this.requireIdle();
+      this.project({ phase: 'preparing', planId: null, batchId: 'remux-batch-1' });
+      if (this.prepareGate) await this.prepareGate;
+      this.project({ phase: 'ready', planId: 'remux-plan-1', batchId: 'remux-batch-1', items: [{ id: 'remux-file-1', name: 'obs.mkv', status: 'ready', remux: { target: 'mp4' } }] });
+      return this.snapshot();
+    }
+    workspaceWriteClaims() { return [{ source: 'remux/obs.mkv', destination: 'remux/obs.mp4', identity: '9:91' }]; }
+    startBatch() {
+      this.requireIdle();
+      this.project({ phase: 'running', items: [{ id: 'remux-file-1', name: 'obs.mkv', status: 'running', remux: { target: 'mp4' } }],
+        progress: { stage: 'remuxing', fileId: 'remux-file-1', percent: 35, speed: 8.5, bytes: 50000000, duration: 40, seconds: 14, etaSeconds: 3 } });
+      return this.snapshot();
+    }
+    async cancelCurrent() { this.project({ phase: 'cancelled', planId: null }); }
+    closeAdmission() {}
+    async closeOperationResources() {}
+  }
+
+  const remux = new RemuxLane();
+  const coordinator = new WorkspaceCoordinator({ encode, remux, storage: { closeAdmission() {}, async close() {} } });
+  t.after(() => coordinator.closeOperationResources());
+  await coordinator.registerFolder(encodeInput, 'input', { operation: 'encode' });
+  await coordinator.registerFolder(encodeOutput, 'output', { operation: 'encode' });
+  const remuxIn = await coordinator.registerFolder(path.join(stateDir, 'remux-in'), 'input', { operation: 'remux' });
+  const remuxOut = await coordinator.registerFolder(path.join(stateDir, 'remux-out'), 'output', { operation: 'remux' });
+
+  let startupPreferencesLoaded;
+  const startupReady = new Promise(resolve => { startupPreferencesLoaded = resolve; });
+  const h = await harness({
+    getSnapshot: async () => plain(coordinator.snapshot()),
+    getCapabilities: async () => plain(await coordinator.getCapabilities()),
+    getPreferences: async () => {
+      const result = plain(await coordinator.getPreferences());
+      startupPreferencesLoaded();
+      return result;
+    },
+    getRecipe: async request => plain(coordinator.getRecipe(plain(request))),
+    getAppSettings: async () => plain(await coordinator.getAppSettings()),
+    saveSettings: async request => plain(await coordinator.saveSettings(plain(request))),
+    rememberEncodeResolution: async request => plain(await coordinator.rememberEncodeResolution(plain(request))),
+    resetProfile: async request => plain(await coordinator.resetProfile(plain(request))),
+    prepareBatch: async request => plain(await coordinator.prepareBatch(plain(request))),
+    updateBatchOperationDefaults: async request => plain(await coordinator.updateBatchOperationDefaults(plain(request))),
+    reprepareEncodingSettings: async request => plain(await coordinator.reprepareEncodingSettings(plain(request))),
+    updateFileOperations: async request => plain(await coordinator.updateFileOperations(plain(request))),
+    applyAppDefaultsToBatch: async request => plain(await coordinator.applyAppDefaultsToBatch(plain(request))),
+    selectWorkspace: async request => plain(coordinator.selectWorkspace(plain(request))),
+  }, { subscribe: callback => {
+    const listener = snap => callback(plain(snap));
+    coordinator.on('update', listener);
+    return () => coordinator.off('update', listener);
+  } });
+  await startupReady;
+  await settle();
+
+  // 1. Encode is idle while Remux is preparing: all Encode controls stay enabled and preference saves succeed.
+  let releaseRemuxPrepare;
+  remux.prepareGate = new Promise(resolve => { releaseRemuxPrepare = resolve; });
+  const remuxPreparing = coordinator.prepareRemuxBatch({ inputFolderId: remuxIn.id, outputFolderId: remuxOut.id, target: 'mp4' });
+  await settle();
+  assert.equal(remux.state.phase, 'preparing');
+  assert.equal(h.byId('peer-operation-bar').hidden, false);
+  h.byId('profile').value = 'h265-nvidia'; await h.byId('profile').emit('change');
+  for (const id of ['profile', 'preset', 'quality', 'quality-slider', 'archive-quality', 'tested-default', 'workbench-resolution', 'prepare-batch']) {
+    assert.equal(h.byId(id).disabled, false, id + ' while idle Encode + preparing Remux');
+  }
+  await h.byId('archive-quality').click();
+  h.byId('preset').value = 'p6'; await h.byId('preset').emit('change');
+  h.byId('quality-slider').value = '28'; await h.byId('quality-slider').emit('input'); await h.byId('quality-slider').emit('change');
+  h.byId('workbench-resolution').value = '1440'; await h.byId('workbench-resolution').emit('change');
+  await h.byId('tested-default').click();
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(remux.state.phase, 'preparing');
+
+  // 2. Start Remux running, prepare an Encode draft while Remux runs, then edit resolution, Archive Quality/CQ/preset, Tested Default, file & batch ops.
+  releaseRemuxPrepare();
+  const remuxReady = (await remuxPreparing).workspaces.remux;
+  coordinator.startBatch({ planId: remuxReady.planId });
+  await settle();
+  assert.equal(remux.state.phase, 'running');
+  await h.byId('prepare-batch').click();
+  assert.equal(encode.state.phase, 'ready');
+  assert.equal(h.byId('error-banner').textContent, '');
+  const originalDraftId = encode.state.operationDraft.id;
+
+  // Emit a live Remux progress update while Encode is Ready.
+  remux.project({ progress: { stage: 'remuxing', fileId: 'remux-file-1', percent: 62, speed: 9.1, bytes: 80000000, duration: 40, seconds: 24.8, etaSeconds: 1.6 } });
+  await settle();
+  for (const id of ['profile', 'preset', 'quality', 'quality-slider', 'archive-quality', 'tested-default', 'workbench-resolution', 'prepare-batch']) {
+    assert.equal(h.byId(id).disabled, false, id + ' while ready Encode + running Remux');
+  }
+
+  // Resolution dropdown edit on Ready Encode draft while Remux runs (rememberEncodeResolution + updateBatchOperationDefaults).
+  h.byId('workbench-resolution').value = '1080';
+  await h.byId('workbench-resolution').emit('change');
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(encode.state.operationDraft.id, originalDraftId);
+  assert.equal(encode.state.operationDraft.batchDefaults.values.resolution, '1080');
+  assert.equal(remux.state.phase, 'running');
+
+  // Archive Quality + preset/CQ edit + Prepare on Ready Encode draft while Remux runs (saveSettings + reprepareEncodingSettings).
+  await h.byId('archive-quality').click();
+  assert.equal(h.byId('quality').value, '29');
+  h.byId('preset').value = 'p6'; await h.byId('preset').emit('change');
+  h.byId('quality').value = '27'; await h.byId('quality').emit('input'); await h.byId('quality').emit('change');
+  await h.byId('prepare-batch').click();
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(encode.state.operationDraft.id, originalDraftId);
+  assert.deepEqual(encode.state.settings, { profileId: 'h265-nvidia', preset: 'p6', quality: 27, recipeId: ARCHIVE_RECIPE.id });
+  assert.equal(encode.state.operationDraft.batchDefaults.values.resolution, '1080');
+  assert.equal(h.calls.some(call => call.name === 'reprepareEncodingSettings'), true);
+  assert.equal(remux.state.phase, 'running');
+
+  // Per-file edit (updateFileOperations) and App Settings apply (applyAppDefaultsToBatch) while Remux runs.
+  const fileResolution = h.byId('batch-items').children[0].querySelector('[data-testid="file-operation-resolution"]');
+  fileResolution.value = '720'; await fileResolution.emit('change');
+  await h.byId('batch-items').children[0].querySelector('form').emit('submit');
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(encode.state.operationDraft.files[0].request.resolution, '720');
+  await h.byId('batch-app-defaults-apply').click();
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(encode.state.operationDraft.batchDefaults.values.resolution, 'source');
+  assert.equal(encode.state.operationDraft.files[0].request.resolution, '720');
+
+  // Tested Default + reprepare while Remux runs, then re-apply Archive Quality CQ 29 for persistence check.
+  await h.byId('tested-default').click();
+  await h.byId('prepare-batch').click();
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(encode.state.settings.recipeId, undefined);
+  await h.byId('archive-quality').click();
+  await h.byId('prepare-batch').click();
+  assert.equal(h.byId('error-banner').textContent, '');
+  assert.equal(remux.state.phase, 'running');
+  assert.equal(remux.state.batchId, 'remux-batch-1');
+
+  const restored = await new Preferences({ directory: stateDir }).load();
+  assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p7', quality: 29, recipeId: ARCHIVE_RECIPE.id });
+  assert.equal(restored.encodeResolution, '1080');
+});

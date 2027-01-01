@@ -205,11 +205,21 @@ async function ownedBytes(directory, io = fs) {
   throw Object.assign(new Error('Owned growth namespace did not stabilize within three complete scans.'),
     { code: 'REMUX_OWNED_SCAN_UNSTABLE', attempts: MAX_OWNED_SCAN_ATTEMPTS });
 }
+// The 0.7 Beta 2 fixture names come from JSON.stringify(sorted basenames in src).
+// Review any membership change before updating this pin. Each file's contents
+// are still read and hashed at open, before admission and at close.
+function sourceModuleNames(entries) {
+  assert.equal(entries.length, 141, 'Unexpected source module count.');
+  assert.ok(entries.every(e => e.isFile() && !e.isSymbolicLink() && e.name.endsWith('.cjs')), 'Expected regular source modules.');
+  const names = entries.map(e => e.name).sort();
+  assert.equal(sha(JSON.stringify(names)), '5ea75b66be790da2f6c3d532c088f11ef80cef1b7299680d1f75d3b75e191ab9',
+    'Unexpected source module names.');
+  return names;
+}
 async function moduleSeals(io, regularProof = false) {
-  const entries = await io.readdir(path.join(ROOT, 'src'), { withFileTypes: true });
-  assert.ok(entries.length <= 128 && entries.every(e => e.isFile() && !e.isSymbolicLink() && e.name.endsWith('.cjs')));
+  const modules = sourceModuleNames(await io.readdir(path.join(ROOT, 'src'), { withFileTypes: true }));
   const names = ['main.js', 'preload.js', 'scripts/v07-remux-long-fixtures.cjs', 'scripts/v07-remux-long-smoke.cjs',
-    'scripts/v07-remux-mov-vfr-smoke.cjs', 'scripts/v07-mov-vfr-fixtures.cjs', 'scripts/v07-remux-mkv-mp4-smoke.cjs', ...entries.map(e => 'src/' + e.name)];
+    'scripts/v07-remux-mov-vfr-smoke.cjs', 'scripts/v07-mov-vfr-fixtures.cjs', 'scripts/v07-remux-mkv-mp4-smoke.cjs', ...modules.map(name => 'src/' + name)];
   if (regularProof) names.push('resources/regular-windows-engine-manifest.json');
   if (regularProof === 'mp3') names.push('scripts/v07-regular-mp3-proof.cjs', 'scripts/q2j-mp3-laboratory.cjs',
     'scripts/fixtures/q2j-layer3.cjs', 'linux-blue/qualification-tests/q2j-mp3-witness.cjs');
@@ -223,8 +233,17 @@ async function moduleSeals(io, regularProof = false) {
   else if (regularProof === 'remux-performance') names.push('scripts/v07-regular-remux-performance.cjs');
   else if (regularProof) names.push('scripts/v07-regular-ts-proof.cjs');
   names.sort();
-  return Promise.all(names.map(async file => { const target = path.join(ROOT, file), stat = await io.lstat(target); assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 2 * MiB);
-    return { file, sha256: sha(await readBoundedFile(target, 2 * MiB, { io })) }; }));
+  const seals = [];
+  const width = 16;
+  for (let start = 0; start < names.length; start += width) {
+    const group = await Promise.all(names.slice(start, start + width).map(async file => {
+      const target = path.join(ROOT, file), stat = await io.lstat(target);
+      assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 2 * MiB);
+      return { file, sha256: sha(await readBoundedFile(target, 2 * MiB, { io })) };
+    }));
+    seals.push(...group);
+  }
+  return seals;
 }
 function createOwnedSession({ kind, limits, dependencies = {}, regularProof = false, readOnlyInputs = [], useFScratch = false,
   freshPerformanceFixtures = false }) {
@@ -503,7 +522,7 @@ async function cutTransportFixture(source, output, expected, { io = fs, signal }
   assert.equal((await hashFile(source, { io, signal })).sha256, expected.sha256);
   return { removedTransportBytes: second - first, firstVideoPes: first, resumedVideoPes: second, operation: 'generated-cut-before-second-video-pes' };
 }
-module.exports = { createFixtures, createOwnedSession, generationArgs, assessFixture, requireSpace, hashFile, readBoundedFile, copyPinnedFile, ownedBytes,
+module.exports = { createFixtures, createOwnedSession, sourceModuleNames, generationArgs, assessFixture, requireSpace, hashFile, readBoundedFile, copyPinnedFile, ownedBytes,
   ROOT, OWNED, FIXTURES, TS_FIXTURES, TS_LIMITS, LIMITS, cutTransportFixture, sha, fault, MAX_OWNED_SCAN_ATTEMPTS };
 if (require.main === module) createFixtures()(process.argv.slice(2)).then(report => {
   console.log(JSON.stringify({ id: report.id, status: report.status, report: path.join(report.directory, 'report.json'), failure: report.failure }));

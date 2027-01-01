@@ -17,6 +17,20 @@ test('performance accounting uses the clipped union of concurrent child lifetime
   assert.equal(smoke.childCoverage([{ childStartedAt: 0, childClosedAt: 30 }, { childStartedAt: 20, childClosedAt: 70 },
     { childStartedAt: 80, childClosedAt: 120 }, {}], 10, 100), 80);
 });
+test('the long Remux harness seals the complete reviewed module list regardless of directory order', async () => {
+  const entries = await fs.readdir(path.join(fixtures.ROOT, 'src'), { withFileTypes: true });
+  const names = entries.map(e => e.name).sort();
+  assert.deepEqual(fixtures.sourceModuleNames([...entries].reverse()), names);
+  const rest = entries.slice(1);
+  const fake = (name, link = false, regular = true) => ({ name, isFile: () => regular, isSymbolicLink: () => link });
+  assert.throws(() => fixtures.sourceModuleNames(rest), /module count/);
+  assert.throws(() => fixtures.sourceModuleNames([...entries, fake('unexpected.cjs')]), /module count/);
+  assert.throws(() => fixtures.sourceModuleNames([...rest, fake('unexpected.cjs')]), /module names/);
+  assert.throws(() => fixtures.sourceModuleNames([...rest, rest[0]]), /module names/);
+  assert.throws(() => fixtures.sourceModuleNames([...rest, fake(entries[0].name, true)]), /regular source/);
+  assert.throws(() => fixtures.sourceModuleNames([...rest, fake(entries[0].name, false, false)]), /regular source/);
+});
+
 function scanTree() {
   const root = path.resolve('inert-owned-growth'), nodes = new Map(), calls = { stat: new Map(), read: new Map() };
   let nextInode = 1n; const control = { onStat: null, onRead: null };

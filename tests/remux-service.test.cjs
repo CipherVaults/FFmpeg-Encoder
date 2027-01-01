@@ -531,8 +531,12 @@ async function publicationClockJob(t, { stalled = false, Service = EncoderServic
 test('real publication copy and both complete hashes renew the main remux idle clock; stopped I/O never publishes; missing hook mutant is killed', async t => {
   await publicationClockJob(t); await publicationClockJob(t, { stalled: true });
   const file = require.resolve('../src/encoder-service.cjs'), raw = require('node:fs').readFileSync(file, 'utf8'), Module = require('node:module');
-  const before = 'onProgress: event => advanceRemux(event.stage, event.completed)'; assert.equal(raw.split(before).length, 2);
-  const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file)); m._compile(raw.replace(before, ''), file);
+  // Remove only the publishOutput callback. OBS also reports progress while
+  // hashing the sealed stage, before publication starts.
+  const before = '...(entry.remux ? { onProgress: event => advanceRemux(event.stage, event.completed) }';
+  assert.equal(raw.split(before).length, 2, 'Expected exactly one Remux publication callback.');
+  const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
+  m._compile(raw.replace(before, '...(entry.remux ? {}'), file);
   await assert.rejects(publicationClockJob(t, { Service: m.exports.EncoderService }), { code: 'ERR_ASSERTION' });
 });
 

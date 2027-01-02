@@ -417,6 +417,14 @@ A separate trial and then the ordinary development app each verified the linked 
 
 The source and packaging checks recorded 104 passes and two Linux-only builders that refused Windows. The regular hosted Ubuntu check covers the current plan and refusal of missing inputs. The synthetic Linux archive builder still needs the Linux dependency environment. The inert inventory remains disabled for distribution. Package acceptance for the revised Resolve path stays closed until separate archive and media checks.
 
+## Private Windows package review [Q]
+
+[2518e90](https://github.com/CipherVaults/FFmpeg-Encoder/commit/2518e90704d6e51bc2d95f40738b34b362710f19) passed both [hosted jobs](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53278305357), including the Ubuntu package plan and missing-input refusal case. The separate Linux synthetic archive fixture remains open.
+
+The clean review package started with zero approved Resolve policies. Its reader accepted only the exact projection in the controlled test, rejecting a missing approval, an altered reader and the wrong manifest. All 163 application files matched. A separate study on the extracted modules verified the explicit choice again. The independent reader checked 240 frames and 376 AAC packet timestamps, all within a third of a millisecond, and all 384,000 decoded samples per channel matched.
+
+The scoped package proof is `87b96a1a27691e4b50cb211e10620486c80573fec049a68680edee44a077414f`. The only application change from the reviewed archive is the approval record. All 98 affected source and packaging checks passed after that change. Final ZIP and Setup verification follows on a new build.
+
 ## Next checkpoint
 
-Verify the revised private archive independently. Check the resulting Windows package, the full read-only folder case, ordinary saves and rollback. Keep the recorded performance misses visible. Beta 2 remains the fallback. Owner acceptance and public release are separate.
+Build and verify the new Windows ZIP and installer. Check that the review and final archive differ only in the approved record. Verify the results through the ordinary installed app and portable app, including rollback. Keep the recorded performance misses visible. Beta 2 remains the fallback. Owner acceptance and public release are separate.

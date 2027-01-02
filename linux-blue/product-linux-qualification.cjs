@@ -113,8 +113,8 @@ const SOURCE_PINS = {
     "sha256": "22b8a83730d303bd5f8159b27ecc8f6be2cbee3df86128fdc749d8119c0c9139"
   },
   "src/batch-result-history.cjs": {
-    "bytes": 9430,
-    "sha256": "b4ad8a9f5393b985ccd6bb9048ab576e7de1d5a63abc8eafaf685a9c29e2f944"
+    "bytes": 13171,
+    "sha256": "1abebaa27cf3c3881cfdc45f0fb2175f53eccff33864f55da0de82b1d5852351"
   },
   "src/candidate-runtime.cjs": {
     "bytes": 11835,
@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 217391,
-    "sha256": "a1c55dadd3e038ad065bdb8a4adeb3d62932888e82983c440a5547375d6abff3"
+    "bytes": 218372,
+    "sha256": "74ab622f9453666c29879a28da23af3357c017645ad3feadfd7a4e19c3f6cc35"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -229,8 +229,8 @@ const SOURCE_PINS = {
     "sha256": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502"
   },
   "src/media.cjs": {
-    "bytes": 26830,
-    "sha256": "d11d4030e2148dca3d2ac50a146b853ac7e7078acf80fd494fb15d51612c44e6"
+    "bytes": 26906,
+    "sha256": "731316b0c0826b8c1f0a40fbb4c1969dcc8a78f96c8c2231cb6f05c6630ef5c2"
   },
   "src/mov-representation.cjs": {
     "bytes": 10263,
@@ -365,8 +365,8 @@ const SOURCE_PINS = {
     "sha256": "52e5ab6793ce5ea493fcc922d49dad3d25202cff50aaaca953a919bb5b1d8d0c"
   },
   "src/outputs.cjs": {
-    "bytes": 31572,
-    "sha256": "42225119ed876322f541037b024689024f57ff23d0521f00b1c70893b9e5d383"
+    "bytes": 35962,
+    "sha256": "650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088"
   },
   "src/preferences.cjs": {
     "bytes": 11845,
@@ -505,8 +505,8 @@ const SOURCE_PINS = {
     "sha256": "135e7fb9e46fa2825fa61105fa628c495545d374afd72f2b328167fc7bcf0c78"
   },
   "src/remux-validation.cjs": {
-    "bytes": 50712,
-    "sha256": "5cf17e38e8d91178f8d1c8cc18576701a04f9b6b36c14d02cf078d823bd5ee8c"
+    "bytes": 50777,
+    "sha256": "ead2f5c811963516626c5584855fa594d873ec8f0e29c5d7476649839183f24f"
   },
   "src/remux-windows-aac-tail.cjs": {
     "bytes": 10845,
@@ -569,16 +569,16 @@ const SOURCE_PINS = {
     "sha256": "48e13b304edf1e87c843cdb2ba5ec2c0f502c41a47597399b53df35d1eacad93"
   },
   "ui/locale-catalog.js": {
-    "bytes": 553481,
-    "sha256": "0ceea505faa118e47998355fb96479386580c5ca660778b954eea7802756a87f"
+    "bytes": 560379,
+    "sha256": "563fa094f8b6bd9c4548f4e73b971fbfecdb2208ac0ab90d391638176d348716"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 314962,
-    "sha256": "f6bcf739f067f109d0aee07e4f48588270a2a029e2da662b496234a525ae6964"
+    "bytes": 317074,
+    "sha256": "32644a5ab5c93a7eca41f29a4bad2741f41863d45452578f592729b3699d0222"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,

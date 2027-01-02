@@ -353,6 +353,14 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/inspection-cache.cjs': [14699,'6109f239811a95f50021172811bb1721fd5e2edb4946058c4cffd5c7f1c736ad'],
    'src/encoder-service.cjs': [217391,'a1c55dadd3e038ad065bdb8a4adeb3d62932888e82983c440a5547375d6abff3'],
  };
+ // 59ebfd5 protects alternate angles, final probe errors and checked saves.
+ // The audio shift is a typed history fact. No native Linux proof is issued.
+ const betaThreeSources={
+   'src/encoder-service.cjs': [218372,'74ab622f9453666c29879a28da23af3357c017645ad3feadfd7a4e19c3f6cc35'],
+   'src/media.cjs': [26906,'731316b0c0826b8c1f0a40fbb4c1969dcc8a78f96c8c2231cb6f05c6630ef5c2'],
+   'src/outputs.cjs': [35962,'650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088'],
+   'src/remux-validation.cjs': [50777,'ead2f5c811963516626c5584855fa594d873ec8f0e29c5d7476649839183f24f'],
+ };
  let changed=0, historicalOnly=0;
  for(const [name,hash] of Object.entries(original)){
   const bytes=fs.readFileSync(path.join(root,name));
@@ -390,7 +398,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    // The later Windows restoration adds a new exclusive stage while leaving the historical source tuple intact.
    assert.equal(hash,'0871e35adb50b7fca7c177b6beb34c5533df8bac98751b55c8af31b8e422ca96');
    // The prior bounded restoration source was 30330 bytes, ca628313e864121f6da4b46c23cf8f541d6f971cb98410d736c8229ef356838b.
-   const [bytesExpected,shaExpected]=currentPagedObsSourceDeltas[name];
+   const [bytesExpected,shaExpected]=betaThreeSources[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else if(name==='src/diagnostics.cjs'){
@@ -410,7 +418,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(regularWindowsSourceDeltas[name]){
    const [historicalHash,priorBytes,priorHash]=regularWindowsSourceDeltas[name];
-   const [currentBytes,currentHash]=currentProgressDeltas[name] || currentEncodeIntakeDeltas[name] || currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
+   const [currentBytes,currentHash]=betaThreeSources[name] || currentProgressDeltas[name] || currentEncodeIntakeDeltas[name] || currentBulkInspectionSourceDeltas[name] || currentObsInventorySourceDeltas[name] || currentPagedObsSourceDeltas[name] || currentOwnerWorkflowSourceDeltas[name] || currentAccessiblePanelSourceDeltas[name] || currentWorkbenchSourceDeltas[name]
       || windowsRemuxSourceDeltas[name] || [priorBytes,priorHash];
    assert.equal(hash,historicalHash);
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:currentBytes,sha256:currentHash});

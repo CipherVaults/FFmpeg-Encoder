@@ -28,7 +28,8 @@ const { collectOperationEvidence } = require('./operation-evidence.cjs');
 const { createOperationTelemetry, assertTelemetryReady, collectOperationTelemetry, closeOperationTelemetry } = require('./operation-telemetry.cjs');
 const { runTool, isSharedToolFailure, boundedToolStderr } = require('./process-runner.cjs');
 const { inspectInput, inspectMetadata, finishInspection, parseProbeJson, validateOutput, normalizeProbe } = require('./inspection.cjs');
-const { rangeLimitUs } = require('./operation-contract.cjs');
+const { rangeLimitUs, resolveGeometry } = require('./operation-contract.cjs');
+const { RESOLUTIONS } = require('./resolution-limits.cjs');
 const { checkCapabilities } = require('./capabilities.cjs');
 const { projectVendorCapabilities, failedVendorCapabilities } = require('./vendor-capabilities.cjs');
 const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, copyStageWithReplacedTail, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
@@ -156,12 +157,29 @@ const diagnosticFields = (value, keys) => Object.fromEntries(keys.filter(key => 
 // Descriptive only: the exact latest range end main would accept for the
 // selected video, sent to the window as an inert integer, or null when main
 // cannot establish it. Main still validates every submitted range itself.
-function rangeLimitOf(probe) {
+function editingLimits(probe, showFits) {
+  let evidence;
   try {
     const normalized = normalizeProbe(probe), video = selectVideo(normalized);
-    const limit = rangeLimitUs(normalized.mediaEvidence.streams.find(stream => stream.index === video.index));
-    return Number.isSafeInteger(limit) && limit > 0 ? limit : null;
-  } catch { return null; }
+    evidence = normalized.mediaEvidence.streams.find(stream => stream.index === video.index);
+  } catch { return { rangeLimitUs: null }; }
+  const result = { rangeLimitUs: null };
+  try {
+    const limit = rangeLimitUs(evidence);
+    if (Number.isSafeInteger(limit) && limit > 0) result.rangeLimitUs = limit;
+  } catch { /* An unknown duration does not imply unknown geometry. */ }
+  if (showFits) {
+    // Ask the same inert geometry resolver as the contract, once per
+    // inspected source. Never offer a route based on a presentation hint.
+    result.fitsWithin = [];
+    for (const value of RESOLUTIONS) {
+      if (value === 'source') continue;
+      try {
+        if (resolveGeometry(evidence, value).mode === 'already-fits') result.fitsWithin.push(value);
+      } catch { /* Do not guess when orientation or sample aspect is unknown. */ }
+    }
+  }
+  return result;
 }
 
 function describeDiagnosticOperation(plan, request) {
@@ -466,7 +484,15 @@ class EncoderService extends EventEmitter {
     const vendor = VENDOR_PROFILES.some(profile => profile.id === this.state.settings?.profileId);
     const items = this.state.items.map(item => {
       const snapshotItem = vendor ? vendorPublicItem(item) : item;
-      return withPreparedSourceSize(snapshotItem, this.plan?.entries?.get(item.id));
+      const entry = this.plan?.entries?.get(item.id);
+      const visible = withPreparedSourceSize(snapshotItem, entry);
+      // Keep raw probe metadata private. Only describe a single track as
+      // stereo/mono if its own measured channel count says so.
+      if (!this.backgroundEncode || vendor || visible.summary?.streamCounts?.audio !== 1) return visible;
+      const audio = entry?.inspection?.probe?.streams?.find(stream => stream.codec_type === 'audio');
+      if (!audio || !/^[a-z0-9_]{1,40}$/.test(audio.codec_name || '')) return visible;
+      const channels = Number.isInteger(audio.channels) && audio.channels > 0 && audio.channels <= 64 ? audio.channels : null;
+      return { ...visible, summary: { ...visible.summary, audioCodec: audio.codec_name, audioChannels: channels } };
     });
     return clone({ ...this.state, ...(this.backgroundEncode ? { backgroundEncode: true } : {}), items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
   }
@@ -1307,7 +1333,7 @@ class EncoderService extends EventEmitter {
       // Inspection facts remain useful when a later operation policy refuses
       // the file. Duration in the preview is descriptive, never admission.
       item.summary = inspection.summary;
-      item.rangeLimitUs = rangeLimitOf(inspection.probe);
+      Object.assign(item, editingLimits(inspection.probe, this.backgroundEncode && !VENDOR_PROFILES.includes(profile)));
       if (preparedPlan.encodeFacts) {
         preparedPlan.encodeFacts.set(file, { identity, inspection });
         if (!deferredSdrDestination && !await checkDestination(destination)) return;
@@ -1857,7 +1883,7 @@ class EncoderService extends EventEmitter {
       // A newly owned draft must never display the previous target's verdict
       // or proposed verification while its fresh inspection is still pending.
       if (remux) for (const field of ['remux', 'verificationMethod', 'verificationClaim']) delete item[field];
-      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
+      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'fitsWithin', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
     }
     const preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
       active: 0, workers: [], stage: 'identity', fileId: null, notice: this.cacheWarning };

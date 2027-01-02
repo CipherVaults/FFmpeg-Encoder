@@ -1,3 +1,7 @@
+/* Keep the established base and fallback workspaces in one cascade layer.
+   The desktop workbench can then define its own layout without fighting
+   selectors for earlier versions or changing the legacy renderer. */
+@layer foundation {
 /* Main selects nativeTheme before first paint. The media-query fallback
  * works before the renderer receives its inert appearance snapshot. */
 :root, :root[data-theme="dark"] {
@@ -2247,4 +2251,5 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
       }
     }
   }
+}
 }

@@ -101,9 +101,9 @@ function finishShutdown() {
 
 const appearanceBackground = theme => ({ dark: '#0e0f12', light: '#f7f7f4', classic: '#c0c0c0' })[theme];
 const regularTitleBarOverlay = theme => ({
-  color: theme === 'classic' ? '#1d2024' : appearanceBackground(theme),
-  symbolColor: theme === 'light' ? '#212922' : '#edf0f4',
-  height: 42,
+  color: theme === 'dark' ? '#171b22' : '#ffffff',
+  symbolColor: theme === 'dark' ? '#edf0f4' : '#14213b',
+  height: 48,
 });
 function applyNativeAppearance(theme) {
   // Electron's app-local theme source controls native dialogs/chrome only; no
@@ -250,7 +250,7 @@ async function createWindow() {
   appSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !resolveAsset(details.url, details.method) }));
   Menu.setApplicationMenu(null);
   window = new BrowserWindow({
-    width: 1100, height: 800, minWidth: 640, minHeight: 480,
+    width: 1280, height: 800, minWidth: 640, minHeight: 480,
     backgroundColor: appearanceBackground(initialAppearance.theme), title: 'FFmpeg Encoder',
     titleBarStyle: 'hidden', titleBarOverlay: regularTitleBarOverlay(initialAppearance.theme),
     icon: path.join(root, 'assets', 'app-icon', 'app-icon.ico'),

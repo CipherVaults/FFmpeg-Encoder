@@ -91,6 +91,16 @@ The first targeted run had 846 passes, one obsolete test expecting a moving trac
 
 In the real window after the correction, the 640 × 360 AAC clip retained its cut and stayed eligible and selected through Add and Change destination. The manually excluded second clip stayed unchecked, and the new file entered checked. The source and output folders here were private disposable test folders.
 
+## Design B in the Windows Encode workspace
+
+The desktop now keeps the source list, current file, audio, exact trim and batch settings in one view. A small window switches between files, settings and folders. The actions and the number selected stay outside the scroll area. The reversible NVIDIA control and three AV1 choices share the same settings as Expert. The preset help opens deliberately. Escape restores the opener. The source and destination labels use the actual chosen folders.
+
+Selecting a filename highlights it without adding it to the batch. Arrow keys change focus. Space toggles that row. Search and status filters leave membership alone. A changed cut blocks Start until Apply or Discard. The two time handles share the File options draft and accept typed seconds through six decimal places. The service describes a single audio track when measured and marks an offered limit as already fitting only from resolved display geometry. The window never supplies geometry or media authority. The 240p portrait failure remains excluded.
+
+Local application evidence on generated clips included a trim from 0.5 through just before 2.5 seconds, a 720p exception, a separate manual exclusion, an addition and a changed destination. The same exception and cut reopened and the exclusion held. A two-video source showed the loss reason and stayed out. The mixed sizes marked 2160p as already fitting and left 1440p available for a real change. Actual keyboard checks exercised focus, selection, invalid times, Escape, help return and a 0.1 second handle step. The first draft put the list below the window. A second issue let a help card interrupt a click. Both were reproduced and corrected.
+
+The six English sizes included 1280 × 800 and 640 × 480. The eight language checks included Arabic right-to-left, three themes across the set, long labels and large type. The last 700 × 530 extra-large check kept the default settings view within the panel. A long file list still scrolls. This is development-window evidence with controlled file picker answers. Real folder dialogs, installed accessibility, active output, recovery and distribution each need their own checks. The source and live scene trials remain separate.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

@@ -334,9 +334,9 @@ test('renderer loss closes an already-open startup error dialog through its pare
 });
 
 for (const [theme, background, native, caption] of [
-  ['dark', '#0e0f12', 'dark', '#0e0f12'],
-  ['light', '#f7f7f4', 'light', '#f7f7f4'],
-  ['classic', '#c0c0c0', 'light', '#1d2024'],
+  ['dark', '#0e0f12', 'dark', '#171b22'],
+  ['light', '#f7f7f4', 'light', '#ffffff'],
+  ['classic', '#c0c0c0', 'light', '#ffffff'],
 ]) {
   test(`saved ${theme} appearance sets native chrome and first-window background before navigation`, async () => {
     const h = await harness({ initialTheme: theme });

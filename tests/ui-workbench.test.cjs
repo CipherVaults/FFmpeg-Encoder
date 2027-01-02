@@ -252,7 +252,7 @@ test('appearance rejects an unknown UI value before IPC and applies saved light 
   h.byId('appearance-theme').value = 'system'; await h.byId('appearance-theme').emit('change');
   assert.equal(h.byId('appearance-theme').value, 'light');
   assert.equal(h.calls.some(call => call.name === 'saveAppearance'), false);
-  assert.match(h.byId('appearance-error').textContent, /Graphite, Light, or Classic/);
+  assert.match(h.byId('appearance-error').textContent, /Terminal, Light, or Classic/);
 });
 
 test('workbench has unique IDs, matched tab/panel semantics, and no executable renderer content', () => {
@@ -4950,4 +4950,50 @@ test('the regular Windows menus share the offered size list and a remembered cei
     assert.deepEqual(h.byId(key).options.map(item => item.value), sizeMenu.choices);
   }
   assert.equal(h.byId('workbench-resolution').value, '480');
+});
+
+
+test('Windows desktop edits one exact cut, keeps checked rows through filtering and blocks a reversed interval', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  items[0].rangeLimitUs = 2350000;
+  items[0].fitsWithin = ['2160', '1440'];
+  items[1].fitsWithin = ['2160'];
+  api.updateFileOperations = async () => state(6, 'ready');
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  assert.equal(by('studio-name').textContent, items[0].name);
+  assert.equal(by('cut-to').max, '2350000');
+  const sizes = by('workbench-resolution').options;
+  assert.match(sizes.find(option => option.value === '2160').textContent, /Already fits/);
+  assert.doesNotMatch(sizes.find(option => option.value === '1440').textContent, /Already fits/);
+  by('studio-search').value = 'clip1';
+  await by('studio-search').emit('input');
+  assert.equal(by('studio-name').textContent, items[1].name);
+  assert.equal(by('selected-count').textContent, '2 selected · 6 found');
+  assert.match(by('studio-queue').textContent, /1 hidden/);
+  by('studio-search').value = '';
+  await by('studio-search').emit('input');
+  const name = by('batch-items').children[0].querySelector('summary');
+  await name.click();
+  assert.equal(Boolean(by('file-details-dialog').open), false);
+  by('cut-start').value = '0.400001'; await by('cut-start').emit('input');
+  by('cut-end').value = '0.2'; await by('cut-end').emit('input');
+  assert.equal(by('cut-apply').disabled, true);
+  assert.equal(by('start-batch').disabled, true);
+  assert.match(by('cut-error').textContent, /later/);
+  by('cut-end').value = '2.350001'; await by('cut-end').emit('input');
+  assert.equal(by('cut-apply').disabled, true);
+  assert.equal(by('cut-end').value, '2.350001');
+  await by('cut-discard').click();
+  assert.equal(by('cut-start').value, '');
+  assert.equal(by('start-batch').disabled, false);
+  await by('cut-from').emit('keydown', { key: 'ArrowRight' });
+  assert.equal(by('cut-start').value, '0.1');
+  by('cut-end').value = '2.345678'; await by('cut-end').emit('input');
+  await by('cut-apply').click();
+  const update = h.calls.find(call => call.name === 'updateFileOperations');
+  assert.deepEqual(plain(update.args[0].overrides), { range: { startUs: 100000, endUs: 2345678 } });
+  assert.deepEqual(plain(update.args[0].fileIds), [items[0].id]);
+  assert.equal(h.calls.filter(call => call.name === 'prepareBatch').length, 1);
 });

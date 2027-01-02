@@ -183,7 +183,7 @@
   let recipeTimer = null;
   const primaryWorkspaces = ['encode', 'remux', 'jobs'];
   const workspaceNames = [...primaryWorkspaces, 'history', 'settings', 'help'];
-  const appearanceNames = { dark: 'Graphite', light: 'Light', classic: 'Classic' };
+  const appearanceNames = { dark: 'Terminal', light: 'Light', classic: 'Classic' };
   const t = (template, values = {}) => window.encoderLocale?.t?.(template, values)
     ?? template.replace(/\{(\w+)\}/g, (whole, key) => Object.hasOwn(values,key) ? String(values[key]) : whole);
   const locale = window.encoderLocale;
@@ -780,7 +780,7 @@
     const theme = byId('appearance-theme').value;
     if (!Object.hasOwn(appearanceNames, theme)) {
       byId('appearance-theme').value = appearance.theme;
-      localError('appearance-error', new Error(t('Choose Graphite, Light, or Classic.')));
+      localError('appearance-error', new Error(t('Choose Terminal, Light, or Classic.')));
       return;
     }
     appearanceSaving = true; byId('appearance-theme').disabled = byId('interface-size').disabled = true;
@@ -1199,6 +1199,7 @@
     if (aggregateSnapshot && next.encodingSettingsStale === true) dirty = true;
     if (isBusy()) editing = false;
     if (terminalPhases.has(next.phase) && (busyPhases.has(previousPhase) || previousBatch !== next.batchId)) {
+      searches.delete(currentOperation());
       editing = false;
       if (aggregateSnapshot) {
         batchFilter = 'all';
@@ -1233,6 +1234,7 @@
       dirty = Boolean(next.encodingSettingsStale || automaticEncode() && updateEncodeSettings);
       if (aggregateSnapshot) {
         if (!sameDraft) {
+          if (!continuing && !retained && previousPhase !== 'preparing') searches.delete(currentOperation());
           batchFilter = continuing ? retained.filter : 'all';
           if (continuing && next.items.some(item => item.id === retained.focus)) focusedFileId = retained.focus;
           filesDrawerOpen = true;
@@ -1792,6 +1794,13 @@
     const hiddenSelected = (snapshot.items || []).filter(item => selectedIds.has(item.id) && outsideFileListView(item)).length;
     putStatusChange('hidden-selected-count', t('{count} selected hidden', { count: hiddenSelected }));
     visible('hidden-selected-count', !aggregateSnapshot || hiddenSelected > 0);
+    if (studioReview() && surface) {
+      const items = snapshot.items || [];
+      const needs = items.filter(item => attentionStatuses.has(item.status)).length;
+      const cuts = items.filter(item => selectedIds.has(item.id) && draftFiles.get(item.id)?.request?.range).length;
+      surface.queue({ count: selectedIds.size, total: items.length, cuts, needs, hidden: hiddenSelected,
+        remux: isRemux(), target: isRemux() ? preparedRemuxTarget()?.toUpperCase() : 'MKV', output: outputFolder?.path });
+    }
     const { known, possible } = selectedEarlierOutputs();
     visible('included-outputs', known.length + possible.length > 0);
     putStatusChange('included-outputs', possible.length
@@ -1843,6 +1852,8 @@
     return Boolean(aggregateSnapshot && activeWorkspace === 'encode' && !isRemux()
       && snapshot.planId && (snapshot.phase === 'ready' || checkingFiles()) && editorOwnsFileList('encode')
       && (narrowFilesLayout?.matches || window.innerHeight <= 660
+        || studioEnabled() && (window.innerWidth < 1024
+          || window.innerWidth < 1200 && ['large','extra-large'].includes(document.documentElement.dataset.interfaceSize))
         || (window.innerWidth < 1100 && window.innerHeight < 730
           && ['large','extra-large'].includes(document.documentElement.dataset.interfaceSize))));
   }
@@ -1965,7 +1976,132 @@
     }
   }
 
+  // Renderer adapter. Focus, the file draft and the checked queue have
+  // distinct identities. The desktop view has no access to the service.
+  let surface = null, cut = null;
+  const studioEnabled = () => aggregateSnapshot?.workspaces?.encode?.backgroundEncode === true && !developerPreview;
+  const studioReview = () => studioEnabled() && document.documentElement.dataset.review === 'true';
+  const searches = new Map();
+  function arrangeSurface(reviewing, ready) {
+    if (!studioEnabled()) return;
+    surface ||= window.encoderDesktop.setupSurface({ byId, t, duration, resultBytes, isolate, outputDimensions });
+    cut ||= window.encoderDesktop.cutEditor({ byId, t, exactSeconds, secondsText, duration,
+      modify(entry, field, value) {
+        if (!canCut(entry)) return;
+        const controls = entry.operationControls;
+        if (field === 'full') {
+          controls.mode.value = 'full'; controls.start.value = controls.end.value = '';
+        } else {
+          controls.mode.value = 'range'; controls[field].value = value;
+        }
+        entry.operationEdits.add('range');
+        setOperationNotice(entry.operationNotice, null);
+        syncSelection();
+      },
+      apply: async entry => {
+        if (!canCut(entry)) return;
+        await applyFileOperation(entry, false);
+        if (itemRows.get(focusedFileId) === entry) {
+          renderFocusedFile();
+          focusAvailable(byId('cut-start'));
+        }
+      },
+      discard: entry => {
+        if (!canCut(entry)) return;
+        entry.operationKey = null;
+        renderFileOperation(entry); syncSelection();
+        focusAvailable(byId('cut-start'));
+      }
+    });
+    surface.arrange({ reviewing, encode: !isRemux(), ready, menu: true });
+    byId('studio-settings').setAttribute('aria-current', activeWorkspace === 'settings' ? 'page' : 'false');
+    const search = byId('studio-search');
+    if (search.value !== (searches.get(currentOperation()) || '')) search.value = searches.get(currentOperation()) || '';
+    if (!isRemux()) {
+      putStatusChange('setup-heading', t('Batch settings'));
+      const profile = selectedProfile();
+      if (profile) {
+        const label = byId('quality-label');
+        label.title = t('{mode} quality ({min}–{max})', { mode: profile.quality.mode, min: profile.quality.min, max: profile.quality.max });
+        label.textContent = profile.quality.mode;
+      }
+    }
+  }
+
+  function canCut(entry) {
+    return studioReview() && automaticEncode() && editableOperationDraft() && itemRows.get(focusedFileId) === entry
+      && draftFiles.has(entry.item.id) && !batchOperationEdits.size
+      && ![...itemRows.values()].some(row => row !== entry && row.operationEdits.size)
+      && [...entry.operationEdits].every(key => key === 'range');
+  }
+
+  function showStudioFile(entry) {
+    if (!surface || !studioReview() || isRemux()) return;
+    const request = entry && draftFiles.get(entry.item.id)?.request;
+    const editable = Boolean(editableOperationDraft());
+    const defaults = snapshot.operationDraft?.batchDefaults?.values;
+    const audioField = request && entry.operationControls.mode.value === 'range' ? 'rangeAudioPolicy' : 'fullAudioPolicy';
+    const audioPolicy = request?.origins?.audioPolicy === 'file' ? request.audioPolicy : defaults?.[audioField];
+    const visibleAudio = entry?.item.summary?.streamCounts?.audio ? t(operationAudioLabels[audioPolicy] || '') : '';
+    const candidate = profileRecipe();
+    surface.describe({ entry, request, editable, defaults, pending: hasOperationEdits(), audioField, visibleAudio,
+      device: candidate?.device, edited: !byId('restore-archive').hidden });
+    cut.draw({ entry, request, editable, canDiscard: Boolean(entry && canCut(entry)),
+      blocked: !entry || !canCut(entry), audio: visibleAudio });
+  }
+
+  byId('studio-settings').addEventListener('click', () => activateWorkspace('settings', true));
+  byId('studio-file-options').addEventListener('click', event => {
+    const entry = itemRows.get(focusedFileId);
+    if (!entry || !draftFiles.has(focusedFileId) || !automaticEncode()) return;
+    focusFile(focusedFileId, true, event.currentTarget);
+    entry.operationEditor.open = true;
+    focusAvailable(entry.operationEditor.querySelector('summary'));
+    entry.operationEditor.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+  });
+  byId('studio-search').addEventListener('input', event => {
+    if (!studioReview()) return;
+    searches.set(currentOperation(), event.target.value);
+    byId('batch-viewport').scrollTop = 0;
+    renderItems();
+  });
+  byId('studio-audio').addEventListener('change', event => {
+    if (!studioReview() || !editableOperationDraft() || hasOperationEdits()) return;
+    const entry = itemRows.get(focusedFileId), field = entry?.operationControls.mode.value === 'range'
+      ? 'rangeAudioPolicy' : 'fullAudioPolicy';
+    const defaults = snapshot.operationDraft.batchDefaults, value = event.target.value;
+    if (!Object.hasOwn(operationAudioLabels, value) || value === defaults.values[field]) return;
+    const request = operationRequest();
+    const overrides = { ...existingBatchOverrides(defaults), [field]: value };
+    void command(async () => applySnapshot(await api.updateBatchOperationDefaults({ ...request, overrides })));
+  });
+
+  function moveFileCursor(event, id) {
+    if (!studioReview() || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === ' ') {
+      event.preventDefault();
+      const field = itemRows.get(id)?.checkbox;
+      if (!event.repeat && field && !field.disabled) field.click();
+      return;
+    }
+    if (!['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const rows = [...byId('batch-items').children].filter(row => !row.hidden);
+    const index = rows.findIndex(row => row.dataset.fileId === id);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+      : index + (event.key === 'ArrowUp' ? -1 : 1);
+    const nextId = rows[next]?.dataset.fileId;
+    if (!nextId) return;
+    focusFile(nextId);
+    const target = itemRows.get(nextId)?.name;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
   function renderFocusedFile() {
+    if (studioReview() && !fileDialog.open && (!itemRows.has(focusedFileId) || itemRows.get(focusedFileId).row.hidden)) {
+      focusedFileId = snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden)?.id || null;
+    }
     const previous = itemRows.get(displayedFileId);
     const entry = itemRows.get(focusedFileId);
     if (fileDetailsLauncher) fileDetailsLauncher.disabled = !itemRows.size;
@@ -2014,10 +2150,16 @@
     byId('focused-file-clear').disabled = !entry;
     for (const [id, row] of itemRows) {
       const pressed = String(id === focusedFileId);
+      if (studioReview()) {
+        if (row.name.tabIndex !== (id === focusedFileId ? 0 : -1)) row.name.tabIndex = id === focusedFileId ? 0 : -1;
+        if (row.checkbox.tabIndex !== -1) row.checkbox.tabIndex = -1;
+        if (row.name.getAttribute('aria-current') !== pressed) row.name.setAttribute('aria-current', pressed);
+      } else if (surface) { row.name.tabIndex = row.checkbox.tabIndex = 0; row.name.removeAttribute('aria-current'); }
       if (row.inspect.getAttribute('aria-pressed') !== pressed) row.inspect.setAttribute('aria-pressed', pressed);
       if (row.row.getAttribute('data-focused') !== pressed) row.row.setAttribute('data-focused', pressed);
     }
     renderWorkbenchGeometry();
+    showStudioFile(entry);
   }
 
   function renderSelectedReview() {
@@ -2123,11 +2265,25 @@
       && (!dirty || keepsEncodeDraft(snapshot, preparedFolderPair, encodeFolders()));
   }
 
+  function markFittingSizes(select, files) {
+    for (const option of select.options) {
+      if (!workbenchResolutions.has(option.value) || option.value === 'source') continue;
+      const fits = files.length && files.every(item => item.fitsWithin?.includes(option.value));
+      const label = option.value + 'p' + (fits ? ' · ' + t('Already fits') : '');
+      if (option.textContent !== label) option.textContent = label;
+    }
+  }
+
   function renderWorkbenchResolution() {
     const select = byId('workbench-resolution');
     if (!select) return;
     const currentDraft = !isRemux() && hasCurrentResolutionDraft();
     const defaults = currentDraft ? snapshot.operationDraft.batchDefaults : null;
+    if (studioEnabled()) {
+      const files = currentDraft ? snapshot.items.filter(item => !selectedIds.size || selectedIds.has(item.id)) : [];
+      markFittingSizes(select, files);
+      markFittingSizes(byId('batch-operation-resolution'), files);
+    }
     const saved = defaults ? defaults.values?.resolution : rememberedEncodeResolution ?? appDefaults?.defaults?.resolution;
     select.value = workbenchResolutionChoice ?? (workbenchResolutions.has(saved) ? saved : 'source');
     const intakeEdit = checkingFiles() && snapshot.phase === 'preparing' && encodeInspection && !cancelPending;
@@ -2190,7 +2346,8 @@
       const dims = source ? t('Source {source} · Output {output}', { source, output }) : t('Output {output}', { output });
       const request = draftFiles.get(item.id)?.request || item.operationRequest;
       const overridden = request?.origins?.resolution === 'file';
-      putStatusChange(hint.id, overridden ? dims + ' · ' + t('File override') : dims);
+      const label = studioReview() ? t('Output {output}', { output }) : dims;
+      putStatusChange(hint.id, overridden ? label + ' · ' + t('File override') : label);
     } else putStatusChange(hint.id, source ? t('Source {source} · Output dimensions unavailable.', { source }) : t('Output dimensions unavailable.'));
   }
 
@@ -2504,6 +2661,7 @@
       controls.aacBitrateKbps.value = request.aacBitrateKbps === null ? '' : String(request.aacBitrateKbps ?? '');
       setOperationNotice(entry.operationNotice, null);
     }
+    if (studioEnabled()) markFittingSizes(entry.operationControls.resolution, [entry.item]);
     entry.operationSummary.textContent = processingLabel(file.request);
     entry.operationDuration.textContent = finite(entry.item.summary?.durationSeconds) && entry.item.summary.durationSeconds > 0
       ? [t('Inspected duration: {duration}.', { duration: duration(entry.item.summary.durationSeconds) }), rangeLimitText(entry.item),
@@ -2604,6 +2762,8 @@
   }
 
   function matchesFilter(item) {
+    const search = studioReview() && searches.get(currentOperation())?.trim().toLowerCase();
+    if (search && !item.name.toLowerCase().includes(search)) return false;
     return batchFilter === 'all' || (batchFilter === 'ready' && item.status === 'ready') || (batchFilter === 'attention' && attentionStatuses.has(item.status))
       || (batchFilter === 'skipped' && item.status === 'skipped')
       || (batchFilter === 'generated' && previousOutput(item));
@@ -3132,9 +3292,18 @@
     for (const opener of [inspect, name]) {
       opener.setAttribute('aria-haspopup', 'dialog');
       opener.setAttribute('aria-controls', 'file-details-dialog');
-      opener.addEventListener('click', event => { event.preventDefault(); focusFile(item.id, true, opener); });
+      opener.addEventListener('click', event => {
+        event.preventDefault();
+        if (opener === name && studioReview() && !isRemux()) {
+          focusFile(item.id);
+          if (compactEncode()) chooseCompactPane('options');
+        } else focusFile(item.id, true, opener);
+      });
     }
-    fileCell.append(details, origin, previous, reencodeBox, inspect);
+    const caption = document.createElement('span'); caption.className = 'studio-caption';
+    name.addEventListener('keydown', event => moveFileCursor(event, item.id));
+    caption.addEventListener('click', () => name.click());
+    fileCell.append(details, caption, origin, previous, reencodeBox, inspect);
     const statusCell = document.createElement('td');
     statusCell.className = 'status-cell';
     const status = document.createElement('span');
@@ -3151,7 +3320,7 @@
     const savedSize = document.createElement('td');
     savedSize.className = 'library-result';
     row.append(useCell, fileCell, dimensions, length, size, savedSize, statusCell);
-    return { row, checkbox, details, body, dialogOnly, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    return { row, checkbox, details, body, dialogOnly, caption, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, samplingBlock, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
@@ -3266,6 +3435,22 @@
         entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? 'Completed stage retained'
           : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
         entry.status.title = entry.reason.textContent || entry.status.textContent;
+        if (surface) {
+          entry.caption.dataset.state = item.status;
+          const prior = previousOutput(item)
+            ? t(isGenerated(item) ? 'Previously encoded' : 'Possible previous output') : '';
+          entry.caption.textContent = item.status === 'ready'
+            ? [entry.length.textContent, meta?.height ? meta.height + 'p' : '', entry.size.textContent, prior].filter(Boolean).join('  ·  ')
+            : entry.reason.textContent || entry.status.textContent;
+          entry.caption.title = entry.caption.textContent;
+          if (studioReview() && !isRemux()) {
+            entry.name.removeAttribute('aria-haspopup');
+            entry.name.setAttribute('aria-controls', 'studio-source');
+          } else {
+            entry.name.setAttribute('aria-haspopup', 'dialog');
+            entry.name.setAttribute('aria-controls', 'file-details-dialog');
+          }
+        }
       }
     }
     const counts = { all: items.length, ready: items.filter(item => item.status === 'ready').length, attention: items.filter(item => attentionStatuses.has(item.status)).length,
@@ -3286,7 +3471,8 @@
     visible('preview-list', !previewCollapsed);
     byId('preview-collapse').setAttribute('aria-expanded', String(!previewCollapsed));
     put('preview-collapse', previewCollapsed ? t('Expand file list') : t('Collapse file list'));
-    visible('filter-empty', !counts[batchFilter]);
+    visible('filter-empty', !counts[batchFilter] || Boolean(studioReview() && searches.get(currentOperation())
+      && !items.some(matchesFilter)));
     visible('attention-warning', counts.attention > 0);
     const problems = [...attentionStatuses].map(status => {
       const count = items.filter(item => item.status === status).length;
@@ -3758,6 +3944,7 @@
     const editingSources = regularWorkspace && laneKeys.includes(activeWorkspace) && !hideSetup;
     const welcomesInput = editingSources && !inputFolder?.id && !hasFiles;
     const desktop = document.documentElement.dataset;
+    desktop.studio = String(Boolean(studioEnabled()));
     desktop.workspace = activeWorkspace;
     desktop.view = !foreground ? 'other' : busy && !checking && !intake ? 'monitor' : showResults ? 'results'
       : welcomesInput ? 'welcome' : ready || intake || applyingSettings ? 'review' : 'setup';
@@ -3781,7 +3968,8 @@
     visible('workbench-footer', editingSources && !busy);
     if (regularWorkspace) {
       const actions = byId('source-picker-actions');
-      if (actions.parentElement !== byId('source-heading-actions')) byId('source-heading-actions').append(actions);
+      const actionSlot = byId(studioEnabled() ? 'studio-input' : 'source-heading-actions');
+      if (actions.parentElement !== actionSlot) actionSlot.append(actions);
       visible('source-heading-actions', !welcomesInput);
       put('source-workspace-title', t(isRemux() ? 'Remux files' : 'Encode files'));
       put('workbench-footer-status', t(currentJobLabel()));
@@ -3797,6 +3985,9 @@
     const showBatchFiles = ready && (hasFiles || regularWorkspace) || (busy || showResults) && hasFiles || stalePreviewVisible;
     const liveRemux = regularWorkspace && isRemux() && ['running', 'cancelling'].includes(phase) && !remuxInspection;
     visible('batch-panel', (showBatchFiles || intake) && !liveEncode && !liveRemux && !returningToEncodeSetup);
+    const reviewing = Boolean(studioEnabled() && editingSources && !welcomesInput && !byId('batch-panel').hidden);
+    desktop.review = String(reviewing);
+    arrangeSurface(reviewing, ready);
     const inspectFirst = regularEncode && editingSources && !welcomesInput && byId('batch-panel').hidden;
     visible('inspect-sources', inspectFirst);
     const prepareActions = byId('encode-prepare-actions');
@@ -3956,6 +4147,11 @@
       : inputFolder?.path || t('No files or folder selected'));
     put('choose-input', t(sourceFiles ? 'Choose input folder' : inputFolder ? 'Change input folder' : 'Add folder'));
     put('choose-output', outputFolder ? t('Change output folder') : t('Choose output folder'));
+    if (studioEnabled()) {
+      put('choose-input', t(inputFolder ? 'Change' : 'Add folder'));
+      put('choose-output', t(outputFolder ? 'Change folder' : 'Choose output folder'));
+      byId('choose-input').title = t(inputFolder ? 'Change input folder' : 'Add folder');
+    }
     showFolder('output-path', outputFolder?.path || t('No folder selected'));
     for (const [role, folder] of [['input', inputFolder], ['output', outputFolder]]) {
       const unavailable = Boolean(folder && (!folder.id || folder.available === false));
@@ -4992,14 +5188,19 @@
     summary.setAttribute('aria-expanded', 'false');
     const targetId = help.getAttribute('data-help-target');
     const entry = { help, summary, panel, target: targetId ? byId(targetId) : null, pinned: false, pointerInside: false };
-    summary.addEventListener('pointerenter', () => { entry.pointerInside = true; showHelp(entry); });
+    // A settings refresh can slide a help button under a stationary
+    // pointer. A card should open only in response to deliberate input.
+    summary.addEventListener('pointerenter', () => { entry.pointerInside = true; if (!studioEnabled()) showHelp(entry); });
     summary.addEventListener('pointerleave', () => { entry.pointerInside = false; scheduleHelpClose(entry); });
-    summary.addEventListener('focusin', () => { if (!restoringHelpFocus) showHelp(entry); });
+    summary.addEventListener('focusin', () => { if (!restoringHelpFocus && !studioEnabled()) showHelp(entry); });
     summary.addEventListener('focusout', () => scheduleHelpClose(entry));
     summary.addEventListener('click', event => {
       event.preventDefault();
       if (activeHelp === entry && entry.pinned) closeHelp(true);
-      else { showHelp(entry); entry.pinned = true; }
+      else {
+        showHelp(entry); entry.pinned = true;
+        if (studioEnabled()) panel.focus();
+      }
     });
     summary.addEventListener('keydown', event => {
       if (event.key === 'ArrowDown') { event.preventDefault(); showHelp(entry); panel.focus(); }

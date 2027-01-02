@@ -175,5 +175,215 @@
       }
     });
   }
-  window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection });
+  // A single set of file-owned values is shared with File options. Only the
+  // editor can submit the range. The rail is a projection in microseconds,
+  // independent of the rounded time on a library row.
+  function cutEditor({ byId, t, exactSeconds, secondsText, duration, modify, apply, discard }) {
+    const panel = byId('studio-cut'), track = byId('cut-track');
+    const from = byId('cut-from'), to = byId('cut-to');
+    const start = byId('cut-start'), end = byId('cut-end');
+    const expand = byId('cut-expand');
+    const reset = byId('cut-full'), save = byId('cut-apply'), undo = byId('cut-discard');
+    let current = null;
+
+    function edit(field, value) {
+      if (current?.editable) modify(current.entry, field, value);
+    }
+    function move(event, field) {
+      if (!current?.editable || !current.limit) return;
+      const value = event.target.valueAsNumber;
+      if (!Number.isSafeInteger(value)) return;
+      const bounded = field === 'start' ? Math.min(value, current.right - 1) : Math.max(value, current.left + 1);
+      edit(field, secondsText(Math.max(0, Math.min(current.limit, bounded))));
+    }
+    function keyMove(event, field) {
+      const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1,
+        PageUp: 10, PageDown: -10 }[event.key];
+      if (!current?.editable || !current.limit || !direction) return;
+      event.preventDefault();
+      // One tenth of a second, Shift for a millisecond. Direct entry keeps
+      // microsecond precision. The last, fractional frame is reachable.
+      const value = event.target.valueAsNumber + direction * (event.shiftKey ? 1000 : 100000);
+      move({ target: { valueAsNumber: value } }, field);
+    }
+    for (const [field, input, slider] of [['start', start, from], ['end', end, to]]) {
+      slider.addEventListener('input', event => move(event, field));
+      slider.addEventListener('keydown', event => keyMove(event, field));
+      input.addEventListener('input', () => edit(field, input.value));
+    }
+    expand.addEventListener('click', () => {
+      const open = expand.getAttribute('aria-expanded') !== 'true';
+      expand.setAttribute('aria-expanded', String(open));
+      if (open) start.focus();
+    });
+    reset.addEventListener('click', () => edit('full'));
+    save.addEventListener('click', () => { if (current && !save.disabled) apply(current.entry); });
+    undo.addEventListener('click', () => { if (current && !undo.disabled) discard(current.entry); });
+    panel.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !undo.hidden && !undo.disabled) { event.preventDefault(); undo.click(); }
+      if (event.key === 'Enter' && [start, end].includes(event.target) && !save.hidden && !save.disabled) {
+        event.preventDefault(); save.click();
+      }
+    });
+
+    function draw({ entry, request, editable, canDiscard, audio, blocked }) {
+      panel.hidden = !request;
+      if (!request) { current = null; return; }
+      const controls = entry.operationControls, whole = controls.mode.value === 'full';
+      const limit = Number.isSafeInteger(entry.item.rangeLimitUs) && entry.item.rangeLimitUs > 0
+        ? entry.item.rangeLimitUs : null;
+      const changed = entry.operationEdits.has('range');
+      let left = 0, right = limit, problem = '';
+      if (!whole) {
+        try {
+          left = exactSeconds(controls.start.value, 'Start') ?? 0;
+          right = exactSeconds(controls.end.value, 'End') ?? limit;
+          if (!controls.start.value.trim() && !controls.end.value.trim()) problem = t('Enter at least one range boundary, or choose Full.');
+          else if (right !== null && right <= left) problem = t('Range end must be later than its start.');
+          else if (limit && (right > limit || left >= limit)) problem = t('Latest range end: {time} s.', { time: secondsText(limit) });
+        } catch (error) { problem = error.message; }
+      }
+      const fresh = current?.entry !== entry || current?.key !== entry.operationKey;
+      if (current?.entry !== entry) expand.setAttribute('aria-expanded', 'false');
+      current = { entry, limit, editable: editable && !blocked, left, right, key: entry.operationKey };
+      for (const [field, slider, input, value] of [['start', from, start, left], ['end', to, end, right]]) {
+        const exact = whole ? '' : controls[field].value;
+        if (fresh || input.value !== exact) input.value = exact;
+        input.placeholder = field === 'start' ? '0' : secondsText(limit) || t('source end');
+        input.disabled = !current.editable;
+        input.setAttribute('aria-invalid', String(Boolean(problem)));
+        slider.disabled = !current.editable || !limit || Boolean(problem);
+        slider.max = String(limit || 1);
+        slider.value = String(Math.min(limit || 1, value ?? 1));
+        slider.setAttribute('aria-valuetext', secondsText(value) + ' s');
+      }
+      track.hidden = !limit;
+      if (limit) {
+        track.style?.setProperty('--from', Math.min(100, left / limit * 100) + '%');
+        track.style?.setProperty('--to', Math.min(100, right / limit * 100) + '%');
+        if (from.style) from.style.zIndex = left > limit * .98 ? '2' : '';
+      }
+      const kept = right === null || problem ? '—' : duration((right - left) / 1e6)
+        + (secondsText(right - left).includes('.') ? '.' + secondsText(right - left).split('.')[1] : '');
+      byId('cut-caption').textContent = t(whole ? 'Full video' : 'Trim');
+      byId('cut-duration').textContent = kept;
+      byId('cut-limit').textContent = limit ? t('End excluded') : t('source end');
+      byId('cut-limit').title = limit ? t('Latest range end: {time} s.', { time: secondsText(limit) }) : '';
+      byId('cut-audio').textContent = audio;
+      reset.hidden = whole; reset.disabled = !current.editable;
+      save.hidden = undo.hidden = !changed;
+      save.disabled = !current.editable || Boolean(problem);
+      undo.disabled = !canDiscard;
+      const error = problem || (changed ? entry.operationNotice.textContent : '');
+      byId('cut-error').textContent = error;
+      byId('cut-error').hidden = !error;
+    }
+    return Object.freeze({ draw });
+  }
+
+  // The desktop uses the same controls, dialogs and IDs as the legacy
+  // renderer. Reparent once so keyboard order follows the reading order.
+  function setupSurface({ byId, t, duration, resultBytes, isolate, outputDimensions }) {
+    let mounted = false;
+    const attach = (slot, node) => { if (node.parentElement !== slot) slot.append(node); };
+    const write = (id, text) => {
+      const node = byId(id);
+      if (node.textContent !== text) node.textContent = text;
+    };
+    const show = (id, yes) => { byId(id).hidden = !yes; };
+    const join = parts => parts.filter(Boolean).join('  ·  ');
+    const leaf = path => path?.split(/[\\/]/).filter(Boolean).pop() || '';
+    const displayCodec = value => ({ h264: 'H.264', hevc: 'H.265' })[value] || value?.toUpperCase();
+    const numeric = value => Number.isFinite(value) && value > 0;
+    function facts(summary) {
+      if (!summary) return ['', ''];
+      const counts = summary.streamCounts || {};
+      const audio = counts.audio > 1 ? t('{count} audio tracks', { count: counts.audio })
+        : counts.audio === 1 ? ([summary.audioChannels === 2 ? t('Stereo') : summary.audioChannels === 1 ? t('Mono') : '',
+          displayCodec(summary.audioCodec)].filter(Boolean).join(' ') || t('1 audio track')) : t('No audio');
+      return [
+        join([isolate(duration(summary.durationSeconds)), numeric(summary.sizeBytes) && isolate(resultBytes(summary.sizeBytes)),
+          outputDimensions(summary), numeric(summary.frameRate) && isolate(Number(summary.frameRate.toFixed(3)) + ' fps')]),
+        join([displayCodec(summary.codec), summary.bitDepth && t('{depth}-bit', { depth: summary.bitDepth }), audio,
+          counts.subtitle > 0 && t(counts.subtitle === 1 ? '{count} subtitle' : '{count} subtitles', { count: counts.subtitle })])
+      ];
+    }
+
+    function arrange({ reviewing, encode, ready, menu }) {
+      if (!mounted) {
+        const panel = byId('setup-panel'), resolution = byId('workbench-resolution').parentElement;
+        const grid = resolution.parentElement;
+        const heading = byId('setup-heading').parentElement.parentElement;
+        byId('studio-dimensions').append(byId('workbench-resolution-geometry'));
+        byId('studio-limit').append(resolution);
+        grid.append(byId('toggle-encoder-settings'));
+        for (const id of ['archive-quick', 'av1-standard-quick']) heading.append(byId(id));
+        heading.append(byId('open-batch-options'));
+        const workspace = byId('workspace-encode');
+        workspace.insertBefore(byId('encode-batch-slot'), panel);
+        const selector = byId('studio-selection').parentElement;
+        const preview = byId('preview-list');
+        const list = byId('batch-panel');
+        list.insertBefore(byId('studio-counts'), preview.nextSibling || null);
+        list.insertBefore(byId('library-filters'), byId('studio-counts').nextSibling || null);
+        selector.insertBefore(byId('studio-selection'), selector.firstChild);
+        mounted = true;
+      }
+      attach(encode ? byId('studio-details') : byId('studio-tools'), byId('show-file-details'));
+      attach(byId('studio-footer'), byId('preview-actions'));
+      show('studio-settings', menu);
+      show('studio-footer', reviewing && ready);
+      show('studio-totals', reviewing && ready);
+      show('studio-search', reviewing);
+      show('studio-delivery', encode);
+      if (!reviewing || !encode) {
+        show('studio-cut', false); show('studio-source', false);
+      }
+    }
+
+    function describe({ entry, request, editable, defaults, pending, audioField, visibleAudio, device, edited }) {
+      show('studio-source', Boolean(entry));
+      const model = device?.name?.replace(/^NVIDIA (?:GeForce )?/i, '');
+      write('studio-device', join([model, edited && t('Edited')]));
+      show('studio-device', Boolean(model || edited));
+      byId('studio-device').title = join([device?.name, device?.driver]);
+      const audio = byId('studio-audio');
+      audio.value = defaults?.[audioField] || '';
+      audio.disabled = !editable || pending || !defaults;
+      write('studio-audio-label', t(audioField === 'rangeAudioPolicy' ? 'Audio · trim' : 'Audio · full'));
+      byId('studio-file-options').disabled = !request;
+      const name = leaf(entry?.item.outputName), dot = name.lastIndexOf('.');
+      write('studio-output', dot > 0 ? name.slice(0, dot) : name);
+      write('studio-extension', dot > 0 ? name.slice(dot) : '');
+      byId('studio-output').title = entry?.item.outputName || '';
+      write('studio-overrides', request?.origins?.audioPolicy === 'file' ? join([t('File override'), visibleAudio]) : '');
+      if (!entry) return;
+      const { item } = entry;
+      const [line1, line2] = facts(item.summary);
+      write('studio-name', leaf(item.name));
+      byId('studio-name').title = item.name;
+      write('studio-status', entry.status.textContent);
+      byId('studio-status').dataset.state = item.status;
+      write('studio-facts', line1);
+      write('studio-codecs', line2);
+      const problem = item.status !== 'ready' && entry.reason.textContent;
+      write('studio-reason', problem || '');
+      show('studio-reason', Boolean(problem));
+    }
+
+    function queue({ count, total, cuts, remux, target, output, needs, hidden }) {
+      write('batch-heading', t(total === 1 ? '1 source' : '{count} sources', { count: total }));
+      write('clear-selection', t('Clear'));
+      write('start-batch', t(remux ? count === 1 ? 'Remux 1 file' : 'Remux {count} files'
+        : count === 1 ? 'Encode 1 file' : 'Encode {count} files', { count }));
+      write('studio-queue', join([t('{count} selected', { count }),
+        cuts > 0 && t(cuts === 1 ? '1 trim' : '{count} trims', { count: cuts }),
+        hidden > 0 && t('{count} hidden', { count: hidden })]));
+      write('studio-plan', join([target, leaf(output), needs === 1 ? t('1 needs review') : needs > 0 && t('{count} need review', { count: needs })]));
+      byId('studio-plan').title = output || '';
+    }
+    return Object.freeze({ arrange, describe, queue, facts });
+  }
+
+  window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection, cutEditor, setupSurface });
 })();

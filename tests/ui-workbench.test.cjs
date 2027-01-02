@@ -3376,6 +3376,10 @@ for (const operation of ['encode', 'remux']) test('R06 Jobs live status announce
   assert.match(writes.at(-1).value, /Saved.*File 1 of 2/);
   h.update({ ...scope, revision: 8, items: [saved, { ...next, status: 'running' }], counts: { success: 1 }, progress: { fileId: first.id, stage: 'publication' } });
   assert.match(writes.at(-1).value, new RegExp(verb+'[.] File 2 of 2: Same name[.]mp4'), 'stale stage for the prior ID cannot label the next same-name item');
+  assert.equal(h.byId('monitor-count').textContent, 'File 2 of 2');
+  assert.equal(h.byId('phase-badge').textContent, verb);
+  assert.doesNotMatch(h.byId('active-job-summary').textContent, /Publishing|Saving|%/);
+  assert.equal(h.byId('eta').textContent, '—');
   h.update({ ...scope, revision: 9, phase: 'completed', items: [saved, { ...next, status: 'failed' }], counts: { success: 1, failed: 1 } });
   assert.match(writes.at(-1).value, /Some files failed.*1 succeeded.*1 failed/i);
   assert.equal(h.byId('cancel-bar').hidden, true);
@@ -5220,4 +5224,76 @@ test('The same-batch H.265 comparison never rewrites a cut or commits after the 
   h.update(state(5, 'ready', { items: [{ ...items[0], reasonCode: 'RANGE_ORIGIN_UNKNOWN' }] }));
   assert.equal(by('compare-edit').hidden, true);
   assert.match(by('studio-reason').textContent, /Full video/);
+});
+
+test('replay a filtered queue across saving, a late callback, checking, and cancellation without a document', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'ui/desktop.js'), 'utf8'), { window });
+  const { progressView, measurements } = window.encoderDesktop.batchModel;
+  const a = { id: 'a', name: 'take.mkv', status: 'running' };
+  const b = { ...a, id: 'b', status: 'pending' };
+  const other = { ...a, id: 'other', status: 'unsupported' };
+  const event = { stage: 'encoding', fileId: 'a', bytes: 524288, seconds: 10, duration: 40, percent: 25, etaSeconds: 30 };
+  const start = { phase: 'running', items: [other, b, a], queuedFileIds: ['a', 'b'], progress: event };
+  const saved = { ...a, status: 'success' };
+  const finishing = { ...start, progress: { ...event, stage: 'publication' } };
+  const next = { ...finishing, items: [other, { ...b, status: 'running' }, saved] };
+  const checking = { ...start, items: [other, { ...b, status: 'validating' }, saved],
+    progress: { ...event, fileId: 'b', stage: 'evidence-collection' } };
+  const events = [start, finishing, next, checking, { ...checking, phase: 'cancelling' }];
+  const before = plain(events);
+  const replay = events.map(e => progressView(e));
+  assert.deepEqual(replay.map(p => [p.item.id, p.position.index, p.position.total, p.percent, p.moving]), [
+    ['a', 1, 2, 25, true], ['a', 1, 2, null, false], ['b', 2, 2, null, true],
+    ['b', 2, 2, null, false], ['b', 2, 2, null, false],
+  ]);
+  assert.deepEqual(plain(replay[2].progress), {});
+  assert.equal(measurements(start, 'encode', event, false).estimate, 2097152);
+  assert.equal(measurements(start, 'remux', event, false).estimate, null);
+  assert.equal(measurements(start, 'encode', event, true).estimate, null);
+  assert.equal(progressView(start, true).percent, null);
+  assert.deepEqual(plain(events), before);
+});
+
+test('finished and reopened size totals use the same verified full files and refuse unsafe sums', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'ui/desktop.js'), 'utf8'), { window });
+  const { liveTotals, historyTotals } = window.encoderDesktop.batchModel;
+  const file = { status: 'success', outcome: 'saved', originalBytes: 10000000000, outputBytes: 3000000000, scope: 'full' };
+  const rows = [file, { ...file, scope: 'trim' }, { ...file, scope: 'unknown' }, { ...file, outcome: 'unknown' },
+    { ...file, outputBytes: null }, { ...file, status: 'failed' }, { ...file, outcome: 'saved-with-warning' }];
+  const items = rows.map(row => ({ ...row, summary: { sizeBytes: row.originalBytes },
+    outputDisposition: { bytes: row.outputBytes, published: row.status === 'success' } }));
+  items.push({ ...items[0], outputDisposition: { bytes: file.outputBytes, published: false } });
+  const totals = plain(historyTotals(rows));
+  assert.deepEqual(totals, { count: 2, original: 20000000000, output: 6000000000, available: true });
+  assert.deepEqual(plain(liveTotals(items, item => item.scope === 'full')), totals);
+  const overflow = historyTotals([file, { ...file, originalBytes: Number.MAX_SAFE_INTEGER }]);
+  assert.equal(overflow.available, false);
+  assert.equal(overflow.original, null);
+  assert.equal(overflow.output, null);
+});
+
+test('a primed audio clock cannot move video progress backwards at the first encoded frame', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'ui/desktop.js'), 'utf8'), { window });
+  const { progressView } = window.encoderDesktop.batchModel;
+  const row = { id: 'four-k', status: 'running' };
+  const base = { operation: 'encode', phase: 'running', items: [row], queuedFileIds: [row.id] };
+  // A short 30 fps NVENC job reported advancing AAC while no picture had
+  // been encoded yet, followed by one frame at 0.033x during initialization.
+  const check = (frame, seconds, etaSeconds, percent, ended = false) => {
+    const progress = { fileId: row.id, stage: 'encoding', frame, seconds, etaSeconds, percent, ended, bytes: 1498, speed: 0.033 };
+    const state = progressView({ ...base, progress });
+    assert.equal(progress.etaSeconds, etaSeconds);
+    assert.equal(state.progress.bytes, 1498);
+    return [state.percent, state.progress.seconds, state.progress.etaSeconds];
+  };
+  assert.deepEqual(check(0, 0.405333, 1.49, 25.33), [null, null, null]);
+  assert.deepEqual(check(1, 0.033333, 47.47, 2.08), [2.08, 0.033333, null]);
+  assert.deepEqual(check(12, 0.4, 4.54, 25), [25, 0.4, null]);
+  assert.deepEqual(check(36, 1.2, 0.41, 75), [75, 1.2, 0.41]);
+  assert.deepEqual(check(15, 0.5, 0, 99, true), [99, 0.5, 0]);
+  const copy = { fileId: row.id, stage: 'remuxing', frame: 0, seconds: 0.41, etaSeconds: 1, percent: 25 };
+  assert.equal(progressView({ ...base, operation: 'remux', progress: copy }).progress, copy);
 });

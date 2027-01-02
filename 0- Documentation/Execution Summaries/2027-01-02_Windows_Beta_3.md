@@ -231,6 +231,14 @@ The current app import scan found a 34-file cycle. The composition root now bind
 
 The production store rejects permits from a second planner even for the identical forecast. A genuine Remux reservation is valid for its own work but cannot authorize an Encode subtitle, AAC or chapter carrier. The admission, free-space, counter, lease and save logic stayed in the filesystem module. All 250 affected checks passed, including the mutation controls, cancellations, long OBS preparation and disk failures. Seven source inventory, locale and privacy checks passed separately. Local records are `modules-start`, `modules-storage`, `capacity1` and `capacity-inventory`.
 
+## Match the visible job to the file actually running
+
+The [previous checkpoint passed both hosted platforms](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53253195032). Two transition checks then reproduced the monitor showing file 1 saving while the live announcement correctly identified file 2. A separate three-save Windows AV1 run found a 1.6 s clip at 25.33% with zero pictures. The first encoded frame took it back to 2.08% with an estimated 47 seconds remaining.
+
+The desktop batch model now resolves the running file by ID and queue position, ignores another file's late progress, waits for video before using the audio clock and waits through the first frame and first media second before estimating the time left. This applies to Encode. Remux keeps its own clock. Job cards and the monitor share the same readings. The result and History views use a single full-file comparison. They exclude trims, unknown scope, unsafe sums and unconfirmed sizes.
+
+The real desktop trace replayed without a window. The first 38 events contained three premature estimates. In the corrected trace of 39 updates, all three premature estimates stayed hidden, eight later estimates stayed available and all three saves showed validation separately. Both batches reported 23.1 MB to 21.6 MB, 1.5 MB saved, three successes and one blocked two-video-track input. The editor never covered the live monitor. Local evidence includes the failing `monitor-stale-control` and `startup-eta-control`, then `monitor-desktop1`, `monitor-desktop2` and 238 passing affected tests in `monitor-all`.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

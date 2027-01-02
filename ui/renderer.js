@@ -24,15 +24,18 @@
   };
   const jobStageLabels = { encoding: 'Encoding', remuxing: 'Remuxing', 'encoder-input-check': 'Checking encoder input',
     'evidence-collection': 'Checking preservation', 'output-validation': 'Validating output', 'source-check': 'Checking source', publication: 'Publishing output' };
-  const processingStages = new Set(['encoder-input-check', 'evidence-collection', 'output-validation', 'source-check', 'publication']);
+  const { filePosition, estimatedOutputBytes, progressView, measurements, measuredFileSizes, liveTotals, historyTotals } = window.encoderDesktop.batchModel;
   const currentOperation = () => aggregateSnapshot ? displayedOperation : snapshot.operation || snapshot.operationDraft?.operation || 'encode';
   const isRemux = () => currentOperation() === 'remux';
   const operationName = () => laneName(currentOperation());
-  const currentJobLabel = () => cancelPending ? 'Cancelling'
-    : snapshot.phase === 'preparing' && snapshot.preparation?.updatingSettings ? 'Applying settings…' : snapshot.phase === 'running'
-    ? snapshot.progress?.stage === 'encoding' && isRemux() ? 'Remuxing'
-      : jobStageLabels[snapshot.progress?.stage] || (isRemux() ? 'Remuxing' : phaseLabels.running)
-    : phaseLabels[snapshot.phase] || 'Current operation';
+  function stageLabel(view, lane, projected) {
+    if (view.phase === 'preparing' && view.preparation?.updatingSettings) return 'Applying settings…';
+    if (view.phase !== 'running') return phaseLabels[view.phase] || 'Current operation';
+    const stage = projected.progress.stage;
+    if (stage === 'encoding' && lane === 'remux') return 'Remuxing';
+    return jobStageLabels[stage] || (projected.processing ? 'Processing' : lane === 'remux' ? 'Remuxing' : 'Encoding');
+  }
+  const currentJobLabel = () => cancelPending ? 'Cancelling' : stageLabel(snapshot, currentOperation(), progressView(snapshot));
   let capabilities = null;
   let developerPreview = null, developerSessionClosed = false, ordinaryRecovery = null, developerSessionChoices = null;
   let nativeState = null;
@@ -3739,13 +3742,6 @@
     return t('Batch complete');
   }
 
-  function filePosition(view, item) {
-    if (!item) return null;
-    const ids = ['running', 'cancelling'].includes(view.phase) && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
-    const index = ids.indexOf(item.id);
-    return index >= 0 ? { index: index + 1, total: ids.length } : null;
-  }
-
   function renderJobAnnouncement(error, reviewActivity, counts) {
     // One persistent live region receives only authoritative semantic changes.
     // Neither visual progress nor the visibility of the Jobs/Cancel panels
@@ -3817,13 +3813,6 @@
     return `${amount} ${sizeUnits[level]}`;
   }
 
-  function measuredFileSizes(item) {
-    const original = item.summary?.sizeBytes, output = item.outputDisposition?.bytes;
-    return item.status === 'success' && item.outputDisposition?.published === true && hasSize(original) && hasSize(output)
-      ? { original, output }
-      : null;
-  }
-
   function isComparableFullFile(item) {
     return isRemux() || draftFiles.get(item.id)?.request?.range === null;
   }
@@ -3848,14 +3837,12 @@
       visible('result-size-basis', false);
       return;
     }
-    const records = (snapshot.items || []).filter(isComparableFullFile).map(measuredFileSizes).filter(Boolean);
-    const original = records.reduce((sum, row) => sum + row.original, 0), output = records.reduce((sum, row) => sum + row.output, 0);
-    const available = terminal && hasSize(original) && hasSize(output);
+    const { count, original, output, available } = liveTotals(snapshot.items || [], isComparableFullFile);
     visible('result-size-summary', available);
     visible('result-size-basis', available);
-    if (surface && records.length !== snapshot.items.length && records.length !== (snapshot.items || []).filter(item => item.status === 'success').length) {
+    if (surface && count !== snapshot.items.length && count !== (snapshot.items || []).filter(item => item.status === 'success').length) {
       visible('result-scope', true);
-      put('result-scope', t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: records.length }));
+      put('result-scope', t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: count }));
     }
     if (!available) return;
     put('result-original-size', resultBytes(original));
@@ -3863,17 +3850,9 @@
     const change = measuredChange(original, output);
     put('result-size-change', change.label);
     byId('result-size-change').dataset.sizeDirection = change.kind;
-    put('result-size-basis', records.length === 1
+    put('result-size-basis', count === 1
       ? t('1 comparable full file. Skipped, failed, trimmed, and unmeasured results are excluded.')
-      : t('{count} comparable full files. Skipped, failed, trimmed, and unmeasured results are excluded.', { count: records.length }));
-  }
-
-  function estimatedOutputBytes(progress) {
-    if (progress.stage !== 'encoding' || !hasSize(progress.bytes)
-      || !finite(progress.seconds) || progress.seconds < 2
-      || !finite(progress.duration) || progress.duration < progress.seconds) return null;
-    const estimate = Math.round(progress.bytes * progress.duration / progress.seconds);
-    return hasSize(estimate) ? estimate : null;
+      : t('{count} comparable full files. Skipped, failed, trimmed, and unmeasured results are excluded.', { count }));
   }
 
   const operationCards = new Map();
@@ -3883,14 +3862,7 @@
   }
 
   function liveMeasurements(view, lane, progress, processing = false) {
-    const active = view.phase === 'running' && !processing;
-    const estimating = active && (progress.stage === 'encoding' || !progress.stage && lane === 'encode');
-    // The first Matroska update may contain only the header. Do not
-    // extrapolate it into a final video size before media starts to flush.
-    const estimate = progress.bytes >= 256 * 1024 ? estimatedOutputBytes(progress) : null;
-    const remaining = progress.etaSeconds;
-    const durationUnknown = finite(progress.seconds) && progress.seconds >= 2
-      && (!finite(progress.duration) || progress.duration <= 0);
+    const { active, estimating, estimate, remaining, durationUnknown } = measurements(view, lane, progress, processing);
     const speed = active && finite(progress.speed) && progress.speed > 0
       ? `${progress.speed.toFixed(2)}×` : active ? t('Calculating…') : '—';
     return {
@@ -3910,8 +3882,8 @@
     const view = aggregateSnapshot.workspaces[lane];
     if (view.phase === 'preparing' && view.preparation?.updatingSettings) return t('Applying settings…');
     if (view.phase !== 'running') return t(phaseLabels[view.phase] || 'Current operation');
-    const progress = view.progress || {};
-    const { speed, elapsed } = liveMeasurements(view, lane, progress, processingStages.has(progress.stage));
+    const { progress, processing } = progressView(view, operationViews.get(lane)?.cancelPending);
+    const { speed, elapsed } = liveMeasurements(view, lane, progress, processing);
     return [t('Speed {value}', { value: isolate(speed) }), t('Batch elapsed {value}', { value: elapsed })].join(' · ');
   }
 
@@ -3924,7 +3896,7 @@
     if (waiting) putStatusChange('peer-check-note', t('You can save Encode settings now. Batch edits and Start wait until Remux finishes checking files.'));
     if (peer) {
       const view = aggregateSnapshot.workspaces[peer];
-      const file = view.items?.find(item => item.id === view.progress?.fileId)?.name || '';
+      const file = progressView(view).item?.name || '';
       put('peer-operation-name', [laneName(peer), file ? isolate(file) : ''].filter(Boolean).join(' · '));
       put('peer-operation-metrics', laneMetricText(peer));
       put('view-peer-operation', t('View {operation}', { operation: laneName(peer) }));
@@ -3965,19 +3937,16 @@
       }
       const view = aggregateSnapshot.workspaces[lane];
       const active = laneBusy(lane);
-      const progress = view.progress || {};
-      const moving = view.phase === 'running' && !processingStages.has(progress.stage);
-      const focused = view.items?.find(item => item.id === progress.fileId)
-        || view.items?.find(item => ['running', 'validating', 'pending'].includes(item.status));
-      const position = filePosition(view, focused);
-      const measuredPercent = moving && finite(progress.percent);
-      const stage = view.phase === 'preparing' && view.preparation?.updatingSettings ? 'Applying settings…' : view.phase === 'running'
-        ? jobStageLabels[progress.stage] || (lane === 'remux' ? 'Remuxing' : 'Encoding') : phaseLabels[view.phase];
+      const stopping = lane === displayedOperation ? cancelPending : Boolean(operationViews.get(lane)?.cancelPending);
+      const projected = progressView(view, stopping);
+      const { progress, moving, item: focused, position, percent } = projected;
+      const measuredPercent = moving && percent !== null;
+      const stage = stopping ? 'Cancelling' : stageLabel(view, lane, projected);
       card.title.dir = 'auto';
       card.title.textContent = active && focused ? focused.name : laneName(lane);
       card.status.textContent = [
         active && focused ? laneName(lane) : '', t(stage || 'Current operation'),
-        measuredPercent ? Math.min(100, Math.max(0, progress.percent)).toFixed(1) + '%' : '',
+        measuredPercent ? percent.toFixed(1) + '%' : '',
         position ? t('File {index} of {total}', position) : '',
       ].filter(Boolean).join(' · ');
       if (studioEnabled() && !active && view.phase === 'idle') {
@@ -3993,7 +3962,7 @@
       card.facts.hidden = view.phase !== 'running';
       card.progress.hidden = !active;
       card.progress.setAttribute('aria-label', card.status.textContent);
-      if (measuredPercent) card.progress.value = Math.min(100, Math.max(0, progress.percent));
+      if (measuredPercent) card.progress.value = percent;
       else card.progress.removeAttribute('value');
       const values = liveMeasurements(view, lane, progress, !moving);
       for (const [key, metric] of card.metrics) {
@@ -4003,7 +3972,7 @@
       card.open.textContent = t('View {operation}', { operation: laneName(lane) });
       card.cancel.textContent = t('Cancel {operation}', { operation: laneName(lane) });
       card.cancel.hidden = !laneBusy(lane);
-      card.cancel.disabled = !view.batchId || view.phase === 'cancelling' || (lane === displayedOperation ? cancelPending : Boolean(operationViews.get(lane)?.cancelPending));
+      card.cancel.disabled = !view.batchId || view.phase === 'cancelling' || stopping;
     }
   }
 
@@ -4083,18 +4052,12 @@
   }
 
   function renderTelemetry() {
-    const preparing = snapshot.phase === 'preparing' || (snapshot.phase === 'cancelling' && snapshot.preparation);
     const preparation = snapshot.preparation || {};
-    const progress = cancelPending || snapshot.phase === 'cancelling' ? {} : preparing ? { fileId: preparation.fileId, percent: preparation.total > 0 ? preparation.resolved / preparation.total * 100 : null } : snapshot.progress || {};
-    const items = snapshot.items || [];
-    const item = items.find(entry => entry.id === progress.fileId)
-      || items.find(entry => ['running', 'validating'].includes(entry.status))
-      || (['preparing', 'running'].includes(snapshot.phase) ? items.find(entry => entry.status === 'pending') : null);
+    const { item, position, progress, processing, preparing, percent } = progressView(snapshot, cancelPending);
     renderMonitorFile(item, preparing);
     byId('current-file').dir = 'auto';
     byId('current-file').title = item?.name || '';
     put('current-file', item?.name || (snapshot.phase === 'checking' ? t('Testing available encoders…') : snapshot.phase === 'preparing' ? t('Inspecting input media…') : t('Waiting for the current operation to settle…')));
-    const position = filePosition(snapshot, item);
     // Inspection is concurrent. A file's list index is unrelated to the
     // number already checked, especially when adding earlier outputs.
     put('monitor-count', preparing && aggregateSnapshot
@@ -4103,21 +4066,21 @@
       : position ? t('File {index} of {total}', position) : '');
     // Post-encode work is indeterminate. Never keep a stale encoding percent,
     // speed or ETA visible as though probing/publication were still an encode.
-    const processing = cancelPending || snapshot.phase === 'cancelling' || (!preparing && processingStages.has(progress.stage));
-    const hasPercent = !processing && finite(progress.percent);
-    if (hasPercent) byId('encode-progress').value = Math.min(100, Math.max(0, progress.percent));
-    else byId('encode-progress').removeAttribute('value');
-    if (hasPercent) byId('active-job-progress').value = Math.min(100, Math.max(0, progress.percent));
-    else byId('active-job-progress').removeAttribute('value');
+    const hasPercent = percent !== null;
+    const percentText = hasPercent ? percent.toFixed(1) + '%' : '';
+    for (const id of ['encode-progress', 'active-job-progress']) {
+      if (hasPercent) byId(id).value = percent;
+      else byId(id).removeAttribute('value');
+    }
     const checkedFrames = checkedRemuxFrames(progress);
     const activeStage = checkedFrames ? t('Checking video timing') : t(currentJobLabel());
     for (const progressId of ['encode-progress', 'active-job-progress']) {
       byId(progressId).setAttribute('aria-label', t('{stage} progress', { stage: activeStage }));
-      byId(progressId).setAttribute('aria-valuetext', checkedFrames || (hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : t('{stage}; progress is indeterminate', { stage: activeStage })));
+      byId(progressId).setAttribute('aria-valuetext', checkedFrames || (hasPercent ? percentText : t('{stage}; progress is indeterminate', { stage: activeStage })));
     }
-    put('active-job-summary', [activeStage, checkedFrames, item?.name ? isolate(item.name) : '', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : '',
+    put('active-job-summary', [activeStage, checkedFrames, item?.name ? isolate(item.name) : '', percentText,
       preparing && preparation.total ? t('{resolved} of {total} files inspected · {reused} reused', { resolved: preparation.resolved, total: preparation.total, reused: preparation.reused || 0 }) : ''].filter(Boolean).join(' · '));
-    put('percent', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : processing ? t('Processing') : t('In progress'));
+    put('percent', hasPercent ? percentText : processing ? t('Processing') : t('In progress'));
     put('progress-label', snapshot.phase === 'preparing' ? t('Inspecting media') : snapshot.phase === 'checking' ? t('Checking encoders') : processing ? activeStage : isRemux() ? t('Remux progress') : t('Encoding progress'));
     put('monitor-heading', preparing ? t('Inspecting recordings') : isRemux() ? t('Remux monitor') : t('Encoding monitor'));
     visible('inspection-details', preparing);
@@ -4198,7 +4161,7 @@
       activity = p ? t('Checking {total} recordings · {resolved} resolved · {reused} reused · {active} inspecting', p) : t('Preparing inspection and checking output names…');
     }
     else if (phase === 'cancelling') activity = t('Waiting for the active process to exit and temporary files to be cleaned up.');
-    else if (phase === 'running') activity = processingStages.has(snapshot.progress?.stage)
+    else if (phase === 'running') activity = progressView(snapshot).processing
       ? t('{stage}. The job is still active; cancellation and Jobs remain available.', { stage: t(currentJobLabel()) })
       : t(isRemux() ? 'Remuxing locally. Each completed output is verified before it is saved.' : 'Encoding locally. Each completed output is verified before it is saved.');
     else if (viewPendingCommands()) activity = t('Working…');
@@ -4709,20 +4672,17 @@
         : 'This batch ended without a complete saved result.'));
       return;
     }
-    const comparable = result.rows.filter(row => row.status === 'success' && row.scope === 'full' && row.outcome !== 'unknown'
-      && hasSize(row.originalBytes) && hasSize(row.outputBytes));
-    const before = comparable.reduce((total, row) => total + row.originalBytes, 0);
-    const after = comparable.reduce((total, row) => total + row.outputBytes, 0);
+    const { count, original: before, output: after, available } = historyTotals(result.rows);
     visible('saved-batch-metrics', true);
-    byId('saved-batch-metrics').dataset.sizes = String(Boolean(comparable.length));
+    byId('saved-batch-metrics').dataset.sizes = String(available);
     byId('saved-batch-detail').dataset.review = String(Boolean(result.reviewCount || result.counts.failed));
     put('saved-batch-time', duration(result.elapsedSeconds));
     put('saved-batch-original', hasSize(before) ? resultBytes(before) : '—');
     put('saved-batch-output', hasSize(after) ? resultBytes(after) : '—');
     put('saved-batch-change', hasSize(before) && hasSize(after) ? measuredChange(before, after).label : '—');
     put('saved-batch-basis', [batchResultCounts(result.counts),
-      comparable.length && comparable.length !== result.rows.length
-        ? t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: comparable.length })
+      count && count !== result.rows.length
+        ? t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: count })
         : ''].filter(Boolean).join(' · '));
     put('saved-batch-output-notice', result.rows.some(row => row.status === 'success' && row.outputName && !row.outputAccess)
       ? t('Open output is available only while this app session holds the verified file access.') : '');

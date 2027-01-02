@@ -3,6 +3,105 @@
 // Local, disposable view state. Only the renderer adapter can request a
 // canonical recipe or commit an edit. No paths, process handles or raw IPC.
 (() => {
+  // Replayable projections of one service lane. Keys come from main, never
+  // from a displayed filename, focus, filter, or a row's screen position.
+  const batchModel = (() => {
+    const finite = Number.isFinite;
+    const hasSize = value => Number.isSafeInteger(value) && value > 0;
+    const checking = new Set(['encoder-input-check', 'evidence-collection', 'output-validation', 'source-check', 'publication']);
+    const working = entry => entry && (entry.status === 'running' || entry.status === 'validating');
+
+    function filePosition(view, item) {
+      if (!item) return null;
+      const ids = ['running', 'cancelling'].includes(view.phase) && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
+      const index = ids.indexOf(item.id);
+      return index >= 0 ? { index: index + 1, total: ids.length } : null;
+    }
+
+    function estimatedOutputBytes(progress) {
+      if (progress.stage !== 'encoding' || !hasSize(progress.bytes)
+        || !finite(progress.seconds) || progress.seconds < 2
+        || !finite(progress.duration) || progress.duration < progress.seconds) return null;
+      const estimate = Math.round(progress.bytes * progress.duration / progress.seconds);
+      return hasSize(estimate) ? estimate : null;
+    }
+
+    function progressView(view, stopping = false) {
+      const { phase, items = [], preparation, progress: event } = view;
+      const preparing = phase === 'preparing' || (phase === 'cancelling' && Boolean(preparation));
+      const cancelling = stopping || phase === 'cancelling';
+      const running = phase === 'running';
+      const fileId = preparing ? preparation?.fileId : event?.fileId;
+      const reported = fileId ? items.find(row => row.id === fileId) : null;
+      const active = !preparing && (running || cancelling) && (working(reported) ? reported : items.find(working));
+      // A final update for file A can arrive alongside the first running
+      // snapshot for B. Do not assign A's position, ETA or phase to B.
+      const stale = active && fileId && fileId !== active.id;
+      const item = active || reported || ((running || preparing) && items.find(row => row.status === 'pending')) || null;
+      let progress = {};
+      if (!cancelling && preparing && preparation) {
+        progress = { fileId, percent: preparation.total > 0 ? preparation.resolved / preparation.total * 100 : null };
+      } else if (!cancelling && running && !stale && event) {
+        progress = event;
+        // A leading audio packet can advance FFmpeg's time before the first
+        // picture, then jump back. Keep bytes, hide the premature clock and
+        // give the encoder one media second to warm up before showing ETA.
+        if (event.stage === 'encoding' && view.operation !== 'remux' && !event.ended
+            && Number.isSafeInteger(event.frame) && event.frame >= 0) {
+          if (!event.frame) progress = { ...event, seconds: null, percent: null, fps: null, speed: null, etaSeconds: null };
+          else if (event.frame === 1 || event.seconds < 1) progress = { ...event, etaSeconds: null };
+        }
+      }
+      const processing = cancelling || checking.has(progress.stage) || (running && active?.status === 'validating');
+      const moving = running && !processing;
+      const percent = !processing && finite(progress.percent) ? Math.min(100, Math.max(0, progress.percent)) : null;
+      const position = filePosition(view, item);
+      return { item, position, progress, preparing, processing, moving, percent };
+    }
+
+    function measurements(view, lane, progress, processing) {
+      const active = view.phase === 'running' && !processing;
+      // Matroska may report only a header until some packets have flushed.
+      const estimating = active && lane === 'encode' && (!progress.stage || progress.stage === 'encoding');
+      const estimate = estimating && progress.bytes >= 256 * 1024 ? estimatedOutputBytes(progress) : null;
+      const remaining = progress.etaSeconds;
+      const durationUnknown = finite(progress.seconds) && progress.seconds >= 2
+        && (!finite(progress.duration) || progress.duration <= 0);
+      return { active, estimating, estimate, remaining, durationUnknown };
+    }
+
+    function measuredFileSizes(item) {
+      const original = item.summary?.sizeBytes, output = item.outputDisposition?.bytes;
+      return item.status === 'success' && item.outputDisposition?.published === true && item.outcome !== 'unknown'
+        && hasSize(original) && hasSize(output) ? { original, output } : null;
+    }
+
+    // Use the same denominator on the completion screen and after reopening
+    // History. Unknown scope and trimmed media cannot count as compression.
+    function fullFileTotals(rows, isFull, sizes) {
+      let count = 0, original = 0, output = 0;
+      for (const row of rows) {
+        if (row.status !== 'success' || row.outcome === 'unknown' || !isFull(row)) continue;
+        const pair = sizes(row);
+        if (!hasSize(pair?.original) || !hasSize(pair.output)) continue;
+        original += pair.original;
+        output += pair.output;
+        count++;
+      }
+      const available = hasSize(original) && hasSize(output);
+      return { count, original: available ? original : null, output: available ? output : null, available };
+    }
+
+    function historyTotals(rows) {
+      return fullFileTotals(rows, row => row.scope === 'full',
+        row => ({ original: row.originalBytes, output: row.outputBytes }));
+    }
+
+    const liveTotals = (rows, isFull) => fullFileTotals(rows, isFull, measuredFileSizes);
+    return Object.freeze({ filePosition, estimatedOutputBytes, progressView, measurements,
+      measuredFileSizes, liveTotals, historyTotals });
+  })();
+
   function expertEditor({ byId, t, isolate, describe, current, commit, close }) {
     const preset = byId('expert-preset'), quality = byId('expert-quality');
     const slider = byId('expert-slider');
@@ -472,5 +571,5 @@
     return Object.freeze({ arrange, describe, queue, facts, monitor, results, remuxFile, leaf });
   }
 
-  window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection, cutEditor, setupSurface });
+  window.encoderDesktop = Object.freeze({ batchModel, expertEditor, sourceSelection, cutEditor, setupSurface });
 })();

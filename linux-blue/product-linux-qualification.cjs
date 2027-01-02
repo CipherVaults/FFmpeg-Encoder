@@ -577,8 +577,8 @@ const SOURCE_PINS = {
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 363779,
-    "sha256": "9164b774f67895ad5f356ff96f2a1764e91e130e99cb5c39192e2b41cbdf9e59"
+    "bytes": 360397,
+    "sha256": "409aa86a0d97c57821f0c079644f32c460970f82edde01d0c42fe47fe7ce1a54"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -837,8 +837,8 @@ const SOURCE_PINS = {
     "sha256": "591da50369adcd6992a8b80b5d1b5dae2e0859785380d84ab29146e209079bad"
   },
   "ui/desktop.js": {
-    "bytes": 25644,
-    "sha256": "a94ab8137490b611946dc4152fe9969a085099ac5261d06c176d188c94d5b059"
+    "bytes": 31390,
+    "sha256": "d60a981ccf1093f5cef462bc4646b337464e5b534797da997605552d631eeb99"
   },
   "src/resolution-limits.cjs": {
     "bytes": 776,

@@ -8,6 +8,8 @@ const ASSETS = new Map([
   ['app://encoder/styles.css', { name: 'styles.css', type: 'text/css; charset=utf-8' }],
   ['app://encoder/locale-catalog.js', { name: 'locale-catalog.js', type: 'text/javascript; charset=utf-8' }],
   ['app://encoder/locale.js', { name: 'locale.js', type: 'text/javascript; charset=utf-8' }],
+  ['app://encoder/desktop.js', { name: 'desktop.js', type: 'text/javascript; charset=utf-8' }],
+  ['app://encoder/desktop.css', { name: 'desktop.css', type: 'text/css; charset=utf-8' }],
   ['app://encoder/renderer.js', { name: 'renderer.js', type: 'text/javascript; charset=utf-8' }],
 ]);
 

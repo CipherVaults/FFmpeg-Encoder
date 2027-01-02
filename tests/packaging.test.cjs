@@ -18,7 +18,7 @@ const iconFiles = [
   'assets/app-icon/LICENSE.txt', 'assets/app-icon/PROVENANCE.md',
   'assets/app-icon/app-icon-256.png', 'assets/app-icon/app-icon.ico', 'assets/app-icon/app-icon.svg',
 ].sort();
-const candidateUiFiles = ['ui/locale-catalog.js', 'ui/locale.js'];
+const candidateUiFiles = ['ui/locale-catalog.js', 'ui/locale.js', 'ui/desktop.js', 'ui/desktop.css'];
 const candidate = { version: '0.7.0-alpha.1', devDependencies: { electron: '44.7.0' } };
 const legacy = { version: '0.6.0', devDependencies: { electron: '44.2.0' } };
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');

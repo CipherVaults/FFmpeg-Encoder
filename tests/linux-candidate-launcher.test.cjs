@@ -31,7 +31,28 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
 
   // Reverse the reviewed additions to recover 63fa3c4, then reverse its
   // CLI/helper substitution to recover the CP144 historical boundaries.
+  // The audio timing, long OBS and Windows desktop additions must also
+  // reproduce the preceding package topology and active pin boundary.
+  const desktopAdditions=[
+    'src/remux-obs-mp4-clock.cjs',
+    'src/remux-obs-mp4.cjs',
+    'src/remux-obs-bounded-clock.cjs',
+    'src/remux-obs-held-packets.cjs',
+    'src/remux-obs-long-preparation.cjs',
+    'src/remux-obs-paged-mp4.cjs',
+    'src/remux-obs-paged-presentation.cjs',
+    'src/remux-obs-paged-source.cjs',
+    'src/remux-obs-paged-tail.cjs',
+    'src/remux-obs-source-index.cjs',
+    'src/remux-obs-paged-cue-index.cjs',
+    'src/remux-obs-paged-cue-inventory.cjs',
+    'src/windows-workspace.cjs',
+    'src/nvidia-archive.cjs',
+    'ui/desktop.css',
+    'ui/desktop.js',
+  ];
   const packageAdditions=[
+    ...desktopAdditions,
     'src/batch-result-history.cjs',
     'src/encode-resolve-color.cjs',
     'src/language-settings.cjs',
@@ -64,8 +85,8 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     'ui/locale.js',
   ];
   const pinAdditions=[...packageAdditions, 'src/operation-chapters.cjs', 'src/operation-packet-range.cjs', 'ui/index.html', 'ui/styles.css'];
-  assert.equal(plan.files.filter(row=>row.group==='application').length,205);
-  assert.equal(plan.files.length,306);
+  assert.equal(plan.files.filter(row=>row.group==='application').length,221);
+  assert.equal(plan.files.length,322);
   const historical='scripts/v07-sdr-flac-range-calibration.cjs';
   const helper='linux-blue/flac-timing-qualification.cjs';
   const historicalTarget='electron/resources/app/'+historical;
@@ -79,7 +100,9 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     const {root,source,group}=rows.get(target);
     return [root,source,target,group];
   });
-  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'5215ff630b266422fa9b01e8d820c9e9e4492d09bb09ea2724a50eb12508e25b',
+  const beforeDesktop=new Map([...rowsByTarget].filter(([,row])=>!desktopAdditions.includes(row.source)));
+  assert.equal(digest(JSON.stringify(topology(beforeDesktop))),'5215ff630b266422fa9b01e8d820c9e9e4492d09bb09ea2724a50eb12508e25b');
+  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'d4c6d5c523d9975ef2cec95edafb38af91744000b4e8a830353f1dcb25382832',
     'reviewed current inert package topology changed');
   const successorRows=new Map(rowsByTarget);
   for(const source of packageAdditions){
@@ -102,7 +125,7 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   const qualificationFile=require.resolve('../linux-blue/product-linux-qualification.cjs');
   const qualification=require(qualificationFile);
   assert.deepEqual(qualification.verifyProductSources(),{
-    scope:'reviewed-product-source-closure-only',files:192,usableForEncoding:false,
+    scope:'reviewed-product-source-closure-only',files:208,usableForEncoding:false,
   });
   const declaration=(await fs.readFile(qualificationFile,'utf8')).match(/const SOURCE_PINS = (\{[\s\S]*?\n\});/);
   assert.ok(declaration,'reviewed active source pin declaration missing');
@@ -113,7 +136,8 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   assert.deepEqual(pins[helper],{bytes:helperBytes.length,sha256:digest(helperBytes)});
   assert.deepEqual(helperRow,{root:'source',source:helper,target:helperTarget,group:'application',...pins[helper]});
   const activePaths=Object.keys(pins).sort();
-  assert.equal(digest(JSON.stringify(activePaths)),'dd21d97bd7d09578726ef4286267e9f057f6d0757bfe382b11e2446f291c95e9',
+  assert.equal(digest(JSON.stringify(activePaths.filter(source=>!desktopAdditions.includes(source)))),'dd21d97bd7d09578726ef4286267e9f057f6d0757bfe382b11e2446f291c95e9');
+  assert.equal(digest(JSON.stringify(activePaths)),'f1afad74e90a893e969022031bc8597b6a9ffacb726762542fa1ea647825a07a',
     'reviewed current active product paths changed');
   for(const source of pinAdditions) assert.ok(Object.hasOwn(pins,source),source);
   const successorPaths=activePaths.filter(source=>!pinAdditions.includes(source));

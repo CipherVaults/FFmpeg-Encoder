@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
-const renderer = fs.readFileSync(path.join(root, 'ui/renderer.js'), 'utf8').replace(/\r\n/g, '\n');
+const renderer = ['ui/desktop.js', 'ui/renderer.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
 

@@ -156,7 +156,7 @@ test('read-only inspector independently checks the portable report and every rea
   assert.equal(JSON.parse(raw).version, '0.7.0-beta.2');
   assert.notEqual(sha(raw), productionPins['package.json'], 'The older Resolve seal must stay closed for Beta 2.');
   const names = ['main.js','preload.js','package.json','ui/index.html','ui/renderer.js','ui/styles.css',
-    'ui/locale.js','ui/locale-catalog.js','assets/app-icon/app-icon.ico','assets/app-icon/app-icon-256.png',
+    'ui/locale.js','ui/locale-catalog.js','ui/desktop.js','ui/desktop.css','assets/app-icon/app-icon.ico','assets/app-icon/app-icon-256.png',
     'assets/app-icon/app-icon.svg','assets/app-icon/LICENSE.txt','assets/app-icon/PROVENANCE.md'];
   for (let i=0; i<15; i++) names.push('src/test-' + i + '.cjs');
   const pins = {};

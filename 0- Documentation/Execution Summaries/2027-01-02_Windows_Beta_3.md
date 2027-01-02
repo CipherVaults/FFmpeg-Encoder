@@ -52,6 +52,14 @@ The active preference remains readable by Beta 2. Each NVIDIA profile can keep i
 
 Two new failing preference cases turned green. A 62-check focused pass included simulated hardware changes. A wider run passed 158 checks with three fixture cleanup failures because the fixture knew only the original preferences file. The first relocated test edit also had a syntax error. Five focused follow-ups passed after naming the exact extra fixture file and correcting the test. Actual saved choices in the redesigned window are still to be checked.
 
+## Reversible settings and Expert
+
+The [two hosted source checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53228720571) passed at 30fb675. The Windows desktop now switches the selected NVIDIA encoder between its two sets of settings. Automatic switching from CPU was removed. AV1 shortcuts change only quality. Expert previews the production encoder options and discards its draft on Cancel, close or Escape. A late response cannot replace a newer choice.
+
+In the real development app with a separate copy of the test profile, switching off returned to Standard. Escape kept Archive at p7 / CQ 30 and original size. Applying p6 / CQ 32 and the 1080p ceiling survived an ordinary restart. The next switch recovered Standard p4 / CQ 36 and retained 1080p. Returning restored Archive. The updated modal and keyboard flow passed a second time after changes to wrapping, the slider and the device information. No installed program or owner profile changed.
+
+Three initial renderer cases failed. The coordinated test also exposed its old expectation of 29 after a manual edit to 28. It now checks both edited values and the 720p exception. A 243-check interface, packaging and language pass was followed by 12 scoped checks after recent edits. The coordinated test simulates the competing operation. A Windows job overlap and an installer test remain separate. Two new fixed desktop assets bring the shared source count to 208. The current topology check also reconstructs the earlier 192-file boundary.
+
 ## Next checkpoint
 
-Keep the user's exclusions, cut and quality choices through edits and additions. Compare the two Windows shells against the same batch behavior. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.
+Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

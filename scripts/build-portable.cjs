@@ -56,8 +56,8 @@ function appFiles(root, packageJson = JSON.parse(fs.readFileSync(path.join(root,
       assert(stat.isFile() && !stat.isSymbolicLink(), `Icon asset must be a regular file: ${name}`);
     }
   }
-  const languageAssets = assets.length ? ['ui/locale-catalog.js', 'ui/locale.js'] : [];
-  return ['main.js', 'preload.js', 'package.json', 'ui/index.html', 'ui/renderer.js', 'ui/styles.css', ...languageAssets, ...modules, ...assets].sort();
+  const desktopAssets = assets.length ? ['ui/locale-catalog.js', 'ui/locale.js', 'ui/desktop.js', 'ui/desktop.css'] : [];
+  return ['main.js', 'preload.js', 'package.json', 'ui/index.html', 'ui/renderer.js', 'ui/styles.css', ...desktopAssets, ...modules, ...assets].sort();
 }
 
 async function hashFile(file) {

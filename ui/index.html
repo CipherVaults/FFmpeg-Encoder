@@ -6,8 +6,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>FFmpeg Encoder</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="desktop.css">
   <script src="locale-catalog.js" defer></script>
   <script src="locale.js" defer></script>
+  <script src="desktop.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -107,8 +109,9 @@
           </div>
           <p id="archive-purpose" class="hint archive-purpose">Extra analysis for fine detail. Lower CQ uses more space.</p>
           <div id="av1-standard-quick" class="archive-actions" role="group" aria-label="AV1 Standard quality" hidden>
-            <button type="button" class="subtle" id="av1-p5-30" aria-pressed="false" dir="ltr" data-i18n-raw>p5 · CQ 30</button>
-            <button type="button" class="subtle" id="av1-p5-32" aria-pressed="false" dir="ltr" data-i18n-raw>p5 · CQ 32</button>
+            <button type="button" class="subtle" id="av1-p5-30" aria-pressed="false">Detail 30</button>
+            <button type="button" class="subtle" id="av1-p5-32" aria-pressed="false">Balanced 32</button>
+            <button type="button" class="subtle" id="av1-p5-36" aria-pressed="false">Smaller 36</button>
           </div>
           <div id="archive-quick" class="archive-actions" role="group" aria-label="AV1 Archive quality" hidden>
             <button type="button" class="subtle" id="archive-detail" aria-pressed="false">Detail 30</button>
@@ -397,7 +400,42 @@
      </div>
      <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
     <dialog id="advanced-encoding-dialog" class="workbench-dialog advanced-encoding-dialog" aria-labelledby="advanced-encoding-heading">
-      <div class="advanced-dialog-surface">
+      <section id="expert-panel" hidden>
+        <header class="expert-title">
+          <h2 id="expert-heading" tabindex="-1">Expert settings</h2>
+          <button type="button" id="expert-close" class="subtle icon-only" aria-label="Close" data-i18n-raw>×</button>
+        </header>
+        <p id="expert-profile" class="expert-profile" dir="auto"></p>
+        <div class="expert-fields">
+          <label><span>Preset</span><select id="expert-preset"></select></label>
+          <label><span id="expert-quality-label">Quality</span><input id="expert-quality" type="number" step="1" aria-describedby="expert-hint"></label>
+          <label><span>Resolution</span><select id="expert-resolution"></select></label>
+        </div>
+        <div class="expert-shortcuts" id="expert-shortcuts">
+          <strong>Quality shortcuts</strong>
+          <button type="button" class="subtle" id="expert-30" aria-pressed="false">Detail 30</button>
+          <button type="button" class="subtle" id="expert-32" aria-pressed="false">Balanced 32</button>
+          <button type="button" class="subtle" id="expert-36" aria-pressed="false">Smaller 36</button>
+        </div>
+        <div class="expert-adjust">
+          <input id="expert-slider" type="range" step="1" aria-labelledby="expert-quality-label" aria-describedby="expert-hint">
+          <output id="expert-value" for="expert-slider expert-quality" dir="ltr">—</output>
+        </div>
+        <p id="expert-hint" class="hint"></p>
+        <div class="expert-options">
+          <h3>Options sent to FFmpeg</h3>
+          <button type="button" id="expert-copy" class="subtle">Copy</button>
+        </div>
+        <pre id="expert-args" dir="ltr" tabindex="0" data-i18n-raw></pre>
+        <div id="expert-runtime"></div>
+        <p id="expert-warning" role="status" hidden></p>
+        <footer>
+          <button type="button" id="expert-reset" class="subtle">Reset to default</button>
+          <button type="button" id="expert-cancel" class="subtle">Cancel</button>
+          <button type="button" id="expert-apply" class="primary" disabled>Use these settings</button>
+        </footer>
+      </section>
+      <div class="advanced-dialog-surface" id="classic-advanced-panel">
         <header class="workbench-dialog-header">
           <div><h2 id="advanced-encoding-heading" tabindex="-1">Advanced Encode</h2><p class="hint">Batch encoder settings</p></div>
           <button id="close-advanced-encoding" class="subtle" type="button">Back to files</button>

@@ -168,6 +168,7 @@
   let previewCollapsed = false;
   let previousAttention = new Set();
   let rememberedSettings = {};
+  let rememberedModes = {};
   let selectedRecipeId = null;
   let preferencesNotice = '';
   let saveTimer = null;
@@ -266,6 +267,9 @@
 
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
+    if (code === 'PROVENANCE_CAPACITY') return t('The output record store is full. Processing stopped before the next file. Keep existing records and review storage.');
+    if (code === 'RECOVERY_WRITE_FAILED') return t('The recovery copy could not be completed. Keep all existing files and check available space.');
+    if (code === 'ARCHIVE_DEVICE_CHANGED') return t('The NVIDIA GPU or driver changed. Restart the app to check it again.');
     if (code === 'UNSUPPORTED_STREAM' && /^Attached picture stream /.test(reason))
       return t('Encoding would discard the cover image. The file was left out.');
     if (status === 'unsupported' && [mp4AudioClockRefusal, obsMp4Refusal].includes(code) && isRemux()) {
@@ -372,22 +376,27 @@
   const untestedHardwareNotice = 'Not yet tested on real AMD/Intel hardware. Results are checked after encoding.';
   const recipes = () => capabilities?.recipes || [];
   const selectedProfile = () => profiles().find(profile => profile.id === byId('profile').value);
-  const av1StandardChoices = Object.freeze([['av1-p5-30', 30], ['av1-p5-32', 32]]);
+  const av1StandardChoices = Object.freeze([['av1-p5-30', 30], ['av1-p5-32', 32], ['av1-p5-36', 36]]);
   function canOfferAv1Standard() {
     const profile = selectedProfile();
     return Boolean(aggregateSnapshot && !selectedRecipeId && profile?.available && profile.id === 'av1-nvidia'
-      && profile.defaultPreset === 'p5' && profile.quality.default === 30 && profile.quality.max >= 32
+      && profile.quality.max >= 36
       && profile.presets.includes('p5') && profileRecipe()?.id === 'archive-quality-av1-v1');
   }
   const av1ArchiveChoices = Object.freeze([['archive-detail', 30], ['archive-balanced', 32], ['archive-small', 36]]);
   const profileRecipe = () => recipes().find(recipe => recipe.profileId === byId('profile').value);
-  // A same-codec shortcut is explicit. Only a working NVIDIA profile and
-  // its matching compound recipe from main can be selected by this action.
-  function archiveOffer() {
-    const current = profileRecipe(), profile = selectedProfile();
-    if (current || !aggregateSnapshot?.workspaces.encode.backgroundEncode || profile?.hardware !== 'CPU') return current;
-    const gpu = profiles().find(row => row.hardware === 'NVIDIA' && row.codec === profile.codec && row.available);
-    return gpu && recipes().find(row => row.profileId === gpu.id && row.available);
+  // Toggling Archive must never change the encoder or switch from CPU to GPU.
+  function modeChoice(profile, recipe = null) {
+    const saved = rememberedModes[profile.id]?.[recipe ? 'archive' : 'standard'];
+    if (saved && (saved.recipeId ?? null) === (recipe?.id ?? null)
+        && profile.presets.includes(saved.preset) && Number.isInteger(saved.quality)
+        && saved.quality >= profile.quality.min && saved.quality <= profile.quality.max) return saved;
+    return recipe ? { recipeId: recipe.id, preset: recipe.preset, quality: recipe.quality }
+      : { preset: profile.defaultPreset, quality: profile.quality.default };
+  }
+  function rememberMode(id, settings) {
+    const pair = rememberedModes[id] ||= {};
+    pair[settings.recipeId ? 'archive' : 'standard'] = { ...settings };
   }
   const selectedRecipe = () => recipes().find(recipe => recipe.id === selectedRecipeId && recipe.profileId === byId('profile').value);
   const isBusy = () => busyPhases.has(snapshot.phase);
@@ -473,6 +482,33 @@
   const encoderBody = byId('encoder-settings-body');
   const encoderGrid = byId('setup-panel').querySelector('.settings-grid');
   let encoderFieldHomes = [];
+  let expert = null;
+
+  function currentExpert() {
+    if (!automaticEncode() || !selectedProfile() || byId('profile').disabled) return null;
+    return { settings: currentSettings(), limit: byId('workbench-resolution').value,
+      resolutionLocked: byId('workbench-resolution').disabled };
+  }
+
+  async function applyExpert({ settings, limit }, previous) {
+    const changed = settings.preset !== previous.settings.preset || settings.quality !== previous.settings.quality;
+    if (changed) {
+      byId('preset').value = settings.preset;
+      for (const id of ['quality', 'quality-slider']) byId(id).value = settings.quality;
+      put('quality-value', settings.quality);
+      rememberCurrentSettings();
+      refreshRecipe();
+    }
+    if (limit !== previous.limit) {
+      // Publish both choices together so the automatic draft sees one edit.
+      if (changed && !hasCurrentResolutionDraft() && !encodeInspection) invalidatePreview(true);
+      return chooseEncodeResolution(limit);
+    }
+    if (changed) {
+      invalidatePreview(true);
+      return preferenceCommand(flushSettings);
+    }
+  }
 
   function focusAvailable(target) {
     if (!target || target.disabled || !document.contains(target)
@@ -496,6 +532,12 @@
   function finishWorkbenchDialog(dialog) {
     if (dialog.contains(helpDisplay)) closeHelp();
     if (dialog === advancedDialog) {
+      if (expert) {
+        expert.cancel();
+        const capabilities = byId('capability-details');
+        capabilities.open = false;
+        byId('advanced-capability-panel').insertBefore(capabilities, byId('vendor-beta-note'));
+      }
       for (const { field, parent, next } of encoderFieldHomes.reverse()) {
         parent.insertBefore(field, next?.parentElement === parent ? next : null);
       }
@@ -526,6 +568,22 @@
   function openAdvancedEncoding() {
     if (advancedDialog.open) return;
     closeHelp();
+    const session = currentExpert();
+    if (automaticEncode() && !session) return;
+    visible('expert-panel', Boolean(session));
+    visible('classic-advanced-panel', !session);
+    advancedDialog.dataset.editor = session ? 'expert' : 'legacy';
+    advancedDialog.setAttribute('aria-labelledby', session ? 'expert-heading' : 'advanced-encoding-heading');
+    if (session) {
+      expert ||= window.encoderDesktop.expertEditor({ byId, t, isolate,
+        current: currentExpert, commit: applyExpert, describe: settings => api.getRecipe(settings),
+        close: () => closeWorkbenchDialog(advancedDialog) });
+      byId('expert-runtime').append(byId('capability-details'));
+      const resolutions = Array.from(byId('workbench-resolution').options, option => [option.value, option.textContent]);
+      advancedTrigger.setAttribute('aria-expanded', 'true');
+      openWorkbenchDialog(advancedDialog, advancedTrigger, byId('expert-heading'));
+      return expert.open({ ...session, resolutions, profile: selectedProfile(), recipe: profileRecipe(), available: settingsValid() });
+    }
     const fields = Array.from(encoderGrid?.children || []);
     const controls = ['profile', 'preset', 'quality'].map(byId);
     encoderFieldHomes = fields.flatMap((field, index) => controls.some(control => field.contains(control))
@@ -1264,12 +1322,12 @@
     byId('archive-quality').removeAttribute('title');
     if (!settingsValid(false)) return;
     const settings = currentSettings();
-    const candidate = archiveOffer();
+    const candidate = profileRecipe();
     recipeTimer = setTimeout(async () => {
       try {
         const [recipe, candidateRecipe] = await Promise.all([
           api.getRecipe(settings),
-          candidate ? api.getRecipe({ profileId: candidate.profileId, preset: candidate.preset, quality: candidate.quality, recipeId: candidate.id }) : null,
+          candidate ? api.getRecipe({ profileId: candidate.profileId, ...modeChoice(selectedProfile(), candidate) }) : null,
         ]);
         if (request !== recipeRequest) return;
         const recipeLabel = value => t('{profile} · preset {preset} · {mode} {quality}', {
@@ -1301,7 +1359,7 @@
           put('archive-option-kind', t(active ? 'Archive options in use' : 'Archive starting point'));
           const quick = Boolean(aggregateSnapshot && candidate.available && candidate.id === 'archive-quality-av1-v1');
           visible('archive-quick-guide', quick);
-          if (quick) put('archive-quick-guide', t('Shortcuts set p7 and CQ together. Try 30 for fine detail, 32 for a balance, or 36 to save space. You can still set both values yourself.'));
+          if (quick) put('archive-quick-guide', t('Shortcuts change quality only. Choose 30 for detail, 32 for a balance or 36 for smaller files.'));
           put('archive-recipe-label', t('{profile} · preset {preset} · {mode} {quality}', {
             profile: t(shown.recipe?.label || candidate.label), preset: isolate(shown.settings.preset),
             mode: isolate(shown.qualityMode), quality: shown.settings.quality,
@@ -1357,7 +1415,7 @@
         if (encodeInspection) await encodeInspection;
         const result = await writePreference(settings.profileId, () => api.saveSettings(settings));
         saveFailure = null;
-        preferencesNotice = (result?.notices || []).join(' ');
+        preferencesNotice = (result?.notices || []).map(note => ownedText(note) || note).join(' ');
       } catch (error) {
         saveFailure = error;
         preferencesNotice = `Settings could not be remembered: ${error?.message || error}`;
@@ -1385,8 +1443,9 @@
     const settings = currentSettings();
     rememberedSettings[settings.profileId] = { preset: settings.preset, quality: settings.quality,
       ...(settings.recipeId ? { recipeId: settings.recipeId } : {}) };
-    // Do not drop another profile's pending values when switching quickly.
-    if (pendingSave && pendingSave.profileId !== settings.profileId) drainPendingSave();
+    rememberMode(settings.profileId, rememberedSettings[settings.profileId]);
+    // Flush the old mode before a new one can replace its pending slider edit.
+    if (pendingSave && (pendingSave.profileId !== settings.profileId || pendingSave.recipeId !== settings.recipeId)) drainPendingSave();
     pendingSave = settings;
     clearTimeout(saveTimer);
     if (debounce && saveChain) saveTimer = setTimeout(drainPendingSave, 200);
@@ -1450,8 +1509,11 @@
       });
     }
     rememberedSettings = { ...result.settingsByProfile };
+    rememberedModes = {};
+    for (const [id, pair] of Object.entries(result.modeSettings || {})) rememberedModes[id] = { ...pair };
+    for (const [id, settings] of Object.entries(rememberedSettings)) rememberMode(id, settings);
     rememberedEncodeResolution = workbenchResolutions.has(result.encodeResolution) ? result.encodeResolution : null;
-    preferencesNotice = [message, ...(result.notices || [])].filter(Boolean).join(' ');
+    preferencesNotice = [message, ...(result.notices || [])].filter(Boolean).map(note => ownedText(note) || note).join(' ');
     if (result.profileId) {
       // Retain a stored unavailable backend; choosing another is the user's
       // decision. A removed profile also remains explicit, without a fallback.
@@ -3611,9 +3673,9 @@
     if (byId('error-banner').textContent !== error) put('error-banner', error);
     put('phase-badge', t(returningToEncodeSetup && !cancelPending ? 'Ready' : currentJobLabel()));
     if (aggregateSnapshot) {
-      put('toggle-encoder-settings', t('Advanced…'));
+      put('toggle-encoder-settings', t(automaticEncode() ? 'Expert' : 'Advanced…'));
       put('about-build-label', t('Windows preview'));
-      put('archive-standard-guide', t('Choose Standard to remove the extra analysis and keep your preset and quality.'));
+      put('archive-standard-guide', t('Each mode remembers its own preset and quality. Switch off to restore Standard.'));
     }
     put('compact-encode-settings', settingsValid(false) ? describeSettings(currentSettings()) : '');
     let activity = '';
@@ -3796,24 +3858,25 @@
     byId('retry-remux-inspection').disabled = locked;
     byId('prepare-remux').disabled = directRemux() || remuxPreviewBlocked() || locked || !remuxTargetAvailable() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false;
     byId('profile').disabled = profileLocked || !capabilities;
+    advancedTrigger.disabled = automaticEncode() && (profileLocked || !selectedProfile());
     for (const id of ['preset', 'quality', 'quality-slider', 'tested-default']) byId(id).disabled = profileLocked || !selectedProfile();
     if (intake) byId('tested-default').disabled = true;
-    const candidate = archiveOffer();
+    const candidate = profileRecipe();
     const activeRecipe = selectedRecipe();
     visible('archive-quality-row', Boolean(candidate || selectedRecipeId));
     const offerArchive = regularWorkspace && Boolean(candidate || selectedRecipeId);
     const directPreset = automaticEncode() && Boolean(candidate);
-    const switchGpu = directPreset && candidate.profileId !== byId('profile').value;
     const canApply = candidate?.available && profiles().some(row => row.id === candidate.profileId && row.available);
     const applied = Boolean(selectedRecipeId && activeRecipe?.available && canApply);
-    const presetTarget = directPreset ? candidate.preset + ' · CQ ' + candidate.quality : '';
+    const nextArchive = directPreset && !applied ? modeChoice(selectedProfile(), candidate) : candidate;
+    const presetTarget = directPreset ? nextArchive.preset + ' · CQ ' + nextArchive.quality : '';
     putStatusChange('archive-heading', directPreset ? t('Archive Quality') : 'NVIDIA Ada / Blackwell');
     byId('archive-presets').dataset.direct = String(directPreset);
     byId('archive-quality').setAttribute('aria-describedby', directPreset ? 'archive-target archive-tradeoff' : 'archive-tradeoff');
     visible('archive-target', directPreset);
     putStatusChange('archive-target', directPreset ? [selectedProfile()?.codec, presetTarget].filter(Boolean).join(' · ') : '');
     putStatusChange('archive-quality', directPreset
-      ? t(applied ? 'NVIDIA Ada/Blackwell active' : 'Apply NVIDIA Ada/Blackwell preset')
+      ? 'Ada / Blackwell'
       : offerArchive ? t('Archive Quality')
         : candidate ? t('Apply {recipe}', { recipe: t(candidate.label) }) : t('Archive Quality unavailable'));
     put('clear-recipe', offerArchive ? t('Standard') : t('Use standard options'));
@@ -3826,22 +3889,18 @@
     for (const [id, cq] of av1StandardChoices) {
       const control = byId(id);
       control.disabled = profileLocked || !standardAv1;
-      control.setAttribute('aria-pressed', String(standardAv1 && byId('preset').value === 'p5'
-        && byId('quality').valueAsNumber === cq));
+      control.setAttribute('aria-pressed', String(standardAv1 && byId('quality').valueAsNumber === cq));
     }
-    put('archive-purpose', t(switchGpu ? 'Switch to NVIDIA for this codec. Extra analysis helps preserve fine detail.'
-      : standardAv1 ? 'Try p5 for speed. CQ 30 is the tested default.'
-        : 'Extra analysis for fine detail. Lower CQ uses more space.'));
+    put('archive-purpose', t('Extra analysis for fine detail. Lower CQ uses more space.'));
     visible('archive-quick', Boolean(av1Archive));
     for (const [id, cq] of av1ArchiveChoices) {
       const control = byId(id);
       control.disabled = profileLocked || !av1Archive;
-      control.setAttribute('aria-pressed', String(Boolean(av1Archive && byId('preset').value === candidate.preset
-        && byId('quality').valueAsNumber === cq)));
+      control.setAttribute('aria-pressed', String(Boolean(av1Archive && byId('quality').valueAsNumber === cq)));
     }
     byId('archive-quality').disabled = profileLocked || !canApply;
     byId('clear-recipe').disabled = profileLocked || !selectedRecipeId;
-    visible('clear-recipe', offerArchive && !directPreset || Boolean(selectedRecipeId));
+    visible('clear-recipe', !directPreset ? Boolean(offerArchive || selectedRecipeId) : Boolean(selectedRecipeId && !applied));
     visible('active-recipe', Boolean(selectedRecipeId));
     const modifiedRecipe = activeRecipe && (byId('preset').value !== activeRecipe.preset || byId('quality').valueAsNumber !== activeRecipe.quality);
     visible('restore-archive', Boolean(directPreset && applied && modifiedRecipe));
@@ -4392,25 +4451,25 @@
     invalidatePreview(true);
   }));
   function applyArchiveQuality(quality, restore = false) {
-    const recipe = archiveOffer();
-    const target = profiles().find(row => row.id === recipe?.profileId);
-    if (!recipe?.available || !target?.available) throw new Error(recipe?.reason || t('Archive Quality is unavailable on this computer.'));
-    const switchGpu = recipe.profileId !== byId('profile').value;
-    if (switchGpu) {
-      if (!automaticEncode() || quality !== undefined || restore) return;
-      drainPendingSave();
-      byId('profile').value = target.id;
-      populateProfileSettings();
+    const recipe = profileRecipe(), profile = selectedProfile();
+    if (!recipe?.available || !profile?.available) throw new Error(recipe?.reason || t('Archive Quality is unavailable on this computer.'));
+    if (quality !== undefined) {
+      if (!aggregateSnapshot || recipe.id !== 'archive-quality-av1-v1'
+          || selectedRecipeId !== recipe.id || !av1ArchiveChoices.some(([, value]) => value === quality)) return;
+      return setVideoChoice(recipe.id, byId('preset').value, quality);
     }
-    // The active mode never resets manual adjustments. Restore is explicit.
-    if (aggregateSnapshot && !switchGpu && !restore && quality === undefined && selectedRecipeId === recipe.id) return;
-    if (quality !== undefined && (!aggregateSnapshot || recipe.id !== 'archive-quality-av1-v1'
-      || selectedRecipeId !== recipe.id || !av1ArchiveChoices.some(([, value]) => value === quality))) return;
-    return setVideoChoice(recipe.id, recipe.preset, quality ?? recipe.quality, switchGpu);
+    if (aggregateSnapshot && !restore && selectedRecipeId === recipe.id) return useStandard();
+    const choice = restore ? recipe : modeChoice(profile, recipe);
+    return setVideoChoice(recipe.id, choice.preset, choice.quality);
   }
 
-  function setVideoChoice(recipe, preset, cq, changedProfile = false) {
-    if (!changedProfile && selectedRecipeId === recipe && byId('preset').value === preset && byId('quality').valueAsNumber === cq) return;
+  function useStandard() {
+    const choice = aggregateSnapshot ? modeChoice(selectedProfile()) : currentSettings();
+    return setVideoChoice(null, choice.preset, choice.quality);
+  }
+
+  function setVideoChoice(recipe, preset, cq) {
+    if (selectedRecipeId === recipe && byId('preset').value === preset && byId('quality').valueAsNumber === cq) return;
     selectedRecipeId = recipe;
     byId('preset').value = preset;
     for (const id of ['quality', 'quality-slider']) byId(id).value = cq;
@@ -4420,7 +4479,7 @@
   }
   for (const [id, cq] of av1StandardChoices) {
     byId(id).addEventListener('click', () => preferenceCommand(() => {
-      if (canOfferAv1Standard()) return setVideoChoice(null, 'p5', cq);
+      if (canOfferAv1Standard()) return setVideoChoice(null, byId('preset').value, cq);
     }));
   }
   byId('archive-quality').addEventListener('click', () => preferenceCommand(() => applyArchiveQuality()));
@@ -4429,11 +4488,8 @@
   for (const [id, cq] of av1ArchiveChoices) {
     byId(id).addEventListener('click', () => preferenceCommand(() => applyArchiveQuality(cq)));
   }
-  byId('clear-recipe').addEventListener('click', () => preferenceCommand(async () => {
-    selectedRecipeId = null;
-    invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
-    await flushSettings();
-  }).then(() => { if (!selectedRecipeId) focusAvailable(byId('archive-quality')); }));
+  byId('clear-recipe').addEventListener('click', () => preferenceCommand(useStandard)
+    .then(() => { if (!selectedRecipeId) focusAvailable(byId('archive-quality')); }));
   byId('forget-preferences').addEventListener('click', () => preferenceCommand(async () => {
     // Drain pending writes before forgetting, so an older debounce cannot
     // restore locations/settings after the explicit reset has completed.

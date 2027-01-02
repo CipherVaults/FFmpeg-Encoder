@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
-const renderer = fs.readFileSync(path.join(root, 'ui/renderer.js'), 'utf8');
+const renderer = ['ui/desktop.js', 'ui/renderer.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 const settle = async () => { await new Promise(resolve => setImmediate(resolve)); };
 
@@ -2303,7 +2303,7 @@ for (const operation of ['encode', 'remux']) {
   });
 }
 
-test('Windows Encode applies the matching NVIDIA Ada/Blackwell preset in one click and restores only on request', async () => {
+test('Windows Encode switches modes only on the chosen NVIDIA encoder and remembers both sets of controls', async () => {
   const { ARCHIVE_RECIPES, PROFILES, describeRecipe } = require('../src/media.cjs');
   const profiles = PROFILES.map(row => ({ ...row, available: true }));
   const recipes = ARCHIVE_RECIPES.map(row => ({ ...row, available: true }));
@@ -2315,19 +2315,29 @@ test('Windows Encode applies the matching NVIDIA Ada/Blackwell preset in one cli
     const gpu = profiles.find(row => row.id === recipe.profileId);
     by('profile').value = profiles.find(row => row.hardware === 'CPU' && row.codec === gpu.codec).id;
     await by('profile').emit('change');
-    assert.equal(by('archive-quality').textContent, 'Apply NVIDIA Ada/Blackwell preset');
+    assert.equal(by('archive-quality-row').hidden, true);
+    assert.equal(by('archive-quality').disabled, true);
+    by('profile').value = gpu.id;
+    await by('profile').emit('change');
+    assert.equal(by('archive-quality').textContent, 'Ada / Blackwell');
+    assert.equal(by('archive-quality').getAttribute('aria-pressed'), 'false');
+    by('preset').value = 'p3'; await by('preset').emit('change');
+    by('quality').value = '35'; await by('quality').emit('change');
     assert.equal(by('archive-quality').getAttribute('aria-describedby'), 'archive-target archive-tradeoff');
     assert.equal(by('archive-quality').disabled, false);
     assert.equal(by('archive-target').textContent, gpu.codec + ' · p7 · CQ ' + recipe.quality);
     await by('archive-quality').click();
     assert.equal(by('profile').value, gpu.id);
-    assert.equal(by('archive-quality').textContent, 'NVIDIA Ada/Blackwell active');
+    assert.equal(by('archive-quality').getAttribute('aria-pressed'), 'true');
     const expected = { profileId: gpu.id, preset: 'p7', quality: recipe.quality, recipeId: recipe.id };
     const saved = () => h.calls.filter(c => c.name === 'saveSettings').at(-1)?.args[0];
     assert.deepEqual(saved(), expected);
     by('quality').value = '26';
     await by('quality').emit('input');
     await by('quality').emit('change');
+    await by('archive-quality').click();
+    assert.deepEqual(saved(), { profileId: gpu.id, preset: 'p3', quality: 35 });
+    assert.equal(by('archive-quality').getAttribute('aria-pressed'), 'false');
     await by('archive-quality').click();
     assert.equal(by('quality').value, '26');
     assert.equal(by('restore-archive').hidden, false);
@@ -2337,6 +2347,59 @@ test('Windows Encode applies the matching NVIDIA Ada/Blackwell preset in one cli
     assert.deepEqual(saved(), expected);
   }
   assert.equal(h.calls.some(c => ['prepareBatch', 'startBatch'].includes(c.name)), false);
+});
+
+test('Windows Expert discards a draft, ignores late recipe replies and commits one exact change', async () => {
+  const { PROFILES, ARCHIVE_RECIPES, describeRecipe } = require('../src/media.cjs');
+  const profileId = 'av1-nvidia', recipeId = 'archive-quality-av1-v1';
+  const { api } = autoEncodeFixture();
+  const archive = { recipeId, preset: 'p6', quality: 31 };
+  const standard = { preset: 'p4', quality: 25 };
+  const writes = [];
+  let deliver;
+  const h = await harness({ ...api,
+    getCapabilities: async () => ({ profiles: PROFILES.map(row => ({ ...row, available: true })),
+      recipes: ARCHIVE_RECIPES.map(r => ({ ...r, available: true })), versions: {} }),
+    getPreferences: async () => ({ profileId, settingsByProfile: { [profileId]: archive },
+      modeSettings: { [profileId]: { archive, standard } }, notices: [] }),
+    saveSettings: async request => { writes.push(plain(request)); return { persisted: true, notices: [] }; },
+    rememberEncodeResolution: async ({resolution}) => ({encodeResolution: resolution, persisted: true}),
+    getRecipe: async settings => {
+      if (settings.quality === 35) await new Promise(resolve => { deliver = resolve; });
+      return describeRecipe(plain(settings));
+    }
+  });
+  const by = h.byId;
+  for (const id of ['expert-cancel', 'expert-close', 'Escape']) {
+    await by('toggle-encoder-settings').click();
+    assert.equal(by('expert-panel').hidden, false);
+    assert.equal(by('expert-preset').value, 'p6');
+    await by('expert-36').click();
+    by('expert-resolution').value = '720'; await by('expert-resolution').emit('change');
+    assert.match(by('expert-args').textContent, /-cq:v:0 36/);
+    if (id === 'Escape') await by('advanced-encoding-dialog').emit('cancel');
+    else await by(id).click();
+    assert.equal(by('quality').value, '31');
+    assert.equal(by('workbench-resolution').value, 'source');
+    assert.equal(h.document.activeElement.id, 'toggle-encoder-settings');
+    assert.equal(writes.length, 0);
+    assert.equal(h.calls.some(call => call.name === 'rememberEncodeResolution'), false);
+  }
+  await by('toggle-encoder-settings').click();
+  by('expert-quality').value = '999'; await by('expert-quality').emit('input');
+  assert.equal(by('expert-apply').disabled, true);
+  by('expert-quality').value = '35';
+  const waiting = by('expert-quality').emit('input');
+  await by('expert-32').click(); deliver(); await waiting;
+  assert.match(by('expert-args').textContent, /-cq:v:0 32/);
+  by('expert-resolution').value = '1080'; await by('expert-resolution').emit('change');
+  await by('expert-apply').click();
+  assert.deepEqual(writes, [{profileId, recipeId, preset: 'p6', quality: 32}]);
+  assert.equal(by('workbench-resolution').value, '1080');
+  await by('archive-quality').click();
+  assert.deepEqual(writes.at(-1), {profileId,...standard});
+  await by('archive-quality').click();
+  assert.deepEqual(writes.at(-1), {profileId,recipeId,preset:'p6',quality:32});
 });
 
 test('Windows Encode cannot switch to an unavailable NVIDIA profile or recipe', async () => {
@@ -4606,7 +4669,8 @@ test('coordinated UI keeps Encode settings and ready-draft edits working while R
 
   // Archive Quality + preset/CQ edit + Prepare on Ready Encode draft while Remux runs (saveSettings + reprepareEncodingSettings).
   await h.byId('archive-quality').click();
-  assert.equal(h.byId('quality').value, '29');
+  assert.equal(h.byId('quality').value, '28', 'Archive values edited while Remux prepared are remembered');
+  assert.equal(h.byId('preset').value, 'p6');
   h.byId('preset').value = 'p6'; await h.byId('preset').emit('change');
   h.byId('quality').value = '27'; await h.byId('quality').emit('input'); await h.byId('quality').emit('change');
   await h.byId('prepare-batch').click();
@@ -4628,7 +4692,7 @@ test('coordinated UI keeps Encode settings and ready-draft edits working while R
   assert.equal(encode.state.operationDraft.batchDefaults.values.resolution, 'source');
   assert.equal(encode.state.operationDraft.files[0].request.resolution, '720');
 
-  // Tested Default + reprepare while Remux runs, then re-apply Archive Quality CQ 29 for persistence check.
+  // Tested Default + reprepare while Remux runs, then restore the edited Archive mode for persistence.
   await h.byId('tested-default').click();
   await h.byId('prepare-batch').click();
   assert.equal(h.byId('error-banner').textContent, '');
@@ -4640,7 +4704,8 @@ test('coordinated UI keeps Encode settings and ready-draft edits working while R
   assert.equal(remux.state.batchId, 'remux-batch-1');
 
   const restored = await new Preferences({ directory: stateDir }).load();
-  assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p7', quality: 29, recipeId: ARCHIVE_RECIPE.id });
+  assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p6', quality: 27, recipeId: ARCHIVE_RECIPE.id });
+  assert.equal(restored.modeSettings['h265-nvidia'].standard.preset, 'p5');
   assert.equal(restored.encodeResolution, '1080');
 });
 
@@ -4673,6 +4738,8 @@ test('Windows Archive buttons use the production AV1 recipe and expose exact, ed
     const ordinary = describeRecipe(writes.at(-1)).args;
     assert.equal(ordinary.includes('uhq'), false);
     assert.equal(ordinary[ordinary.indexOf('-preset:v:0')+1], 'p5');
+    await el('av1-p5-36').click();
+    assert.deepEqual(writes.at(-1), {profileId: av1.profileId, preset: 'p5', quality: 36});
     await el('av1-p5-30').click();
     assert.deepEqual(writes.at(-1), {profileId: av1.profileId, preset: 'p5', quality: 30});
     assert.equal(el('advanced-encoding-dialog').contains(el('archive-quality')), false);
@@ -4703,13 +4770,16 @@ test('Windows Archive buttons use the production AV1 recipe and expose exact, ed
     await el('quality').emit('input'); await el('quality').emit('change');
     assert.equal(el('archive-balanced').getAttribute('aria-pressed'), 'false');
     assert.equal(writes.at(-1).recipeId, av1.id);
-    const afterEdit = writes.length;
     await el('archive-quality').click();
-    assert.equal(el('quality').valueAsNumber, 33, 'An active mode switch keeps the power user’s exact quality');
-    assert.equal(writes.length, afterEdit);
+    assert.deepEqual(writes.at(-1), { profileId: av1.profileId, preset: 'p5', quality: 30 });
+    await el('archive-quality').click();
+    assert.equal(el('quality').valueAsNumber, 33, 'Switching back restores exact manual settings');
+    el('preset').value = 'p6'; await el('preset').emit('change');
+    await el('archive-balanced').click();
+    assert.deepEqual(writes.at(-1), { profileId: av1.profileId, preset: 'p6', quality: 32, recipeId: av1.id });
     await el('clear-recipe').click();
     assert.equal(el('archive-quick').hidden, true);
-    assert.deepEqual(writes.at(-1), { profileId: av1.profileId, preset: 'p7', quality: 33 });
+    assert.deepEqual(writes.at(-1), { profileId: av1.profileId, preset: 'p5', quality: 30 });
     el('profile').value = 'h265-nvidia';
     await el('profile').emit('change'); await el('archive-quality').click();
     assert.equal(el('archive-quick').hidden, true);

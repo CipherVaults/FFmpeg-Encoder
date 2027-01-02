@@ -221,8 +221,8 @@ const SOURCE_PINS = {
     "sha256": "8f3d70a82364685677ab815ba55a3e951c8ad285ae36b0df12539b4534210905"
   },
   "src/local-protocol.cjs": {
-    "bytes": 1787,
-    "sha256": "b9d03e5b3be1687a39da520bf6421de26cc64478ef40f2e6db791e4a66a759cf"
+    "bytes": 1974,
+    "sha256": "70d33ea1e8debf15f4949c2f7366c74c0e810485c9646c186b76b4a0499b09f5"
   },
   "src/media-evidence.cjs": {
     "bytes": 22167,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 61069,
-    "sha256": "48e13b304edf1e87c843cdb2ba5ec2c0f502c41a47597399b53df35d1eacad93"
+    "bytes": 63429,
+    "sha256": "0cb80a32052383950aed41c0d777f02f53a043bcb377261ffe2f5e01431d8764"
   },
   "ui/locale-catalog.js": {
-    "bytes": 560379,
-    "sha256": "563fa094f8b6bd9c4548f4e73b971fbfecdb2208ac0ab90d391638176d348716"
+    "bytes": 571265,
+    "sha256": "a5cdc5f068a814af7ffc29bdbde234999172789369e515c1c389adf6a1a380d2"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 317074,
-    "sha256": "32644a5ab5c93a7eca41f29a4bad2741f41863d45452578f592729b3699d0222"
+    "bytes": 320180,
+    "sha256": "4ce25435f0d80dccd3b585a07e034a90a3df1d4cc2330dcf44ac4561ffd6fe3f"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -831,6 +831,14 @@ const SOURCE_PINS = {
   "src/nvidia-archive.cjs": {
     "bytes": 4019,
     "sha256": "32ecd92031caf2115ef58ba0df50a706e61156ef923a2e7fc479c2e7f6ebfd15"
+  },
+  "ui/desktop.css": {
+    "bytes": 4466,
+    "sha256": "64e7ba4bc21f6cd9cff536b3c3f8b7086b273807c90960c977cff992e1582f86"
+  },
+  "ui/desktop.js": {
+    "bytes": 7307,
+    "sha256": "723781036632463e3aa0e5f451fb0404730f7bdcd600e1c55230ca6a09633a54"
   }
 };
 const CLOSED_RECORD = {

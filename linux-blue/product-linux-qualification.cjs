@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 229652,
-    "sha256": "5021ad415b068e0b2dd1f50c8004e901d7f57a6023dd5d3b9793f873533faf18"
+    "bytes": 231124,
+    "sha256": "7cea73028aaa6678eb7dfb82f6a3265581c7898b7667da564f3815d082f466cc"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 69907,
-    "sha256": "4e617a9ebe5a31ee89e58ac455f0fcf3444723f612561bbb1ea6950b22402197"
+    "bytes": 70804,
+    "sha256": "2b589eedc4114359b231f2cf87b97513096beae925db7e1d9e56915ebc202728"
   },
   "ui/locale-catalog.js": {
-    "bytes": 612413,
-    "sha256": "4357322b7262b4e8436c69079b96a5799c1d5ed3df44d4f52f8ce1553ef4216e"
+    "bytes": 624150,
+    "sha256": "6d84b2b4ecf896aae4a167107c21dd1577d433a2775829be730367f001e7024e"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 359911,
-    "sha256": "718530bbf456a562a606192d478f48374b522b8610ada0ab109ec91c0083eb12"
+    "bytes": 363779,
+    "sha256": "9164b774f67895ad5f356ff96f2a1764e91e130e99cb5c39192e2b41cbdf9e59"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -829,12 +829,12 @@ const SOURCE_PINS = {
     "sha256": "482d911615b53e724c1963b7d94ed71261adbfe851c6d29c2132168738ab2afc"
   },
   "src/nvidia-archive.cjs": {
-    "bytes": 4019,
-    "sha256": "32ecd92031caf2115ef58ba0df50a706e61156ef923a2e7fc479c2e7f6ebfd15"
+    "bytes": 4276,
+    "sha256": "6a92379c87f059d14a94aedfc7eae1901b80cd3d18736e0f6517de74ce77f75d"
   },
   "ui/desktop.css": {
-    "bytes": 71335,
-    "sha256": "e076cc15467667a6b46118a775cc753517c20de984f733462a23e0829564bb00"
+    "bytes": 72110,
+    "sha256": "591da50369adcd6992a8b80b5d1b5dae2e0859785380d84ab29146e209079bad"
   },
   "ui/desktop.js": {
     "bytes": 25644,
@@ -845,8 +845,8 @@ const SOURCE_PINS = {
     "sha256": "cde9d017391dae6099ec8a7c1e8da260074de9a447d7e1d2d51d789ffec93d53"
   },
   "src/windows-transforms.cjs": {
-    "bytes": 12922,
-    "sha256": "ed5e9e21814a5e81a1b074b8d7cb8183127133f6df1c4eeaacb1c3bb1963a2d3"
+    "bytes": 16728,
+    "sha256": "71b796394c93c9345242017ee5312e35b0b52c3cc78a408e99a61a77022a9710"
   },
   "src/remux-av1-header.cjs": {
     "bytes": 3448,

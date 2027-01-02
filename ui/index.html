@@ -97,7 +97,7 @@
         <div class="source-identity">
           <div class="source-titles"><h2 id="studio-name" dir="auto"></h2><bdi id="studio-parent" hidden></bdi><span id="studio-status"></span></div>
           <p id="studio-facts"></p>
-          <div class="source-detail-line"><p id="studio-codecs"></p><div id="studio-details"></div></div>
+          <div class="source-detail-line"><p id="studio-codecs"></p><div id="studio-details"><button id="compare-edit" class="subtle" type="button" aria-haspopup="dialog" aria-controls="compare-edits" hidden>Compare H.265</button></div></div>
           <p id="studio-reason" hidden></p>
         </div>
       </section>
@@ -472,6 +472,17 @@
        <div class="action-row"><button id="view-peer-operation" class="subtle" type="button">View operation</button><button id="cancel-peer-operation" class="danger" type="button">Cancel operation</button></div>
      </div>
      <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><dl id="monitor-time" hidden></dl><p id="monitor-saved" hidden></p><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
+    <dialog id="compare-edits" class="workbench-dialog" aria-labelledby="compare-heading" aria-describedby="compare-counts compare-warning">
+      <h2 id="compare-heading">Change the encoder for this batch?</h2>
+      <p id="compare-counts"></p>
+      <div id="compare-current"></div>
+      <strong id="compare-next"></strong>
+      <p id="compare-warning">Cuts, sound and size limits stay as chosen. This saves the new encoding settings and rechecks output names and hardware before you can start.</p>
+      <footer class="action-row">
+        <button type="button" id="compare-cancel" class="subtle">Keep settings</button>
+        <button type="button" id="compare-apply" class="primary">Use H.265 for batch</button>
+      </footer>
+    </dialog>
     <dialog id="replace-sources" class="workbench-dialog" aria-labelledby="replace-heading" aria-describedby="replace-warning">
       <h2 id="replace-heading">Replace this list?</h2>
       <p id="replace-warning">Choosing a new folder clears the current selection, cuts and file settings. To keep them, use Add files.</p>

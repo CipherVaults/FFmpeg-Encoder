@@ -1129,3 +1129,18 @@
     background: var(--chip); border-color: var(--edge); color: var(--muted); opacity: 1;
   }
 }
+
+:root[data-studio="true"] {
+  #studio-details { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+  #compare-edit { font-size: .92rem; padding: .15rem .58rem; color: var(--key); min-height: 1.8rem; }
+  #compare-edits {
+    inline-size: min(35rem,92vw); padding: var(--pad);
+    h2 { font-size: 1.28rem; line-height: 1.36; }
+    p { color: var(--muted); margin-block: 1rem; line-height: 1.47; }
+    #compare-current, #compare-next { display: block; font-size: 1rem; padding: .64rem; background: var(--inset); }
+    #compare-next { color: var(--key); background: var(--focus-fill); }
+    #compare-next::before { content: "→"; padding-inline-end: .65rem; }
+    &:dir(rtl) #compare-next::before { content: "←"; }
+    footer { justify-content: end; }
+  }
+}

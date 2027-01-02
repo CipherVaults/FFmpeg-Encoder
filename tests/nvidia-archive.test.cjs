@@ -59,3 +59,18 @@ test('cancellation stays cancellation and a missing system utility leaves CPU an
   assert.deepEqual(results.profiles, (await checks()).profiles);
   await assert.rejects(guard.capabilities({ signal: AbortSignal.abort() }), { code: 'CANCELLED' });
 });
+
+test('comparison reads only the last matched device and cannot grant access after a device change', async () => {
+  let row = current;
+  const guard = bindArchiveDevice(checks, async () => row);
+  assert.equal(guard.comparisonDevice(), null);
+  const caps = await guard.capabilities({});
+  assert.equal(JSON.stringify(caps).includes(uuid), false);
+  const snapshot = guard.comparisonDevice();
+  assert.deepEqual(snapshot, { adapterIdentity: uuid, driverVersion: '600.11' });
+  snapshot.driverVersion = '621.40';
+  assert.equal(guard.comparisonDevice().driverVersion, '600.11');
+  row = ada;
+  await assert.rejects(guard.requireArchiveDevice(), { code: 'ARCHIVE_DEVICE_CHANGED' });
+  assert.equal(guard.comparisonDevice(), null);
+});

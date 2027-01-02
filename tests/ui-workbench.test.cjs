@@ -5195,3 +5195,29 @@ test('Large background intake mounts decided rows in source order and preserves 
   assert.equal(rows[1], first);
   assert.equal(by('selected-count').textContent, '2 selected · 2 found');
 });
+
+test('The same-batch H.265 comparison never rewrites a cut or commits after the draft changes', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  const settings = { profileId: profile.id, preset: 'slow', quality: 25 };
+  const editComparison = { settings, improved: [items[0].id], total: 6, matched: 2 };
+  Object.assign(items[0], { status: 'unsupported', reasonCode: 'OPERATION_QUALIFICATION_REQUIRED', reason: 'Unknown transform' });
+  api.prepareBatch = async () => state(3, 'ready', { editComparison });
+  const h = await harness(api, { localizing: true }), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  assert.equal(by('compare-edit').hidden, false);
+  assert.match(by('studio-reason').textContent, /edit is unavailable/);
+  assert.equal(by('studio-status').textContent, 'Needs attention');
+  await by('compare-edit').click();
+  assert.match(by('compare-counts').textContent, /2 of 6/);
+  await by('compare-cancel').click();
+  assert.equal(by('compare-edits').open, false);
+  await by('compare-edit').click();
+  h.update(state(4, 'ready', { editComparison }));
+  await by('compare-apply').click();
+  await settle();
+  assert.equal(h.calls.filter(c => ['saveSettings', 'updateFileOperations', 'reprepareEncodingSettings', 'startBatch'].includes(c.name)).length, 0);
+  h.update(state(5, 'ready', { items: [{ ...items[0], reasonCode: 'RANGE_ORIGIN_UNKNOWN' }] }));
+  assert.equal(by('compare-edit').hidden, true);
+  assert.match(by('studio-reason').textContent, /Full video/);
+});

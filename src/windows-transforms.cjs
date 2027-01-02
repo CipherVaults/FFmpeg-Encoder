@@ -6,9 +6,12 @@
 const { isDeepStrictEqual: same } = require('node:util');
 const { ToolError } = require('./process-runner.cjs');
 const { REGULAR_WINDOWS_PAIR: PAIR } = require('./regular-windows-runtime.cjs');
-const { validateSettings, ARCHIVE_RECIPES } = require('./media.cjs');
+const path = require('node:path');
+const { validateSettings, ARCHIVE_RECIPES, selectVideo } = require('./media.cjs');
+const { catalogCapability, catalogProfile } = require('./encoder-catalog.cjs');
+const { encodeOutputName } = require('./operation-names.cjs');
 const { resolveGeometry } = require('./operation-contract.cjs');
-const { fingerprintEncodeSource, describeEncodeOperationSource } = require('./encode-operation.cjs');
+const { buildEncodeOperation, fingerprintEncodeSource, describeEncodeOperationSource } = require('./encode-operation.cjs');
 const { OperationFamilySelector, bindShortTransform, shortTransformSource, checkedResizeInput } = require('./operation-family.cjs');
 const { isWindowsNvencAacSource, TRANSFORM_AAC_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT } = require('./operation-aac-discard-clock.cjs');
 
@@ -135,6 +138,59 @@ class WindowsTransformSelector extends OperationFamilySelector {
   constructor(catalog, controls) {
     super(catalog);
     this.#controls = freeze(structuredClone(controls));
+  }
+  // Compare the same cuts, audio, ceilings and processor with the measured
+  // Standard H.265 choice. Only cached input facts are allowed here. A match
+  // predicts media compatibility, never device availability or a free path.
+  async compareEdits({ current, items, caps, runtimeIdentity, input, output, facts, signal, device, controls }) {
+    if (runtimeIdentity !== PAIR || !/^(?:av1|h264|h265)-(?:cpu|nvidia)$/.test(current.profileId)) return null;
+    const gpu = current.profileId.endsWith('-nvidia');
+    const settings = { profileId: gpu ? 'h265-nvidia' : 'h265-cpu', preset: gpu ? 'p5' : 'slow', quality: 25 };
+    if (current.profileId === settings.profileId && !current.recipeId &&
+        current.quality === settings.quality && current.preset === settings.preset) return null;
+    const blocked = items.filter(item => item.status === 'unsupported' && !item.encodePreservation &&
+      (item.reasonCode === REQUIRED || item.reasonCode === 'OPERATION_RESIZE_UNQUALIFIED'
+        || item.reasonCode === 'GEOMETRY_ORIENTATION_UNKNOWN') &&
+      (item.operationRequest?.range || item.operationRequest?.resolution !== 'source'));
+    if (!blocked.length || signal.aborted) return null;
+    const capability = catalogCapability(caps, settings.profileId);
+    if (!capability?.available) return null;
+    const observed = gpu && device?.();
+    if (gpu && !observed) return null;
+    const environment = gpu ? { ...observed, runtimeVersion: 'FFmpeg9.1:' + PAIR } : null;
+    const profile = catalogProfile(settings.profileId);
+    const matches = item => {
+      try {
+        const file = path.join(input, item.name);
+        const { inspection, identity } = facts.get(file) || {};
+        if (!inspection?.color?.supported || inspection.color.classification !== 'sdr' || item.encodePreservation) return false;
+        const depth = Number(/(?:10|12)/.exec(selectVideo(inspection.probe).pix_fmt)?.[0] || 8);
+        if (!capability.supportedBitDepths.includes(depth)) return false;
+        const options = { inspection, request: item.operationRequest, settings, runtimeIdentity };
+        const plan = buildEncodeOperation({ ...options, input: file, ...this.orientationQualification(options),
+          output: path.join(output, encodeOutputName(path.basename(file), profile.suffix)) });
+        if (plan.compatibilityPath) return true;
+        // Discard the private token immediately. The normal preparation must
+        // obtain its own observation, evidence and current selection after consent.
+        return Boolean(this.select({ plan, settings, sourceIdentity: identity, runtimeIdentity,
+          sourceProbeFingerprint: fingerprintEncodeSource(inspection.probe), environment, ...controls(plan, settings) }));
+      } catch { return false; }
+    };
+    const improved = [];
+    let lastYield = performance.now();
+    for (const item of [...blocked, ...items.filter(row => row.status === 'ready' || row.status === 'conflict')]) {
+      if (performance.now() - lastYield >= 12) {
+        await new Promise(resolve => setImmediate(resolve));
+        lastYield = performance.now();
+      }
+      if (signal.aborted) return null;
+      if (item.status === 'unsupported') {
+        if (matches(item)) improved.push(item.id);
+      } else if (!improved.length || !matches(item)) return null;
+    }
+    // Suppress the suggestion if it would break any currently viable edit.
+    return improved.length ? freeze({ settings, improved, total: items.length,
+      matched: items.filter(row => row.status === 'ready' || row.status === 'conflict').length + improved.length }) : null;
   }
   orientationQualification(options) {
     const prior = super.orientationQualification(options);

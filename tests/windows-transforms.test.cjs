@@ -131,3 +131,31 @@ test('portrait output follows an actual quarter-turn, never a mirror or partial 
     matrix.displaymatrix = matrix.displaymatrix.replace('-65536', '65536');
   } }));
 });
+
+test('batch edit advice checks the actual cuts and every ready peer without changing the request or exporting grants', async () => {
+  const { selector, bindings, plan, probe } = example();
+  const { sourceIdentity: identity, settings: current } = bindings;
+  const inspection = { probe, color: classifyColor(probe), duration: 2 };
+  const blocked = { id: 'a', status: 'unsupported', name: 'input.mov', reasonCode: 'OPERATION_QUALIFICATION_REQUIRED',
+    operationRequest: plan.contract.request };
+  const peer = { id: 'b', status: 'ready', name: 'peer.mov', operationRequest: plan.contract.request };
+  const items = [blocked, peer, { id: 'c', status: 'skipped' }], before = structuredClone(items);
+  const env = { current, items, caps: { profiles: [{ id: 'h265-nvidia', available: true, supportedBitDepths: [8] }] },
+    runtimeIdentity, input: path.resolve('.'), output: path.resolve('destination'), signal: new AbortController().signal,
+    device: () => ({ adapterIdentity: environment.adapterIdentity, driverVersion: environment.driverVersion }),
+    controls: () => ({ budget, executionBudgetMs }),
+    facts: new Map([[identity.canonicalPath, { inspection, identity }],
+      [path.resolve('peer.mov'), { inspection, identity: { ...identity, canonicalPath: path.resolve('peer.mov') } }]]) };
+  const suggestion = await selector.compareEdits(env);
+  assert.deepEqual(suggestion, { settings: { profileId: 'h265-nvidia', preset: 'p5', quality: 25 },
+    improved: ['a'], total: 3, matched: 2 });
+  assert.deepEqual(items, before);
+  assert.equal(await selector.compareEdits({ ...env, device: () => null }), null);
+  assert.equal(await selector.compareEdits({ ...env, caps: { profiles: [] } }), null);
+  assert.equal(await selector.compareEdits({ ...env, device: () => ({ ...env.device(), driverVersion: '123.11' }) }), null);
+  assert.equal(await selector.compareEdits({ ...env, current: suggestion.settings }), null);
+  assert.equal(await selector.compareEdits({ ...env, signal: AbortSignal.abort() }), null);
+  assert.equal(await selector.compareEdits({ ...env, items: [{ ...blocked, encodePreservation: {} }] }), null);
+  env.facts.delete(path.resolve('peer.mov'));
+  assert.equal(await selector.compareEdits(env), null);
+});

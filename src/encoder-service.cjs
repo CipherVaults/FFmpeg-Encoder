@@ -244,7 +244,7 @@ function withPreparedSourceSize(item, entry) {
 class EncoderService extends EventEmitter {
   #vendorBindings = new Map();
   constructor({ ffmpeg, ffprobe, stateDir, run = runTool, inspect = inspectInput, verify = validateOutput, capabilities = checkCapabilities, vendorCapabilities = null,
-    requireArchiveDevice = null,
+    requireArchiveDevice = null, comparisonDevice = null,
     inspectionCache, inspectionCacheOwner = null, storageEligibility, inspectionWorkers = 2, provenanceJournal, preferences, diagnostics, appSettings, outputAccess, batchResults = null, runtimeIdentity = null, discoverBackends = null, nativeBackends = null,
     operationQualifications = null, operationEvidenceBudget = null, operationEnvironment = null, operationDeadlineMs = 120000,
     operationRuntime = null, operationStorage = null, operationTelemetry = false, usesProportionalEncodeBudget = null,
@@ -260,6 +260,7 @@ class EncoderService extends EventEmitter {
     }
     Object.assign(this, { ffmpeg, ffprobe, stateDir, run, inspect, verify, capabilities, vendorCapabilities });
     this.requireArchiveDevice = requireArchiveDevice;
+    this.comparisonDevice = comparisonDevice;
     if (ordinaryJobGuard !== null && typeof ordinaryJobGuard !== 'function') throw new TypeError('Ordinary guard must be main-owned callable.');
     this.ordinaryJobGuard = ordinaryJobGuard;
     this.workspaceStorage = workspaceStorage;
@@ -486,7 +487,9 @@ class EncoderService extends EventEmitter {
     const items = this.state.items.map(item => {
       const snapshotItem = vendor ? vendorPublicItem(item) : item;
       const entry = this.plan?.entries?.get(item.id);
-      let visible = withPreparedSourceSize(snapshotItem, entry);
+      const inspected = !entry && !vendor && this.state.phase === 'ready' && snapshotItem.summary
+        && this.plan?.encodeFacts?.get(path.join(this.plan.input, item.name));
+      let visible = withPreparedSourceSize(snapshotItem, inspected ? { fingerprint: inspected.identity } : entry);
       // Report the same bounded, typed notices on screen now and in
       // History after a restart. Never expose an operation's raw paths.
       if ((this.backgroundEncode || this.backgroundRemux) && (
@@ -498,12 +501,15 @@ class EncoderService extends EventEmitter {
       // Keep raw probe metadata private. Only describe a single track as
       // stereo/mono if its own measured channel count says so.
       if (!(this.backgroundEncode || this.backgroundRemux) || vendor || visible.summary?.streamCounts?.audio !== 1) return visible;
-      const audio = entry?.inspection?.probe?.streams?.find(stream => stream.codec_type === 'audio');
+      const audio = (entry || inspected)?.inspection?.probe?.streams?.find(stream => stream.codec_type === 'audio');
       if (!audio || !/^[a-z0-9_]{1,40}$/.test(audio.codec_name || '')) return visible;
       const channels = Number.isInteger(audio.channels) && audio.channels > 0 && audio.channels <= 64 ? audio.channels : null;
       return { ...visible, summary: { ...visible.summary, audioCodec: audio.codec_name, audioChannels: channels } };
     });
-    return clone({ ...this.state, ...(this.backgroundEncode ? { backgroundEncode: true } : {}),
+    const comparison = this.state.phase === 'ready' && !this.state.encodingSettingsStale
+      && this.plan?.id === this.state.planId && this.plan?.editComparison;
+    return clone({ ...this.state, ...(comparison ? { editComparison: comparison } : {}),
+      ...(this.backgroundEncode ? { backgroundEncode: true } : {}),
       ...(this.backgroundRemux ? { backgroundRemux: true } : {}), items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
   }
   emitState() {
@@ -1613,6 +1619,20 @@ class EncoderService extends EventEmitter {
     if (rejected) this.preparationFailure ||= rejected.reason;
     if (this.preparationFailure) throw this.preparationFailure;
     notCancelled(context.signal);
+    const draft = this.plan;
+    if (draft?.encodeFacts && draft.operation === 'encode' && this.operationQualifications?.compareEdits) {
+      // Only the final read-only advice crosses the bridge. No alternative
+      // command, output reservation or authorization enters the real draft.
+      draft.editComparison = null;
+      try {
+        draft.editComparison = await this.operationQualifications.compareEdits({
+          current: draft.settings, items: this.state.items, caps: context.caps, runtimeIdentity: this.runtimeIdentity,
+          input: draft.input, output: draft.output, facts: draft.encodeFacts, signal: context.signal,
+          device: this.comparisonDevice, controls: (plan, settings) => this.resolveEncodeControls(plan, settings),
+        });
+      } catch { /* An optional comparison must never veto the original preparation. */ }
+      notCancelled(context.signal);
+    }
   }
 
   async prepareBatch(request) {
@@ -1915,6 +1935,7 @@ class EncoderService extends EventEmitter {
     this.plan.id = randomUUID(); this.state.planId = this.plan.id;
     this.plan.entries.clear(); this.plan.overrides.clear(); this.plan.ambiguities.clear();
     this.plan.generated.clear(); this.plan.reencodeAuthorizations.clear();
+    this.plan.editComparison = null;
     if (remux) {
       this.remuxOperations.invalidate(); this.plan.remuxGrants.clear(); this.plan.remuxCandidates.clear(); this.plan.remuxFacts.clear();
       this.plan.remuxAudioOffers.clear(); this.plan.remuxAudioChoices.clear();

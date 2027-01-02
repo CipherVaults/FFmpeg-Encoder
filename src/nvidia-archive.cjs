@@ -73,6 +73,11 @@ function bindArchiveDevice(check, query = observe) {
         ? { ...recipe, available: false, supportedBitDepths: [], reason: reasons[issue], deviceIssue: issue }
         : { ...recipe, device }) };
     },
+    // Main-only, read-only advice. A comparison neither refreshes a grant
+    // nor sends the adapter identity to the window.
+    comparisonDevice() {
+      return selected && { adapterIdentity: selected.identity, driverVersion: selected.driver };
+    },
     async requireArchiveDevice(signal) {
       const now = await current(signal);
       if (!same(selected, now)) {

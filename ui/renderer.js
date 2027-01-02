@@ -316,6 +316,18 @@
     if (typeof reason !== 'string' || !reason) return '';
     if (status === 'failed' && isRemux() && ['REMUX_NATIVE_AV1C', 'REMUX_MKV_AAC_COPY_UNVERIFIED', 'INVALID_OUTPUT'].includes(code))
       return t('The copy failed verification. The original is unchanged.');
+    if (studioEnabled() && !isRemux() && status === 'unsupported') {
+      if (code === 'RANGE_DURATION_UNKNOWN' || code === 'RANGE_ORIGIN_UNKNOWN')
+        return t('This file has no verified trim timeline. Choose Full video to keep the original timing.');
+      if (code === 'OPERATION_RESIZE_UNQUALIFIED')
+        return t('This resize is unavailable with the current settings. Try Keep source.');
+      if (code === 'OPERATION_QUALIFICATION_REQUIRED') {
+        if (reason === 'Keep your current encoder for the whole video, or choose a tested resize or trim preset.'
+            && snapshot.settings?.recipeId === 'archive-quality-av1-v1')
+          return t('For this edit, try AV1 Archive with preset p7 and CQ 30, 32 or 36.');
+        return ownedText(reason) || t('This edit is unavailable with these settings. Try Full video and Keep source.');
+      }
+    }
     if (code === 'CHAPTER_TRIM_AUDIO') return t('To trim this video with chapters, try Precision FLAC under Audio for trims.');
     if (code === 'TIMECODE_UNAVAILABLE') return t('This conversion cannot keep the timecode track and its editing link. The file was left out.');
     if (studioEnabled() && code === 'ENCODE_PRESERVATION_SETTINGS' && reason.includes('H264 CPU / slower / CRF24'))
@@ -2120,6 +2132,9 @@
     const candidate = profileRecipe();
     surface.describe({ entry, request, editable, defaults, pending: hasOperationEdits(), audioField, visibleAudio,
       device: candidate?.device, edited: !byId('restore-archive').hidden });
+    const compare = byId('compare-edit');
+    compare.hidden = !entry || !snapshot.editComparison?.improved.includes(entry.item.id);
+    compare.disabled = !editable || hasOperationEdits();
     cut.draw({ entry, request, editable, canDiscard: Boolean(entry && canCut(entry)),
       blocked: !entry || !canCut(entry), audio: visibleAudio });
   }
@@ -3560,7 +3575,7 @@
       const jobStage = snapshot.progress?.fileId === item.id ? snapshot.progress.stage : null;
       const verificationCoverage = remuxVerificationCoverage(item);
       const tryMatroska = item.reasonCode === mp4AudioClockRefusal && canTryMatroska();
-      const key = JSON.stringify([locale?.current(), currentOperation(), studioReview(), item.name, item.outputName, item.status, item.reason, item.reasonCode, item.nativeReasons, item.remux?.audioShift, item.remux?.omissionDecisionIds, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.result, item.outputDisposition, item.timing, verificationCoverage, jobStage, tryMatroska]);
+      const key = JSON.stringify([locale?.current(), currentOperation(), studioReview(), item.status === 'unsupported' && snapshot.editComparison?.improved.includes(item.id), snapshot.settings?.recipeId, item.name, item.outputName, item.status, item.reason, item.reasonCode, item.nativeReasons, item.remux?.audioShift, item.remux?.omissionDecisionIds, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.result, item.outputDisposition, item.timing, verificationCoverage, jobStage, tryMatroska]);
       if (key !== entry.key) {
         entry.key = key;
         entry.checkbox.setAttribute('aria-label', t('{operation} {name}', { operation: operationName(), name: isolate(item.name) }));
@@ -3627,7 +3642,8 @@
         }
         entry.status.className = `status status-${savedWarning || retained ? 'conflict' : knownStatus}`;
         const needsChoice = studioEnabled() && item.status === 'unsupported' &&
-          ['CHAPTER_TRIM_AUDIO', 'ENCODE_PRESERVATION_SETTINGS', 'ENCODE_PRESERVATION_DECISION_REQUIRED'].includes(item.reasonCode);
+          (snapshot.editComparison?.improved.includes(item.id) ||
+          ['CHAPTER_TRIM_AUDIO', 'ENCODE_PRESERVATION_SETTINGS', 'ENCODE_PRESERVATION_DECISION_REQUIRED'].includes(item.reasonCode));
         entry.status.textContent = t(needsChoice ? 'Needs attention' : savedWarning ? 'Saved with warning' : retained ? recoveryLabels[outcome]
           : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
         entry.status.title = entry.reason.textContent || entry.status.textContent;
@@ -5124,6 +5140,51 @@
   byId('welcome-folder').addEventListener('click', () => chooseOperationSource('input'));
   byId('welcome-files').addEventListener('click', () => chooseOperationSource('files'));
   byId('workbench-open-activity').addEventListener('click', () => activateWorkspace('jobs', true));
+  const comparisonDialog = byId('compare-edits');
+  let proposedEdit = null;
+  function comparisonChoice() {
+    const advice = snapshot.editComparison;
+    if (!automaticEncode() || isRemux() || !editableOperationDraft() || hasOperationEdits() ||
+        !advice?.improved.includes(focusedFileId) || byId('profile').disabled) return null;
+    const { settings } = advice;
+    const profile = profiles().find(row => row.id === settings.profileId);
+    if (!profile?.available || !profile.presets.includes(settings.preset) || settings.quality !== 25 ||
+        !((profile.id === 'h265-nvidia' && settings.preset === 'p5')
+        || (profile.id === 'h265-cpu' && settings.preset === 'slow'))) return null;
+    return JSON.stringify([snapshot.planId, snapshot.operationDraft.id, snapshot.operationDraft.revision,
+      currentSettings(), focusedFileId, advice]);
+  }
+  const cancelComparison = () => { proposedEdit = null; closeWorkbenchDialog(comparisonDialog); };
+  comparisonDialog.addEventListener('close', () => finishWorkbenchDialog(comparisonDialog));
+  comparisonDialog.addEventListener('cancel', event => { event.preventDefault(); cancelComparison(); });
+  byId('compare-cancel').addEventListener('click', cancelComparison);
+  byId('compare-edit').addEventListener('click', event => {
+    proposedEdit = comparisonChoice();
+    if (!proposedEdit) return;
+    const { settings, matched, total } = snapshot.editComparison;
+    put('compare-counts', t('H.265 fits the edits on {matched} of {total} files, including this one.', { matched, total }));
+    put('compare-current', describeSettings(currentSettings()));
+    put('compare-next', describeSettings(settings));
+    openWorkbenchDialog(comparisonDialog, event.currentTarget, byId('compare-cancel'));
+  });
+  byId('compare-apply').addEventListener('click', () => {
+    const checked = proposedEdit && proposedEdit === comparisonChoice();
+    cancelComparison();
+    if (!checked) return;
+    const { profileId, preset, quality } = snapshot.editComparison.settings;
+    // Use the ordinary preference and re-preparation path once. Applying a
+    // suggestion never starts a job or borrows any permission from the draft.
+    drainPendingSave();
+    byId('profile').value = profileId;
+    populateProfileSettings();
+    selectedRecipeId = null;
+    byId('preset').value = preset;
+    for (const id of ['quality', 'quality-slider']) byId(id).value = quality;
+    put('quality-value', quality);
+    invalidatePreview(true); rememberCurrentSettings(); refreshRecipe();
+    focusAvailable(byId('profile'));
+  });
+
   const replaceDialog = byId('replace-sources');
   let replaceRequest = null;
   const cancelReplace = () => {

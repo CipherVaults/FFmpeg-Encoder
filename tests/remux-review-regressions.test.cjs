@@ -13,7 +13,7 @@ const pps0 = Buffer.from('68ce3880', 'hex'), pps1 = Buffer.from('6848e388', 'hex
 const badEscape = Buffer.from('65b80000030400000d54', 'hex'), goodEscape = Buffer.from('65b800000400000d54', 'hex');
 const slice = (mb, pps) => Buffer.concat([Buffer.from([65]), new f.Bits().ue(mb).ue(2).ue(pps).put(1,4).put(1,4).put(0,1).ue(0).put(0xaa,8).end()]);
 function variant(before, after) {
-  const file = require.resolve('../src/remux-evidence.cjs'), text = fs.readFileSync(file, 'utf8'); assert.equal(text.split(before).length, 2);
+  const file = require.resolve('../src/remux-readers.cjs'), text = fs.readFileSync(file, 'utf8'); assert.equal(text.split(before).length, 2);
   const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file)); m._compile(text.replace(before, after), file); return m.exports;
 }
 async function scan(target, config, nal, width = 1) {

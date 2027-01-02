@@ -5,6 +5,8 @@ const { ToolError } = require('./process-runner.cjs');
 const { normalizeProbe } = require('./inspection.cjs');
 const { transportNals, dumpBytes, canonicalTransportVideo, describeCanonicalAvcc, hashCanonicalAnnexB, canonicalTransportAudio,
   transportClock, createTransportIntegrity } = require('./remux-transport.cjs');
+const { parseRemuxAvcc, parseRemuxAsc, remuxCodecParameters, createRemuxJsonSink,
+  createRemuxHeaderSink, createRemuxPacketAccumulator } = require('./remux-readers.cjs');
 const prepared = new WeakMap();
 const capturedOutputHeaders = new WeakMap();
 const BINARY_METADATA_BYTES = 16 * 1024 * 1024;
@@ -14,7 +16,6 @@ const sha = data => createHash('sha256').update(data).digest('hex');
 const need = (ok, code, message) => { if (!ok) throw new ToolError(code, message); };
 const stamp = s => Object.fromEntries(['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].map(k => [k, String(s[k])]));
 function initialization(nals, stream) {
-  const { parseRemuxAvcc } = require('./remux-evidence.cjs');
   const sps = nals.filter(n => (n[0] & 31) === 7), pps = nals.filter(n => (n[0] & 31) === 8);
   need(sps.length === 1 && pps.length === 1 && sps[0].length >= 4 && sps[0].length <= 65535 && pps[0].length <= 65535,
     'REMUX_TS_INITIALIZATION', 'The first TS key packet needs one complete SPS and PPS.');
@@ -27,7 +28,6 @@ function sameParameters(a, b) {
   return ['sps', 'pps'].every(k => a[k].size === b[k].size && [...a[k].keys()].every(h => b[k].has(h)));
 }
 function codecParameters(stream, admitted, asc) {
-  const { remuxCodecParameters } = require('./remux-evidence.cjs');
   const v = { ...stream, codec_tag_string: stream.codec_type === 'video' ? 'avc1' : 'mp4a' };
   const data = stream.codec_type === 'video' ? Buffer.concat([...admitted.sps.values(), ...admitted.pps.values()]) : asc;
   v.extradata_size = data.length; v.extradata_hash = 'SHA256:' + sha(data);
@@ -174,7 +174,6 @@ function probePrefix(source) {
 }
 
 function readTransportHeaders(file, source, invoke, onRecord) {
-  const { createRemuxJsonSink } = require('./remux-evidence.cjs');
   const sink = createRemuxJsonSink('streams', { maxRecords: 32, maxRecordBytes: 512 * 1024, onRecord });
   return invoke([...probePrefix(source), '-show_streams', '-show_data', '-of', 'json', '-i', file],
     2 * 1024 * 1024, sink, (source ? 'source' : 'output') + '-stream-headers');
@@ -196,7 +195,6 @@ async function scanTransportPackets({ file, probe, source = true, sourceAdmissio
   if (outputHeaders) capturedOutputHeaders.delete(outputHeaderToken);
   const binarySource = readSourceStream || readSourcePayloads;
   need((!readOutputPacket || !source) && (!binarySource || source), 'REMUX_TS_PACKET_BYTES', 'Payload reader differs from its transport side.');
-  const { createRemuxJsonSink, createRemuxHeaderSink, createRemuxPacketAccumulator, parseRemuxAvcc, parseRemuxAsc } = require('./remux-evidence.cjs');
   const media = normalizeProbe(probe), entries = new Map(); let admitted = sourceAdmission, headers = 0, payloadBytes = 0;
   for (const stream of media.streams) {
     const asc = stream.codec_type === 'audio' ? Buffer.from([17, stream.channels === 1 ? 136 : 144]) : null;

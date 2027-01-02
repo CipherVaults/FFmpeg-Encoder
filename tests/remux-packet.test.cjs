@@ -432,8 +432,16 @@ test('lazy million-packet comparison remains bounded and finds an interior one-t
 
 function variant(before, after, filename = 'remux-evidence.cjs') {
   const file = path.resolve(__dirname, '../src', filename), source = syncFs.readFileSync(file, 'utf8');
-  assert.equal(source.split(before).length, 2, 'One exact packet guard mutation site.');
+  const reader = filename === 'remux-evidence.cjs' ? syncFs.readFileSync(require.resolve('../src/remux-readers.cjs'), 'utf8') : '';
+  const occurrences = text => text.split(before).length - 1;
+  assert.equal(occurrences(source) + occurrences(reader), 1, 'One exact packet guard mutation site.');
   const compiled = new Module(file, module); compiled.filename = file; compiled.paths = Module._nodeModulePaths(path.dirname(file));
+  if (occurrences(reader)) {
+    // Load the modified reader only in this collector. Leave the real module cache intact.
+    const changed = variant(before, after, 'remux-readers.cjs');
+    const normal = compiled.require.bind(compiled);
+    compiled.require = id => id === './remux-readers.cjs' ? changed : normal(id);
+  }
   compiled._compile(source.replace(before, after), file); return compiled.exports;
 }
 const row = () => ({ size: '1', hash: HASH, key: false, discard: false, sideSha256: HASH,

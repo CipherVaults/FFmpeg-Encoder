@@ -368,11 +368,13 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+   'src/remux-evidence.cjs': [131300,'4d133e3175846e2f74180d700b798d029f06c5f59d192ad00a312668d20df27c'],
+   'src/remux-transport-evidence.cjs': [30981,'ee7defaa8e2c77a52fab00b1a1a4a8f7b56c9714c6d9320f3b874db27730fb81'],
    'src/encode-operation.cjs': [79014,'7fd37a67ecdaa58fd3bf14ed2ba6480b7dca6bc3d772c7250d64a1351bf86725'],
    'src/operation-storage.cjs': [613,'68177447295b4e0e7a960204c792ba86ab71c4c0b08cd71688a62feecccf264e'],
    'src/remux-catalog.cjs': [15549,'5f0dfebb5ba316dcc2af295a013832cb887e1171941d8eb91841469a179bc5ff'],
    'src/remux-contract.cjs': [45703,'03fa1f701b827865175175ebd09d698682d90283c221a693c3b93b96a56c2b68'],
-   'src/remux-native-checks.cjs': [41030,'c935846a61612ccaac4f25de08acb8bd1f2a35543bc2a08ee282a18221d65030'],
+   'src/remux-native-checks.cjs': [41054,'1a79346c71cbf3be5ac0df9427704cf0346c36c39ebe7cf467346296e99e8ef0'],
    'src/remux-native-reader.cjs': [14572,'184d1b9ea7c8b5819025e2a124348d9efccfbbbf55ec060bbb7fa1f05f8caa65'],
    'src/remux-operation.cjs': [69472,'7ac9b3b6f04021c76bbd298213f83426b3e993a152cfcb4a04fec99f9092a728'],
    'src/remux-workspace.cjs': [29753,'f34048e3ba700f068b094715eec59ba345efc1019febd482e1b81fdbfcf67e2f'],

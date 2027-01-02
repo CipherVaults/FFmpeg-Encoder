@@ -257,6 +257,12 @@ In the Windows app a controlled replacement after a real encode produced zero su
 
 The mixed Windows test run `file-owner1` stays failed. The same 30 Linux guards also rejected Windows at the prior source. The Ubuntu job now checks ordinary service composition in addition to the existing Linux Remux and unified service tests. Two timing cases missed their deadlines during concurrent disk work and one injected observation required stopping its isolated test process. Both affected suites passed all 27 cases on temporary SSD storage with unchanged deadlines. The held observation now releases on test timeout. A stale assertion now follows the Windows composition from main into its own module. The storage and composition checks passed 32 cases, including overlap. The four selected hosted regressions and seven inventory checks passed locally. See `job-owner-run-control`, `owner-deadlines-ssd1`, `file-owner-fix2`, `job-owner-hosted-new` and `job-owner-final`.
 
+## Share bounded packet readers without sharing approval
+
+[Both platforms passed the queue changes](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53257800833). The native AAC check and transport stream verifier now import their readers directly. The collector still owns the private receipts. The validation decisions, packet byte and timing limits, and conditions for saving are unchanged. Five extracted groups compare exactly after line-ending normalization. The Remux dependency group fell from 13 modules to 12.
+
+The first affected run passed 874 of 877 checks. Three tests looked for guard expressions in the old file. They now require one mutation site across the collector and reader and inject a modified reader only into the collector being tested. All 64 packet checks passed, including the three original failures. Seven separate inventory tests passed. These are source checks. The new collector still needs the final Windows media checks. Local records are `reader-split-check`, `reader-affected1`, `reader-packet2` and `readers-final`.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

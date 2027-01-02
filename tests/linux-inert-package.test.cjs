@@ -65,7 +65,7 @@ test('physical relocated app preserves real product source and compact qualifica
  const q=require(path.join(app,'linux-blue/product-linux-qualification.cjs'));
  // Include the extracted Windows workspace in both layouts. Linux may
  // verify this module's bytes without loading the Windows runtime.
- const reviewedSourceCount=212;
+ const reviewedSourceCount=213;
  assert.equal(q.verifyProductSources().files,reviewedSourceCount);assert.equal(q.loadQualification().scope,'internal-opt-in-four-family-candidate');
  const moved=path.join(root,'moved');await fs.rename(path.join(root,'electron'),moved);
  const relocated=require(path.join(moved,'resources/app/linux-blue/product-linux-qualification.cjs'));
@@ -85,7 +85,7 @@ test('physical relocated app preserves real product source and compact qualifica
   assert.doesNotThrow(()=>require(path.join(relocatedApp,'linux-blue',consumer)));
  }
  assert.ok(require.cache[helper]);
- for (const member of ['ui/index.html','ui/styles.css','ui/locale.js','ui/desktop.js','ui/desktop.css','src/language-settings.cjs','src/workspace-coordinator.cjs','src/windows-workspace.cjs','src/nvidia-archive.cjs','src/evidence-store.cjs','src/remux-av1-header.cjs','src/resolution-limits.cjs','src/windows-transforms.cjs']) {
+ for (const member of ['ui/index.html','ui/styles.css','ui/locale.js','ui/desktop.js','ui/desktop.css','src/language-settings.cjs','src/workspace-coordinator.cjs','src/windows-workspace.cjs','src/nvidia-archive.cjs','src/remux-readers.cjs','src/evidence-store.cjs','src/remux-av1-header.cjs','src/resolution-limits.cjs','src/windows-transforms.cjs']) {
   const file=path.join(relocatedApp,member), before=await fs.readFile(file), drift=Buffer.from(before);
   drift[0]^=1;await fs.writeFile(file,drift);
   assert.throws(()=>relocated.verifyProductSources(),{code:'LINUX_PRODUCT_SOURCE_CHANGED'},member);

@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 49483,
-      "sha256": "a8733a83e1a49db4bdc376f08a15d979df8977fd10cd681587e1f1db14817f09"
+      "bytes": 49618,
+      "sha256": "c4016aff28fc96986ac2f04ce44300be89178a0167f7e9fbb907b5151a9c1adb"
     },
     {
       "root": "source",
@@ -1636,8 +1636,8 @@
       "source": "src/remux-evidence.cjs",
       "target": "electron/resources/app/src/remux-evidence.cjs",
       "group": "application",
-      "bytes": 176319,
-      "sha256": "d08784a66d72876edb86419f9589d57c6e78446f9e4c661d52f5ce096c105250"
+      "bytes": 131300,
+      "sha256": "4d133e3175846e2f74180d700b798d029f06c5f59d192ad00a312668d20df27c"
     },
     {
       "root": "source",
@@ -1708,8 +1708,8 @@
       "source": "src/remux-native-checks.cjs",
       "target": "electron/resources/app/src/remux-native-checks.cjs",
       "group": "application",
-      "bytes": 41030,
-      "sha256": "c935846a61612ccaac4f25de08acb8bd1f2a35543bc2a08ee282a18221d65030"
+      "bytes": 41054,
+      "sha256": "1a79346c71cbf3be5ac0df9427704cf0346c36c39ebe7cf467346296e99e8ef0"
     },
     {
       "root": "source",
@@ -1793,6 +1793,14 @@
     },
     {
       "root": "source",
+      "source": "src/remux-readers.cjs",
+      "target": "electron/resources/app/src/remux-readers.cjs",
+      "group": "application",
+      "bytes": 46498,
+      "sha256": "7b552dd09267a4e2c90dbffe3ce798e6277189357b09936163e1cb0eda0fe2a3"
+    },
+    {
+      "root": "source",
       "source": "src/remux-resolve-consent.cjs",
       "target": "electron/resources/app/src/remux-resolve-consent.cjs",
       "group": "application",
@@ -1828,8 +1836,8 @@
       "source": "src/remux-transport-evidence.cjs",
       "target": "electron/resources/app/src/remux-transport-evidence.cjs",
       "group": "application",
-      "bytes": 31157,
-      "sha256": "8ac91db7dbaebe3a4d63eedfe4ffe51e2d298f76a9e771dc62247d69d7dbc1d3"
+      "bytes": 30981,
+      "sha256": "ee7defaa8e2c77a52fab00b1a1a4a8f7b56c9714c6d9320f3b874db27730fb81"
     },
     {
       "root": "source",

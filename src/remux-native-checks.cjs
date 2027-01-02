@@ -1,5 +1,6 @@
 'use strict';
 const { ToolError }=require('./process-runner.cjs');
+const { parseRemuxAsc }=require('./remux-readers.cjs');
 const { INVENTORY, MATROSKA_SCHEMA }=require('./remux-native-inventory.cjs');
 const MATROSKA_DEFAULTS=new Map();
 for(const entry of MATROSKA_SCHEMA)if(!MATROSKA_DEFAULTS.has(entry.id))MATROSKA_DEFAULTS.set(entry.id,entry.default);
@@ -93,7 +94,7 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
         throw new ToolError('REMUX_AAC_CONFIG','The combined copy needs the exact native AAC initialization.');
       const bytes=await meta.read(codecPrivate.body,size);
       if('sha256:'+createHash('sha256').update(bytes).digest('hex')!==audio.stream.extradata_hash.toLowerCase()
-        ||require('./remux-evidence.cjs').parseRemuxAsc(bytes,audio.stream).samples!==1024)
+        ||parseRemuxAsc(bytes,audio.stream).samples!==1024)
         throw new ToolError('REMUX_AAC_CONFIG','The combined copy needs bound 1,024-sample AAC-LC initialization.');
     }
     function context(n){const parent=ancestor(n,family==='isobmff'?'trak':'0xae');return parent?trackByNode.get(parent):undefined;}

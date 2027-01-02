@@ -16,7 +16,7 @@ async function scan(target, nals, limits = {}, width = 1) {
   return sink.finish();
 }
 function variant(before, after) {
-  const file = require.resolve('../src/remux-evidence.cjs'), text = fs.readFileSync(file, 'utf8');
+  const file = require.resolve('../src/remux-readers.cjs'), text = fs.readFileSync(file, 'utf8');
   assert.equal(text.split(before).length, 2); const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
   m._compile(text.replace(before, after), file); return m.exports;
 }

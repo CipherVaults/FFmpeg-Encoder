@@ -10,7 +10,7 @@ const video = { codec_type: 'video', profile: 'High', level: 40, width: 2, heigh
   sample_aspect_ratio: '1:1', color_primaries: 'bt709', color_transfer: 'bt709', color_space: 'bt709', color_range: 'tv' };
 const audio = { codec_type: 'audio', profile: 'LC', sample_fmt: 'fltp', sample_rate: '48000', channels: 2, channel_layout: 'stereo' };
 function variant(before, after) {
-  const file = path.resolve(__dirname, '../src/remux-evidence.cjs'), source = fs.readFileSync(file, 'utf8');
+  const file = path.resolve(__dirname, '../src/remux-readers.cjs'), source = fs.readFileSync(file, 'utf8');
   assert.equal(source.split(before).length, 2, 'One exact admission mutant site: ' + before);
   const compiled = new Module(file, module); compiled.filename = file; compiled.paths = Module._nodeModulePaths(path.dirname(file));
   compiled._compile(source.replace(before, after), file); return compiled.exports;
@@ -117,4 +117,28 @@ test('closed key clips stream AVCC lengths and refuse zero/truncated/oversized N
     Buffer.concat(Array.from({ length: 1025 }, () => f.packet(0)))]) await assert.rejects(clip(evidence, data), { code: 'REMUX_PACKET_WINDOW_ANCHOR' });
   const negative = api => assert.rejects(clip(api, f.packet(0).subarray(0, 5)), { code: 'REMUX_PACKET_WINDOW_ANCHOR' }); await negative(evidence);
   await assert.rejects(negative(variant('units > 0 && left === 0 && lengthBytes === 0', 'true')), { code: 'ERR_ASSERTION' });
+});
+
+test('packet readers are shared without a dependency on the collector or its receipts', () => {
+  const readerFile = require.resolve('../src/remux-readers.cjs');
+  const readers = require(readerFile);
+  assert.ok(Object.isFrozen(readers));
+  for (const name of ['parseRemuxAvcc', 'parseRemuxAsc', 'remuxCodecParameters', 'createRemuxJsonSink',
+    'createRemuxHeaderSink', 'createRemuxPacketAccumulator', 'createRemuxSampleReader', 'createLineSink']) {
+    assert.equal(typeof readers[name], 'function');
+    assert.equal(evidence[name], readers[name]);
+  }
+  const collector = require.resolve('../src/remux-evidence.cjs');
+  for (const file of ['remux-native-checks', 'remux-transport-evidence']) {
+    const target = require.resolve('../src/' + file + '.cjs');
+    require(target);
+    const direct = require.cache[target].children.map(child => child.filename);
+    assert.ok(direct.includes(readerFile));
+    assert.ok(!direct.includes(collector));
+    assert.doesNotMatch(fs.readFileSync(target, 'utf8'), /require\(['"]\.\/remux-evidence\.cjs['"]\)/);
+  }
+  assert.deepEqual(require.cache[readerFile].children.map(child => child.filename),
+    [require.resolve('../src/process-runner.cjs')]);
+  assert.equal(readers.collectRemuxEvidence, undefined);
+  assert.equal(readers.getCollectedRemuxEvidence, undefined);
 });

@@ -17,6 +17,16 @@ The safety checks included 89 output tests, an overlapping 266-test publication 
 
 The file APIs cannot prevent later outside changes. A recovery write can also fail if the volume fills or the directory changes. The app treats these cases as uncertain and never grants automatic retry. Discovery of an alternate camera protects the entire input for now. No automatic track loss or new claim of media support follows.
 
+## Queue and recovery review
+
+Two chapter edits could compete for a single observer. A controlled pair returned one busy error and one chapter decision. Serializing only the observer steps now gives both the same chapter decision. Ordinary inspection still has two workers. A cancelled request cannot borrow the next turn.
+
+Each real job now reserves room for both its intent and output record before starting its media work. Recovery visits up to 128 pending intents at a time and carries the last reviewed ID through the diagnostic journal. The cursor only orders read-only checks. Unknown or damaged records stay on disk. Both lanes share admission accounting.
+
+After 461 synthetic pairs of saved records, the next three pairs previously reopened 1,848, 1,852 and 1,856 records. A bounded review of file identities with reuse of validated, unchanged records brought those counts to 4, 5 and 5. Median record time fell from 1,467 to 145 ms on this machine. These figures measure record keeping alone. Each new completion still rereads its intent. A same-length record with changed contents lost recognition in the controlled test.
+
+One focused run passed 235 checks. The overlapping 161-check follow-up includes the edited-record regression, final service, source inventory and privacy checks. The Windows and Ubuntu source jobs on the preceding safety checkpoint both [passed](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53224777402). The current Linux packaging inventory tracks reviewed code changes separately from the frozen historical observations. Linux delivery remains separate.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Compare the two Windows shells against the same batch behavior. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

@@ -231,6 +231,61 @@ test('new batches snapshot persisted operation defaults; saving later does not m
   assert.equal(h.calls.length, 0, 'unqualified choices cannot silently run the old argv');
 });
 
+test('two inspection workers share the chapter runtime without a false busy refusal', async t => {
+  const h = await harness(t, { names: ['a.mkv', 'b.mkv'], inspectResult() {
+    const data = inspection();
+    data.probe.format = { format_name: 'matroska,webm', duration: '2' };
+    data.probe.chapters = [{ id: 1, start_time: '0', end_time: '1' }];
+    return data;
+  } });
+  h.service.inspectionWorkers = 2;
+  const initial = await h.prepare();
+  let busy = false, entered = 0;
+  h.service.operationQualifications = { offersChapterRange: () => true };
+  h.service.operationRuntime = {
+    observe: async () => {
+      if (busy) throw failure('OPERATION_RUNTIME_BUSY', 'Another inspection owns the runtime.');
+      return {};
+    },
+    snapshot: () => ({ runtimeIdentity: h.service.runtimeIdentity }),
+    async invoke() {
+      if (busy) throw failure('OPERATION_RUNTIME_BUSY', 'Another inspection owns the runtime.');
+      entered++; busy = true;
+      try { await new Promise(resolve => setTimeout(resolve, 100)); }
+      finally { busy = false; }
+      // The same controlled chapter error must reach BOTH files.
+      return { stdout: '', stderr: 'incomplete chapters' };
+    },
+    close: async () => {},
+  };
+  const edited = await h.service.updateFileOperations({ planId: initial.planId, draftId: initial.operationDraft.id,
+    revision: initial.operationDraft.revision, fileIds: initial.items.map(i => i.id),
+    overrides: { range: { startUs: 0, endUs: 1000000 } } });
+  assert.deepEqual(edited.items.map(i => i.reasonCode), ['ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'ENCODE_CHAPTER_RANGE_UNQUALIFIED']);
+  assert.equal(entered, 2);
+  assert.equal(h.calls.length, 0);
+});
+
+test('an inspection cancelled in line never takes the runtime or blocks a later admission', async t => {
+  const { service } = await harness(t);
+  const owner = new AbortController(), waiting = new AbortController(), next = new AbortController();
+  const first = deferred(), entered = deferred();
+  const active = service.withInspectionRuntime(owner.signal, async () => { entered.resolve(); await first.promise; });
+  await entered.promise;
+  const queued = service.withInspectionRuntime(waiting.signal, () => assert.fail('cancelled worker gained the runtime'));
+  waiting.abort();
+  const last = service.withInspectionRuntime(next.signal, async () => {
+    await Promise.resolve();
+    next.abort();
+    throw failure('CANCELLED', 'cancelled after ownership transfer');
+  });
+  first.resolve();
+  await active;
+  await assert.rejects(queued, { code: 'CANCELLED' });
+  await assert.rejects(last, { code: 'CANCELLED' });
+  assert.equal(await service.withInspectionRuntime(owner.signal, () => 4), 4);
+});
+
 test('per-file operation edits reprepare with a new plan, preserve source reservations and refuse stale start', async t => {
   const h = await harness(t); const plan = await h.prepare();
   const reserved = h.service.plan.reservedPaths;
@@ -1153,6 +1208,19 @@ test('legacy override is explicit, expires with a new plan, and rejects a change
   const decision = await diagnosticRecord(h.service, 'SOURCE_PERMISSION_FINISHED', second.items[0].id);
   assert.equal(decision.planId, second.planId); assert.equal(decision.context.phase, 'failed');
   assert.equal(decision.context.code, 'INPUT_CHANGED'); assert.equal(decision.context.mode, 'treat-as-original');
+});
+
+test('a full record store stops before launching a job and leaves the other inputs available', async t => {
+  const h = await harness(t);
+  const plan = await h.prepare();
+  const { ProvenanceJournal } = require('../src/provenance.cjs');
+  h.service.provenanceJournal = new ProvenanceJournal({ directory: h.stateDir, maxRecords: 1 });
+  const result = await h.finish(plan);
+  assert.equal(result.phase, 'failed');
+  assert.equal(result.items[0].reasonCode, 'PROVENANCE_CAPACITY');
+  assert.equal(result.items[1].status, 'unprocessed');
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(await fs.readdir(h.output), []);
 });
 
 test('required intent failure prevents encoder launch and any media publication', async t => {

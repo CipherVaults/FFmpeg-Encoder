@@ -262,6 +262,7 @@ class EncoderService extends EventEmitter {
     this.cacheWarning = null;
     this.storageEligibility = storageEligibility || new StorageEligibility({ run });
     this.identityTail = Promise.resolve();
+    this.inspectionRuntimeTail = Promise.resolve();
     this.provenanceJournal = provenanceJournal || new ProvenanceJournal({ directory: stateDir });
     this.recoveredProvenance = false;
     this.preferences = preferences || new Preferences({ directory: stateDir });
@@ -1053,6 +1054,40 @@ class EncoderService extends EventEmitter {
     this.emitState();
   }
 
+  // Metadata/frame inspections retain their two workers. Only preparation
+  // steps using this workspace's single-child observer share a FIFO turn.
+  withInspectionRuntime(signal, work) {
+    const turn = this.inspectionRuntimeTail.then(() => {
+      notCancelled(signal);
+      return work();
+    });
+    this.inspectionRuntimeTail = turn.catch(() => {});
+    return turn;
+  }
+
+  async prepareChapterEvidence({ profile, signal, file, chapterFlac, identity, inspection, request }) {
+    if (!this.operationRuntime) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Chapter Time Range needs the current pinned runtime observer.');
+    const operationRuntimeToken = await this.operationRuntime.observe({ hardware: profile.hardware, signal });
+    if (this.operationRuntime.snapshot(operationRuntimeToken).runtimeIdentity !== this.runtimeIdentity)
+      throw fail('OPERATION_RUNTIME_STALE', 'The current executable pair differs from the prepared runtime.');
+    const raw = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'matroska',
+      '-show_chapters', '-show_format', '-of', 'json', '-i', file], { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
+    if (raw.stderr?.trim() || raw.stderrCapture?.truncated) throw fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The exact source chapter probe reported errors.');
+    const probeAudioFrames = chapterFlac ? async () => {
+      const audio = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file',
+        '-format_whitelist', 'matroska', '-select_streams', 'a:0', '-show_frames', '-show_entries',
+        'frame=media_type,stream_index,pts,nb_samples,pkt_pos,pkt_size,sample_fmt,channels,channel_layout:frame_side_data=side_data_type', '-of', 'json', '-i', file],
+      { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
+      if (audio.exitCode !== 0 || typeof audio.stdout !== 'string' || audio.stdoutCapture?.truncated
+          || audio.stderrCapture?.truncated !== false || typeof audio.stderr !== 'string' || audio.stderr.trim())
+        throw fail('ENCODE_CHAPTER_FLAC_CLOCK', 'The complete source FLAC probe reported errors.');
+      return audio.stdout;
+    } : undefined;
+    const chapterRange = await prepareChapterRange({ file, identity, probe: inspection.probe, rawChapters: raw.stdout,
+      probeAudioFrames, requestRange: request.range, runtimeIdentity: this.runtimeIdentity, signal });
+    return { chapterRange, operationRuntimeToken };
+  }
+
   async prepareItem(item, { input, output, settings, profile, caps, signal, owner, settingsOnly = false }) {
     const progress = this.state.preparation;
     notCancelled(signal);
@@ -1298,25 +1333,8 @@ class EncoderService extends EventEmitter {
       let chapterRange = null;
       let operationRuntimeToken = null;
       if (chapterCandidate) {
-        if (!this.operationRuntime) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Chapter Time Range needs the current pinned runtime observer.');
-        operationRuntimeToken = await this.operationRuntime.observe({ hardware: profile.hardware, signal });
-        if (this.operationRuntime.snapshot(operationRuntimeToken).runtimeIdentity !== this.runtimeIdentity)
-          throw fail('OPERATION_RUNTIME_STALE', 'The current executable pair differs from the prepared runtime.');
-        const raw = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'matroska',
-          '-show_chapters', '-show_format', '-of', 'json', '-i', file], { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
-        if (raw.stderr?.trim() || raw.stderrCapture?.truncated) throw fail('ENCODE_CHAPTER_RANGE_UNQUALIFIED', 'The exact source chapter probe reported errors.');
-        const probeAudioFrames = chapterFlac ? async () => {
-          const audio = await this.operationRuntime.invoke(operationRuntimeToken, 'ffprobe', ['-v', 'error', '-protocol_whitelist', 'file',
-            '-format_whitelist', 'matroska', '-select_streams', 'a:0', '-show_frames', '-show_entries',
-            'frame=media_type,stream_index,pts,nb_samples,pkt_pos,pkt_size,sample_fmt,channels,channel_layout:frame_side_data=side_data_type', '-of', 'json', '-i', file],
-          { signal, timeoutMs: 10000, stdoutLimit: 2 * 1024 * 1024, stderrLimit: 262144 });
-          if (audio.exitCode !== 0 || typeof audio.stdout !== 'string' || audio.stdoutCapture?.truncated
-              || audio.stderrCapture?.truncated !== false || typeof audio.stderr !== 'string' || audio.stderr.trim())
-            throw fail('ENCODE_CHAPTER_FLAC_CLOCK', 'The complete source FLAC probe reported errors.');
-          return audio.stdout;
-        } : undefined;
-        chapterRange = await prepareChapterRange({ file, identity, probe: inspection.probe, rawChapters: raw.stdout,
-          probeAudioFrames, requestRange: request.range, runtimeIdentity: this.runtimeIdentity, signal });
+        ({ chapterRange, operationRuntimeToken } = await this.withInspectionRuntime(signal, () =>
+          this.prepareChapterEvidence({ profile, signal, file, chapterFlac, identity, inspection, request })));
       }
       let operationPlan;
       try {
@@ -1344,7 +1362,7 @@ class EncoderService extends EventEmitter {
         : encodeControls(this.resolveEncodeControls(operationPlan, settings));
       const preparedControlSettings = preparedControls ? frozenControlCopy(settings) : null;
       if (!operationRuntimeToken && !operationPlan.compatibilityPath && this.operationRuntime)
-        operationRuntimeToken = await this.operationRuntime.observe({ hardware: profile.hardware, signal });
+        operationRuntimeToken = await this.withInspectionRuntime(signal, () => this.operationRuntime.observe({ hardware: profile.hardware, signal }));
       const runtimeObservation = operationRuntimeToken ? this.operationRuntime.snapshot(operationRuntimeToken) : null;
       if (runtimeObservation && runtimeObservation.runtimeIdentity !== this.runtimeIdentity) throw fail('OPERATION_RUNTIME_STALE', 'The current executable pair differs from the prepared runtime.');
       if (preparedControls && (this.plan !== preparedPlan || signal.aborted || !isDeepStrictEqual(settings, preparedPlan.settings)
@@ -2018,7 +2036,9 @@ class EncoderService extends EventEmitter {
   async recoverProvenance(signal) {
     if (this.recoveredProvenance) return;
     try {
-      const result = await this.provenanceJournal.recover({ maxPending: 128, inspectDestination: async destination => {
+      const after = await this.diagnostics.recoveryCursor?.();
+      notCancelled(signal);
+      const result = await this.provenanceJournal.recover({ maxPending: 128, after, inspectDestination: async destination => {
         notCancelled(signal);
         if (!await exists(destination)) return null;
         const identity = await readSourceIdentity(destination, { signal });
@@ -2031,7 +2051,8 @@ class EncoderService extends EventEmitter {
       this.state.provenanceRecovery = { ...Object.fromEntries(['matching', 'absent', 'unrelated', 'uncertain'].map(key => [key, result[key].length])),
         pendingRemaining: result.pendingRemaining || 0, warnings: result.warnings || [] };
       this.recoveredProvenance = true;
-      await this.recordIncident({ stage: 'recovery', reason: 'PROVENANCE_RECOVERY_FINISHED', context: { recovery: this.state.provenanceRecovery } });
+      await this.recordIncident({ stage: 'recovery', reason: 'PROVENANCE_RECOVERY_FINISHED',
+        context: { recovery: this.state.provenanceRecovery, reviewAfter: result.nextAfter || null } });
     } catch (error) {
       await this.recordIncident({ stage: 'recovery', reason: signal?.aborted || error.code === 'CANCELLED' ? 'PROVENANCE_RECOVERY_CANCELLED' : 'PROVENANCE_RECOVERY_FAILED',
         severity: signal?.aborted || error.code === 'CANCELLED' ? 'info' : 'warning', message: error.message, context: { code: error.code || 'PROVENANCE_UNAVAILABLE' } });
@@ -2201,7 +2222,7 @@ class EncoderService extends EventEmitter {
         let stage, muxerStage, resolveStageSeal, restorationBytes = 0, checkingAacRestoration = false;
         let ordinaryGuard = null, ordinaryGuardClosureFailure = false, workspaceGuard = null;
         let invocationId;
-        let publishedIdentity, pendingPublication = false;
+        let publishedIdentity, pendingPublication = false, reservedResult = false;
         let encoderProgress;
         let validatingSource = false;
         let operationTimer;
@@ -2437,7 +2458,9 @@ class EncoderService extends EventEmitter {
           }
           validatingSource = false;
           await this.provenanceJournal.recordIntent({ outputId: entry.outputId, sourceIdentity: entry.fingerprint,
-            destination: entry.destination, profileId: entry.remux ? `remux-${entry.remuxRequest.target}` : this.plan.settings.profileId, generationDescription: entry.generationDescription });
+            destination: entry.destination, profileId: entry.remux ? `remux-${entry.remuxRequest.target}` : this.plan.settings.profileId, generationDescription: entry.generationDescription },
+          { requireResultRoom: true });
+          reservedResult = true;
           if (entry.remux) await observeRemuxOutput();
           stage = await createStage(this.plan.output);
           if (entry.remux && typeof this.bindCreatedRemuxStage === 'function') {
@@ -2892,10 +2915,14 @@ class EncoderService extends EventEmitter {
               exitCode: error.exitCode, signal: error.exitSignal ?? error.signal, evidenceDirectory: error.evidenceDirectory,
               evidenceFailure: error.evidenceReceipt?.failure, ...(vendorFailure ? { nativePrivate: vendorFailure.nativePrivate } : {}) } });
           if (item.status === 'cancelled') break;
-          if (sharedFailure(error) || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
+          if (sharedFailure(error) || error.code === 'PROVENANCE_CAPACITY' || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
             stoppedByFailure = true; this.state.error = item.reason; break;
           }
         } finally {
+          if (reservedResult) {
+            try { await this.provenanceJournal.releaseResultSlot?.(entry.outputId); }
+            catch { stoppedByFailure = true; this.state.error = 'The output record reservation could not be released.'; }
+          }
           if (ordinaryGuard) {
             try { await ordinaryGuard.close(); }
             catch (error) { ordinaryGuardClosureFailure = true; stoppedByFailure = true;

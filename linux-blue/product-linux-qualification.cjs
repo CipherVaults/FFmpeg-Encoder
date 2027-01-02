@@ -129,8 +129,8 @@ const SOURCE_PINS = {
     "sha256": "0d573c1aa622a8838adba224026cc1119120963924e5abdbc62595cb2f9d95e7"
   },
   "src/diagnostics.cjs": {
-    "bytes": 50001,
-    "sha256": "efff81becb66b9208db34a82bd056ff4deee8584e0c41ad82e0518d9f91b3c80"
+    "bytes": 50720,
+    "sha256": "e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213"
   },
   "src/encode-operation.cjs": {
     "bytes": 79017,
@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 218372,
-    "sha256": "74ab622f9453666c29879a28da23af3357c017645ad3feadfd7a4e19c3f6cc35"
+    "bytes": 219687,
+    "sha256": "54e966cf497a4903ccb7ec7488be9a60d432104f1a2ee537b4b1275ed0f9819e"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -377,8 +377,8 @@ const SOURCE_PINS = {
     "sha256": "8c2395eb2e2d7d32d8c11e756e3762d3ce04c926185b4b66d6b89df2f587af1f"
   },
   "src/provenance.cjs": {
-    "bytes": 35994,
-    "sha256": "3fcce843cbc995086adda7b45444c23acedce9d54813c01b92123d97cfcff894"
+    "bytes": 38704,
+    "sha256": "c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde"
   },
   "src/regular-windows-runtime.cjs": {
     "bytes": 3348,

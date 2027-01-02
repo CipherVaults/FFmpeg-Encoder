@@ -288,6 +288,28 @@ function samePublishedIdentity(left, right) {
     && ['dev', 'ino', 'birthtimeNs', 'size', 'sparseDigest'].every(field => left[field] === right[field]);
 }
 
+// Keep each refresh bounded even in a directory with many unrelated files.
+// Results arrive in directory order and no read can outlive its group.
+async function* inventory(directory, maxEntries) {
+  let names = [], visited = 0;
+  const metadata = group => Promise.all(group.map(async name => {
+    try { return { name, stat: await fs.lstat(path.join(directory, name), { bigint: true }) }; }
+    catch (cause) { return { name, cause }; }
+  }));
+  for await (const entry of await fs.opendir(directory)) {
+    names.push(entry.name);
+    if (names.length === 16) { yield* await metadata(names); names = []; }
+    if (++visited > maxEntries) break;
+  }
+  if (names.length) yield* await metadata(names);
+}
+
+function stableRecord(before, now) {
+  return before && now.isFile() && !now.isSymbolicLink() && now.nlink === 1n
+    && now.ino !== 0n && now.dev !== 0n
+    && ['dev', 'ino', 'size', 'birthtimeNs', 'mtimeNs', 'ctimeNs'].every(field => before[field] === now[field]);
+}
+
 class ProvenanceJournal {
   #pending = Promise.resolve();
   #records = new Map();
@@ -297,6 +319,9 @@ class ProvenanceJournal {
   #bytes = 0;
   #warnings = [];
   #recordIssues = [];
+  #validated = new Map();
+  #resultSlots = new Set();
+  #reviewAfter = null;
 
   constructor({ directory, onWarning, maxRecords = PROVENANCE_LIMITS.records, maxBytes = PROVENANCE_LIMITS.bytes, maxRecordBytes = PROVENANCE_LIMITS.recordBytes }) {
     if (!absolute(directory) || (onWarning !== undefined && typeof onWarning !== 'function')) throw new TypeError('ProvenanceJournal requires an absolute app-owned state directory.');
@@ -357,14 +382,15 @@ class ProvenanceJournal {
     } else identityOf(record.outputIdentity);
     return record;
   }
-  async #read(name) {
+  async #read(name, expected) {
     const filename = path.join(this.directory, name);
     const before = await fs.lstat(filename, { bigint: true });
     if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || before.size > BigInt(this.limits.recordBytes)) throw error('Unsafe or oversized provenance record; preserved.');
+    if (expected && !stableRecord(expected, before)) throw error('Provenance record changed during inventory.');
     const handle = await fs.open(filename, 'r');
     try {
       const opened = await handle.stat({ bigint: true });
-      if (opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink !== 1n || opened.size !== before.size) throw error('Provenance record changed before reading.');
+      if (!stableRecord(before, opened)) throw error('Provenance record changed before reading.');
       const buffer = Buffer.alloc(Number(opened.size) + 1);
       let length = 0;
       while (length < buffer.length) {
@@ -373,7 +399,7 @@ class ProvenanceJournal {
         length += bytesRead;
       }
       const after = await handle.stat({ bigint: true });
-      if (BigInt(length) !== opened.size || after.size !== opened.size || after.mtimeNs !== opened.mtimeNs || after.ctimeNs !== opened.ctimeNs) throw error('Provenance record changed while reading.');
+      if (BigInt(length) !== opened.size || !stableRecord(opened, after)) throw error('Provenance record changed while reading.');
       return this.#decode(buffer.subarray(0, length).toString('utf8'), name);
     } finally { await handle.close(); }
   }
@@ -381,23 +407,31 @@ class ProvenanceJournal {
     if (this.#loaded && !refresh) return;
     this.#loaded = false;
     this.#blocked = false;
+    const prior = this.#validated;
+    this.#validated = new Map();
     this.#records.clear(); this.#entries = 0; this.#bytes = 0; this.#recordIssues = [];
     try { await this.#ensureDirectory(); }
     catch (cause) { if (cause.code === 'ENOENT') { this.#loaded = true; return; } throw cause; }
-    const directory = await fs.opendir(this.directory);
-    for await (const entry of directory) {
+    for await (const entry of inventory(this.directory, this.limits.records)) {
       this.#entries += 1;
       if (this.#entries > this.limits.records) { this.#blocked = true; this.#warn('Namespace record limit exceeded; remaining files are preserved and unindexed.'); break; }
       try {
-        const stat = await fs.lstat(path.join(this.directory, entry.name));
-        this.#bytes += stat.size;
+        if (entry.cause) { this.#blocked = true; throw entry.cause; }
+        const { stat } = entry;
+        this.#bytes += Number(stat.size);
         if (this.#bytes > this.limits.bytes) { this.#blocked = true; this.#warn('Namespace byte limit exceeded; remaining files are preserved and unindexed.'); break; }
         if (!RECORD_NAME.test(entry.name)) {
           this.#warn('Unknown file or interrupted temporary record preserved in provenance namespace.');
           if (this.#recordIssues.length < 64) this.#recordIssues.push({ reason: 'Unknown file or interrupted temporary record preserved.' });
           continue;
         }
-        this.#records.set(entry.name, await this.#read(entry.name));
+        // Cache only previously decoded and checksum-checked records. Every
+        // refresh still counts every name/byte and rechecks link identities.
+        // The job's own durable intent is always reread before completion.
+        const known = prior.get(entry.name);
+        const record = stableRecord(known?.stat, stat) ? known.record : await this.#read(entry.name, stat);
+        this.#validated.set(entry.name, { stat, record });
+        this.#records.set(entry.name, record);
       } catch (cause) {
         this.#warn(`Record ${entry.name.slice(0, 80)} preserved: ${cause.message}`);
         if (this.#recordIssues.length < 64) this.#recordIssues.push({ record: entry.name.slice(0, 80), reason: String(cause.message).slice(0, 240) });
@@ -408,11 +442,16 @@ class ProvenanceJournal {
     }
     this.#loaded = true;
   }
-  async #write(body) {
+  async #write(body, requireResultRoom = false) {
     await this.#ensureDirectory(true);
     const serialized = JSON.stringify({ ...body, checksum: digest(JSON.stringify(body)) });
     const bytes = Buffer.byteLength(serialized);
-    if (bytes > this.limits.recordBytes || this.#blocked || this.#entries + 1 > this.limits.records || this.#bytes + bytes > this.limits.bytes) throw error('Provenance capacity reached; existing records are preserved.');
+    const reserved = this.#resultSlots.size + Number(requireResultRoom)
+      - Number(body.kind === 'published' && this.#resultSlots.has(body.outputId));
+    if (bytes > this.limits.recordBytes || this.#blocked || this.#entries + 1 + reserved > this.limits.records
+        || this.#bytes + bytes + reserved * this.limits.recordBytes > this.limits.bytes) {
+      throw Object.assign(error('Provenance capacity reached; existing records are preserved.'), { code: 'PROVENANCE_CAPACITY' });
+    }
     const name = `${body.outputId}.${body.kind}.json`;
     const temp = path.join(this.directory, `${name}.${randomUUID()}.tmp`);
     const target = path.join(this.directory, name);
@@ -441,7 +480,7 @@ class ProvenanceJournal {
     }
     return this.#records.get(name);
   }
-  recordIntent({ outputId, sourceIdentity, destination, profileId, generationDescription }) {
+  recordIntent({ outputId, sourceIdentity, destination, profileId, generationDescription }, { requireResultRoom = false } = {}) {
     return this.#sequence(async () => {
       try {
         outputId = outputIdOf(outputId);
@@ -450,10 +489,16 @@ class ProvenanceJournal {
         if (generationDescription !== undefined && !generationDescriptionOf(generationDescription)) throw error('Invalid descriptive generation metadata.');
         await this.#load(true);
         if (this.#records.has(`${outputId}.intent.json`) || this.#records.has(`${outputId}.published.json`)) throw error('Output ID already has provenance history.');
-        return structuredClone(await this.#write({ namespace: PROVENANCE_NAMESPACE, version: 1, kind: 'intent', outputId, sourceIdentity, destination, profileId, createdAt: new Date().toISOString(),
-          ...(generationDescription === undefined ? {} : { generationDescription: generationDescriptionOf(generationDescription) }) }));
+        const result = await this.#write({ namespace: PROVENANCE_NAMESPACE, version: 1, kind: 'intent', outputId, sourceIdentity, destination, profileId, createdAt: new Date().toISOString(),
+          ...(generationDescription === undefined ? {} : { generationDescription: generationDescriptionOf(generationDescription) }) }, requireResultRoom === true);
+        if (requireResultRoom === true) this.#resultSlots.add(outputId);
+        return structuredClone(result);
       } catch (cause) { this.#warn(`Required publication intent was not recorded. ${cause.message}`); throw cause; }
     });
+  }
+  releaseResultSlot(outputId) {
+    // Only volatile admission accounting is released. Durable evidence stays.
+    return this.#sequence(() => this.#resultSlots.delete(outputId));
   }
   recordPublished(outputId, outputIdentity) {
     return this.#sequence(async () => {
@@ -471,6 +516,7 @@ class ProvenanceJournal {
         }
         return structuredClone(await this.#write({ namespace: PROVENANCE_NAMESPACE, version: 1, kind: 'published', outputId, outputIdentity, createdAt: new Date().toISOString() }));
       } catch (cause) { this.#warn(`Final publication bookkeeping is pending; preserve the completed output and intent. ${cause.message}`); throw cause; }
+      finally { this.#resultSlots.delete(outputId); }
     });
   }
   lookupIdentity(identity) {
@@ -488,7 +534,7 @@ class ProvenanceJournal {
       } catch (cause) { this.#warn(`Identity lookup unavailable. ${cause.message}`); return null; }
     });
   }
-  recover({ inspectDestination, maxPending = 128 }) {
+  recover({ inspectDestination, maxPending = 128, after }) {
     if (typeof inspectDestination !== 'function') return Promise.reject(new TypeError('Recovery requires a read-only destination inspector.'));
     if (!Number.isSafeInteger(maxPending) || maxPending < 1 || maxPending > 128) return Promise.reject(new TypeError('Recovery is bounded to 1–128 pending intents.'));
     return this.#sequence(async () => {
@@ -497,13 +543,16 @@ class ProvenanceJournal {
       catch (cause) { this.#warn(`Recovery unavailable. ${cause.message}`); summary.uncertain.push({ reason: 'Provenance records could not be read.' }); }
       summary.uncertain.push(...this.#recordIssues);
       if (this.#blocked) summary.uncertain.push({ reason: 'Provenance namespace bounds prevent a complete recovery inventory.' });
-      let inspected = 0;
-      for (const intent of this.#records.values()) {
+      const cursor = after === undefined ? this.#reviewAfter : after;
+      const pending = [...this.#records.values()].filter(intent =>
+        intent.kind === 'intent' && !this.#records.has(`${intent.outputId}.published.json`))
+        .sort((a, b) => a.outputId < b.outputId ? -1 : a.outputId === b.outputId ? 0 : 1);
+      const start = UUID.test(cursor || '') ? pending.findIndex(intent => intent.outputId > cursor) : 0;
+      const page = pending.slice(Math.max(0, start), Math.max(0, start) + maxPending);
+      summary.pendingRemaining = Math.max(0, pending.length - Math.max(0, start) - page.length);
+      for (const intent of page) {
         // Completed pairs already serve the recognition index. Startup only
         // inspects unresolved intents, with a bounded number of media probes.
-        if (intent.kind !== 'intent' || this.#records.has(`${intent.outputId}.published.json`)) continue;
-        if (inspected >= maxPending) { summary.pendingRemaining += 1; continue; }
-        inspected += 1;
         const item = { outputId: intent.outputId, destination: intent.destination };
         try {
           // Journal destinations are passed only to a read-only inspector. They
@@ -521,8 +570,9 @@ class ProvenanceJournal {
           else throw error('Unmarked destination has no reliable matching identity.');
         } catch (cause) { summary.uncertain.push({ ...item, reason: String(cause.message).slice(0, 240) }); }
       }
-      if (summary.pendingRemaining) this.#warn(`${summary.pendingRemaining} additional pending intents were left for a later bounded recovery review.`);
+      this.#reviewAfter = summary.nextAfter = summary.pendingRemaining ? page.at(-1).outputId : null;
       summary.warnings = this.warnings;
+      if (summary.pendingRemaining) summary.warnings.push(`${summary.pendingRemaining} additional pending intents were left for a later bounded recovery review.`);
       return summary;
     });
   }

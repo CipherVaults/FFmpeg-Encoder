@@ -195,6 +195,70 @@ test('failure of final bookkeeping preserves a valid output and pending intent f
   assert.match(recovery.warnings.join('\n'), /pending/);
 });
 
+test('bounded pending reviews resume rather than indefinitely inspecting the same prefix', async t => {
+  const { root, journal } = await fixture(t);
+  for (let i = 1; i <= 5; i++) await journal.recordIntent(intent(root, createOutputId(), i));
+  const visited = [];
+  const options = { maxPending: 2, inspectDestination: async name => { visited.push(name); return null; } };
+  const first = await journal.recover(options);
+  const second = await journal.recover(options);
+  const third = await journal.recover(options);
+  assert.equal(new Set(visited).size, 5);
+  assert.deepEqual([first.pendingRemaining, second.pendingRemaining, third.pendingRemaining], [3, 1, 0]);
+  assert.equal((await fs.readdir(journal.directory)).length, 5);
+});
+
+test('job intent refuses before wasting an encode when the result cannot fit', async t => {
+  const { root, journal } = await fixture(t, { maxRecords: 1 });
+  await assert.rejects(journal.recordIntent(intent(root), { requireResultRoom: true }), /capacity/);
+  assert.equal((await fs.readdir(journal.directory).catch(() => [])).length, 0);
+});
+
+test('a concurrent job cannot consume the last result slot and cancellation frees only the reservation', async t => {
+  const { root, journal } = await fixture(t, { maxRecords: 3 });
+  const first = intent(root), second = intent(root);
+  const jobs = await Promise.allSettled([first, second].map(job => journal.recordIntent(job, { requireResultRoom: true })));
+  assert.equal(jobs[0].status, 'fulfilled');
+  assert.equal(jobs[1].reason.code, 'PROVENANCE_CAPACITY');
+  await journal.releaseResultSlot(first.outputId);
+  await journal.recordIntent(second, { requireResultRoom: true });
+  await journal.recordPublished(second.outputId, identity(2));
+  assert.equal((await fs.readdir(journal.directory)).length, 3);
+  await fs.stat(recordFile(journal, first.outputId, 'intent'));
+});
+
+test('the 129th pending output is inspected on restart even when the previous 128 remain unresolved', async t => {
+  const { DiagnosticJournal } = require('../src/diagnostics.cjs');
+  const { root, journal } = await fixture(t);
+  const body = await journal.recordIntent(intent(root));
+  const writes = Array.from({ length: 128 }, async (_, index) => {
+    const { checksum, ...fields } = { ...body, ...intent(root, createOutputId(), index + 2) };
+    const file = recordFile(journal, fields.outputId, 'intent');
+    await fs.writeFile(file, JSON.stringify({ ...fields, checksum: hash(JSON.stringify(fields)) }), { flag: 'wx' });
+  });
+  await Promise.all(writes);
+  const seen = new Set();
+  const inspectDestination = async name => { seen.add(name); return null; };
+  const first = await journal.recover({ inspectDestination });
+  assert.equal(first.pendingRemaining, 1);
+  assert.equal(seen.size, 128);
+  const diagnostic = new DiagnosticJournal({ directory: root });
+  await diagnostic.startSession();
+  const saved = await diagnostic.append({ stage: 'recovery', reason: 'PROVENANCE_RECOVERY_FINISHED',
+    context: { reviewAfter: first.nextAfter } });
+  assert.equal(saved.persisted, true);
+  const next = new DiagnosticJournal({ directory: root, isOwnerAlive: () => false });
+  await next.startSession();
+  const after = await next.recoveryCursor();
+  assert.equal(after, first.nextAfter);
+  assert.equal((await diagnostic.buildRedactedExport({ eventIds: [saved.eventId] })).json.includes(after), false);
+  const result = await new ProvenanceJournal({ directory: root }).recover({ inspectDestination, after });
+  assert.equal(seen.size, 129);
+  assert.equal(result.pendingRemaining, 0);
+  assert.equal(result.nextAfter, null);
+  assert.equal((await fs.readdir(journal.directory)).length, 129);
+});
+
 test('recovery distinguishes matching marker, absent destination, unrelated winner and uncertainty without media mutations', async t => {
   const { root, journal } = await fixture(t);
   const pending = Array.from({ length: 6 }, (_, i) => intent(root, createOutputId(), i + 1));
@@ -360,6 +424,26 @@ test('a durable intent is revalidated before final recording after in-process co
   await assert.rejects(journal.recordPublished(input.outputId, identity(2)));
   assert.equal(await fs.readFile(filename, 'utf8'), 'interrupted JSON');
   assert.equal((await fs.readdir(journal.directory)).length, 1);
+});
+
+test('a changed record with the same length cannot use earlier validated evidence', async t => {
+  const { root, journal } = await fixture(t);
+  const input = intent(root);
+  await journal.recordIntent(input);
+  await journal.recordPublished(input.outputId, identity(2));
+  const refresh = () => journal.recover({ inspectDestination: async () => null });
+  await refresh();
+  assert.ok(await journal.lookupIdentity(identity(2)));
+  const filename = recordFile(journal, input.outputId, 'published');
+  const before = await fs.readFile(filename, 'utf8');
+  const altered = before.replace('4096', '4095');
+  assert.notEqual(altered, before);
+  await fs.writeFile(filename, altered);
+  await fs.utimes(filename, 12345678, 12345678);
+  const result = await refresh();
+  assert.ok(result.uncertain.some(entry => entry.record === path.basename(filename)));
+  assert.equal(await journal.lookupIdentity(identity(2)), null);
+  assert.equal(await fs.readFile(filename, 'utf8'), altered);
 });
 
 test('oversized existing recognized record is preserved and excluded before parsing', async t => {

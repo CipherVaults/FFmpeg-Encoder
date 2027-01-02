@@ -558,6 +558,22 @@ class DiagnosticJournal {
       catch (error) { return { event: null, ...this.#failure(error) }; }
     });
   }
+  // A cursor only orders a bounded read-only review. It never supplies a
+  // filename, publication authority or a reason to delete pending records.
+  recoveryCursor() {
+    return this.#enqueue(async () => {
+      try {
+        await this.#initialize();
+        const latest = [...this.#records.values()].map(row => row.event)
+          .filter(event => event.reason === 'PROVENANCE_RECOVERY_FINISHED').sort(newestFirst)[0];
+        if (!latest || latest.contextTruncated) return null;
+        const { context } = await this.#readEvent(latest.id);
+        const cursor = context?.reviewAfter;
+        return typeof cursor === 'string' && UUID.test(cursor) ? cursor : null;
+      } catch { return null; }
+    });
+  }
+
   batchResultEvents({ batchId, summaries = false } = {}) {
     if (!summaries) requireId(batchId);
     return this.#enqueue(async () => {

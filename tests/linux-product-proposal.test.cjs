@@ -106,7 +106,7 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  assert(begin>=0&&end>begin);
  const branch=current.slice(begin,end).replace(/\n  }\s*$/,'').trim();
  // The verified pair must precede composition. The shell keeps all desktop
- // actions and only the Windows Encode lane enables automatic inspection.
+ // actions. Each operation opts in to earlier-source checks only on Windows.
  const composition=fs.readFileSync(path.join(root,'src/windows-workspace.cjs'),'utf8');
  const digest=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
  assert(branch.includes('await verifyRegularWindowsRuntime('));
@@ -115,8 +115,13 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  const optIn=",\n    backgroundEncode: process.platform === 'win32'";
  assert.equal(composition.split(optIn).length,2);
  assert.equal(digest(branch),'25eb725195182367058e8bba67747ae7f8bb8e1ad7a5a3a3930e48d7bab8938e');
- assert.equal(digest(composition),'eecb54c67305b337981092473009b6cd38c615377f33e5d194457bef8d667a2e');
- assert.equal(digest(composition.replace(optIn,'')),'520d8ce64ae028cfea161c4d8fd84c3952a5d2113fd51b7fbab8064188366c98');
+ const remuxOptIn="\n    backgroundRemux: process.platform === 'win32',";
+ assert.equal(composition.split(remuxOptIn).length,2);
+ assert(composition.indexOf(remuxOptIn)>composition.indexOf('const remux = new EncoderService('));
+ assert.equal(digest(composition),'482d911615b53e724c1963b7d94ed71261adbfe851c6d29c2132168738ab2afc');
+ const beforeRemux=composition.replace(remuxOptIn,'');
+ assert.equal(digest(beforeRemux),'eecb54c67305b337981092473009b6cd38c615377f33e5d194457bef8d667a2e');
+ assert.equal(digest(beforeRemux.replace(optIn,'')),'520d8ce64ae028cfea161c4d8fd84c3952a5d2113fd51b7fbab8064188366c98');
  assert(current.includes('let nativeFilesFailure = null;'));
 });
 

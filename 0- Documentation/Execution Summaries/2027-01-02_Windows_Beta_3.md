@@ -121,6 +121,10 @@ The paired runs cancelled Encode while a short copy succeeded, then cancelled a 
 
 The 372-check run had one failure. The existing one-second close preference test timed out under concurrent load. Its unchanged isolated rerun passed in 223 ms. The original failure remains recorded. Six source inventory and language checks passed. A frozen run and the packaged close and restart checks are still required.
 
+## Composition follow-up
+
+The hosted check at c0763fa caught an additional Windows entry-point assertion outside the local six-check selection. The one-line opt-in belongs only to the Windows Remux service. A review of the exact difference confirmed that removing it restores the preceding content exactly. The new test pins the current bytes, the prior Encode-only bytes and the original base bytes separately. No verification policy, runtime or app code changed. All 20 tests in that file passed locally.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

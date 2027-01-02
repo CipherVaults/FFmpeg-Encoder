@@ -63,10 +63,13 @@ test('physical relocated app preserves real product source and compact qualifica
   const member=row.target.slice('electron/resources/app/'.length),dest=path.join(app,member);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(source,row.source),dest);
  }
  const q=require(path.join(app,'linux-blue/product-linux-qualification.cjs'));
- assert.equal(q.verifyProductSources().files,204);assert.equal(q.loadQualification().scope,'internal-opt-in-four-family-candidate');
+ // Include the extracted Windows workspace in both layouts. Linux may
+ // verify this module's bytes without loading the Windows runtime.
+ const reviewedSourceCount=205;
+ assert.equal(q.verifyProductSources().files,reviewedSourceCount);assert.equal(q.loadQualification().scope,'internal-opt-in-four-family-candidate');
  const moved=path.join(root,'moved');await fs.rename(path.join(root,'electron'),moved);
  const relocated=require(path.join(moved,'resources/app/linux-blue/product-linux-qualification.cjs'));
- assert.equal(relocated.verifyProductSources().files,204);assert.equal(relocated.loadQualification().nativeProof,null);
+ assert.equal(relocated.verifyProductSources().files,reviewedSourceCount);assert.equal(relocated.loadQualification().nativeProof,null);
  const relocatedApp=path.join(moved,'resources/app');
  assert.doesNotThrow(()=>require(path.join(relocatedApp,'src/remux-operation.cjs')));
  const helper=path.join(relocatedApp,'linux-blue/flac-timing-qualification.cjs');
@@ -77,12 +80,12 @@ test('physical relocated app preserves real product source and compact qualifica
  await fs.writeFile(helper,Buffer.concat([Buffer.from([bytes[0]^1]),bytes.subarray(1)]));
  assert.throws(()=>relocated.verifyProductSources(),{code:'LINUX_PRODUCT_SOURCE_CHANGED'});
  await fs.writeFile(helper,bytes);
- assert.equal(relocated.verifyProductSources().files,204);
+ assert.equal(relocated.verifyProductSources().files,reviewedSourceCount);
  for(const consumer of ['workbench-flac-calibration.cjs','workbench-long-range-calibration.cjs','workbench-long-range-service.cjs']){
   assert.doesNotThrow(()=>require(path.join(relocatedApp,'linux-blue',consumer)));
  }
  assert.ok(require.cache[helper]);
- for (const member of ['ui/index.html','ui/styles.css','ui/locale.js','src/language-settings.cjs','src/workspace-coordinator.cjs']) {
+ for (const member of ['ui/index.html','ui/styles.css','ui/locale.js','src/language-settings.cjs','src/workspace-coordinator.cjs','src/windows-workspace.cjs']) {
   const file=path.join(relocatedApp,member), before=await fs.readFile(file), drift=Buffer.from(before);
   drift[0]^=1;await fs.writeFile(file,drift);
   assert.throws(()=>relocated.verifyProductSources(),{code:'LINUX_PRODUCT_SOURCE_CHANGED'},member);

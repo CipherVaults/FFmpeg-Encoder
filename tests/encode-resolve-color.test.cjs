@@ -44,7 +44,7 @@ test('only the reviewed regular Windows Beta 3 Resolve row matches this loose ch
   assert.equal(rows[0].id, 'regular-windows-resolve-hvc1-linked-timecode-v1');
   assert.equal(rows[0].sourceClass, require('../src/encode-resolve-color.cjs').RESOLVE_SOURCE_CLASS);
   assert.equal(rows[0].runtimeIdentity, require('../src/regular-windows-runtime.cjs').REGULAR_WINDOWS_PAIR);
-  assert.equal(rows[0].evidenceIds.at(-1), 'resolve-beta3-review:sha256:961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50');
+  assert.equal(rows[0].evidenceIds.at(-1), 'resolve-beta3-review:sha256:d9ae8d75536bf5f166e2160c17add4a745ab9c5c6f57f1ed5533c41609777311');
   assert.equal(RESOLVE_ENCODE_PRESERVATION_POLICY_ID, 'regular-windows-9.1-resolve-color-v3:beta3-sha256:'
     + rows[0].evidenceIds.at(-1).split(':').at(-1));
 });

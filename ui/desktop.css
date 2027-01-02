@@ -145,7 +145,7 @@
     }
     #studio-settings { grid-area: settings; padding-inline: .4rem; }
     #app-menu { grid-area: menu; }
-    #app-menu-trigger { font-size: 0; inline-size: 2.5rem; height: 2.35rem; gap: 0; }
+    #app-menu-trigger { font-size: 0; inline-size: 2.5rem; height: 2.35rem; gap: 0; padding-inline: 0; white-space: nowrap; }
     #app-menu-trigger::before { content: "•••"; font-size: .98rem; line-height: 1; }
     #app-menu-trigger::after { display: none; }
     .app-menu-panel { color: var(--text); min-width: 12rem; }
@@ -802,6 +802,7 @@
     > * { grid-column: 1/-1; margin: 0; min-width: 0; }
     .section-heading { margin: 0; grid-column: 1/-1; }
     &[data-all-saved="true"] #results-heading { color: var(--check); background: var(--chip); }
+    &[data-all-saved="true"] > .result-counts { display: none; }
     &[data-had-failures="true"] #results-heading { color: var(--red); }
     &[data-completed="true"] > #result-message { display: none; }
     &[data-completed="true"] #result-phase, #effective-settings, #attention-warning { display: none; }
@@ -837,17 +838,28 @@
       .previous-generation { display: none; }
       background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius);
       padding: 0; margin: 0; box-shadow: none; overflow: hidden;
-      #batch-viewport { max-block-size: clamp(9em,calc(100dvh - 27rem),65vh); margin: 0; border: 0; box-shadow: none; }
+      #batch-viewport {
+        max-block-size: clamp(12rem,calc(100dvh - 23rem),65vh); margin: 0; border: 0; box-shadow: none;
+        scroll-padding-block-start: 3.6rem;
+        &:has(#batch-items > tr:only-child) { max-block-size: none; scrollbar-gutter: auto; }
+      }
       #preview-list { margin: 0; display: block; }
       table { table-layout: fixed; min-width: 0; width: 100%; }
       th,td { padding: .82rem .85rem; border-color: var(--border); font-size: .96rem; }
-      th { color: var(--muted); background: var(--surface); font-weight: 600; }
+      /* The narrow header spans two lines. Keep both in the same sticky layer. */
+      thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px var(--border); }
+      th { position: static; color: var(--muted); background: var(--surface); font-weight: 600; }
       td { color: var(--text); padding-block: 1.08rem; font-weight: 500; vertical-align: middle; }
       .result-info,.library-result,.library-size { display: table-cell; text-align: end; width: 8rem; font-weight: 550; }
       .status-cell { width: 8rem; text-align: end; }
       .status { font-size: .96rem; }
       .library-change[data-direction="saved"] { color: var(--check); }
       .library-time, th:nth-last-child(2) { width: 6.2rem; }
+      /* Numeric cells read left to right even under right-to-left headers. */
+      &:dir(rtl) {
+        .file-name { text-align: right; }
+        td:is(.library-size,.library-result) { text-align: left; }
+      }
       :is(.selection-cell,.library-geometry,.library-duration,.origin-label,.inspect-file) { display: none; }
       .file-name { font-size: 1.02rem; line-height: 1.35; font-weight: 560; }
       .studio-caption:not(:empty) { display: block; font-size: .88rem; line-height: 1.4; color: var(--muted); margin-block-start: .29rem; }
@@ -877,7 +889,17 @@
     #cancel-bar[data-monitor="true"], #studio-result-dock { padding: .57rem .98rem; gap: 1rem; }
     #cancel-bar[data-monitor="true"] button, #studio-result-dock button { padding: .36rem .88rem; min-height: 2.42rem; min-width: auto; }
     #results-panel #result-files #batch-panel {
+      th, td { padding: .58rem .65rem; }
+    }
+  }
+}
+@media(max-width: 1060px) {
+  :root[data-studio="true"][data-view="results"] {
+    #results-panel #result-files #batch-panel {
+      #batch-viewport { scroll-padding-block-start: 5.25rem; }
       tr { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); align-items: baseline; padding: .53rem; border-bottom: 1px solid var(--border); }
+      td:has(> .file-details) { height: auto; }
+      &:dir(rtl) td:is(.library-size,.library-result) { text-align: right; }
       th,td, .status-cell,.result-info,.library-size,.library-result,th:nth-last-child(2) {
         text-align: start; padding: .24rem; font-size: .91rem; width: auto; border: 0;
       }

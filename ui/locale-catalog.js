@@ -351,6 +351,7 @@
     ['Add files', 'إضافة ملفات', 'Añadir archivos', 'Ajouter des fichiers', 'Dateien hinzufügen', 'Adicionar arquivos', '添加文件', 'ファイルを追加'],
     ['Add folder', 'إضافة مجلد', 'Añadir carpeta', 'Ajouter un dossier', 'Ordner hinzufügen', 'Adicionar pasta', '添加文件夹', 'フォルダーを追加'],
     ['Change', 'تغيير', 'Cambiar', 'Modifier', 'Ändern', 'Alterar', '更改', '変更'],
+    ['Difference', 'الفرق', 'Diferencia', 'Écart', 'Differenz', 'Diferença', '大小差值', 'サイズ差'],
     ['Start Encode', 'بدء الترميز', 'Iniciar codificación', 'Lancer l’encodage', 'Kodierung starten', 'Iniciar codificação', '开始编码', 'エンコードを開始'],
     ['Start Remux', 'بدء إعادة التغليف', 'Iniciar remultiplexado', 'Lancer le remuxage', 'Remux starten', 'Iniciar remultiplexação', '开始转封装', 'リマックスを開始'],
     ['Prepare', 'تحضير', 'Preparar', 'Préparer', 'Vorbereiten', 'Preparar', '准备', '準備'],

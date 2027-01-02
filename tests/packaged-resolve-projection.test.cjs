@@ -131,24 +131,8 @@ test('tampered and de-sanitized package metadata are independently refused', asy
   }
 });
 
-test('the reviewed loose Beta 3 policy and its separately bound package leave previous producers closed', async () => {
-  const declaration = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\((\{[\s\S]*?\n\})\);\r?$/m.exec(productionCatalog);
-  assert(declaration);
-  const proof = JSON.parse(declaration[1]);
-  assert.equal(proof.packagedEvidenceSha256, '750650d747b09f32ec77ce4eb2de0f736d5d0c73e6c389a550582339fa67f44b');
-  assert.equal(proof.runtimeIdentity, REGULAR_WINDOWS_PAIR);
-  assert.equal(proof.policyIdentity, currentPolicy);
-  assert.equal(proof.electronVersion, require('../src/packaged-resolve-projection.cjs').ELECTRON_VERSION);
-  const members = projectResolveMembers(productionPins, name => fs.readFileSync(path.join(regularSource, name)));
-  assert.equal(members.sourcePinsSha256, proof.sourcePinsSha256);
-  assert.equal(members.packagedReaderSha256, proof.packagedReaderSha256);
-  assert.notEqual(members.packagedManifestSha256, proof.packagedManifestSha256);
-  const packager = await import(pathToFileURL(require.resolve('@electron/packager')).href);
-  const packaged = projectResolveMembers(productionPins, name => {
-    const bytes = fs.readFileSync(path.join(regularSource, name));
-    return name === 'package.json' ? expectedPackagedManifest(bytes, packager.defaultSanitizePackageJson) : bytes;
-  });
-  for (const [key, value] of Object.entries(packaged)) assert.equal(value, proof[key], key);
+test('the revised source requires independent archive review before package admission', () => {
+  assert.match(productionCatalog, /^const RESOLVE_PACKAGED_APPROVAL = null;\r?$/m);
   assert(!productionCatalog.includes('process.env'));
   assert.equal(verifySourceCatalogSeals(previousPins, regularSource), false);
   assert.equal(verifySourceCatalogSeals(productionPins, regularSource), true);
@@ -243,7 +227,7 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
       'const RESOLVE_PRODUCERS = Object.freeze(' + JSON.stringify(fixtureSource.pins) + ');');
     assert.notEqual(source, productionCatalog);
   }
-  const slot = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\(\{[\s\S]*?\n\}\);\r?$/m;
+  const slot = /^const RESOLVE_PACKAGED_APPROVAL = null;\r?$/m;
   assert.match(source, slot);
   if (!stockApproval) source = source.replace(slot, 'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval ?? null) + ';');
   const processSnapshot = { type:'browser', platform:'win32', arch:'x64',

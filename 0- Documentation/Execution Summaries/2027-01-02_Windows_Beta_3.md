@@ -366,6 +366,57 @@ The old Resolve policy initially admitted zero rows. Review compared all 110 pin
 
 On the extracted code with the packaged 9.1 engines, the test-only decision verified refusal, revocation, a fresh decision, exact arguments, controlled save and both warnings. All 74 calls closed. A separate reader verified all 240 video timestamps, 376 AAC packets and 384,000 identical samples per channel. The local proof `resolve-packaged-selection-proof.json` has SHA-256 `750650d747b09f32ec77ce4eb2de0f736d5d0c73e6c389a550582339fa67f44b`. Only the reviewed approval in the catalog changes inside the application archive. The same production test as the previous verified package uses the new evidence digest. All 72 affected archive, installer, catalog and inventory checks passed. The private deliverables require a fresh build and checks on those files.
 
+## Earlier private Windows build [S]
+
+[ab22c70](https://github.com/CipherVaults/FFmpeg-Encoder/commit/ab22c70b9eae5bc88caffb9c9b36b8cb989cf50a) was the clean source for the private comparison build. The installer check below led to another layout correction. Both [Windows and Ubuntu source jobs](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53274661810) passed. These unsigned packages are for private review. Beta 2 remains the public download.
+
+| File or record | SHA-256 |
+| --- | --- |
+| Setup · 140,742,497 bytes | `0ea49293c66ddd60ef38fc2707dae344371959e6426495b0431554f57daf4392` |
+| Portable ZIP · 191,775,019 bytes | `74914e64a72fafca4b82c5623be298f42c12454b329cb52205dd5684576ccfa3` |
+| Application archive in both packages | `8c47d2d469f2fb775a353511268226ddcc0e886c30a8d9d23ae6f5ae2d3587c7` |
+| Portable build report | `231f0da73808bea3dc64a6422fa9f6dd965cfdbadbe1cc239212184ebc057a9d` |
+| Application source ZIP | `0ce78ce653b16222c4f141320d86ebe6ac94261bce2098fe342a4559115cd465` |
+| Corresponding Windows FFmpeg 9.1 source and build inputs | `7d267bcbdfad4f23e765bd005c7b25e783c54c9064e5764cf5288c5830e85e4d` |
+
+The comparison build check covered 101 program files and 163 application archive entries. The application source ZIP contains 1,614 files checked against Git objects. All 162 verbatim application entries matched the source. The packaged manifest has its own transformation check. That private folder also includes the installer tool, 27 notice and license files including the binary manifest, and the original Beta 2 installer and portable ZIP.
+
+## Returning to a large folder [R]
+
+All 461 eligible files reached Ready in the extracted ZIP. Seven additional MKVs in reserved work areas remained excluded. The 164 originals started checked. The remaining 244 confirmed outputs and 53 possible filename matches stayed visible and unchecked. Select all eligible included all 461. A manual exclusion survived switching from Archive p7 CQ 29 to Standard p5 CQ 25. Clear brought the count to zero. Select all restored all 461. No personal media job was started. The source folder was read only.
+
+| Desktop check | First selection | Time | Media probes |
+| --- | ---: | ---: | --- |
+| Native Windows folder dialogs, 408 entries cached | 164 | 87.623 s | No counter in this run |
+| Instrumented package after saving the opt-in and restarting, 408 cached | 461 | 55.599 s | 212 calls for 53 files |
+| Instrumented package with all 461 cached, default preference | 164 | 23.916 s | 0 |
+
+The native timing is from inspection start to finish. The first result was recorded after 0.968 s. The preset change took 1.482 s. The journal showed exactly one preparation, 461 individual decisions and one settings recalculation. The previous package took 50.608 s in the native dialog check. We could not attribute the difference to a single cause. Keep both results. Controlled desktop timings from the output click to Ready were 59.822 s and 24.045 s on the preceding package under the corresponding cache conditions.
+
+Both instrumented runs checked every visible checkbox against its classified source. Each new file got one metadata call and three frame samples. No extra probes followed filtering, selection or a preset change. All 461 cache records matched the reference byte for byte in each run. The earlier empty-cache result of 305.581 s with 1,814 calls is comparison evidence for 07d1746. No new cold run was needed for the preference change. Local evidence includes `obs-visible-zip3`, `obs-zip3-on` and `obs-zip3-warm`.
+
+On a disposable mixed folder three launches started with 1, 3 and 1 files checked as the preference changed. Select all kept the two-video-track file blocked. The separate additions and destination test kept the manual exclusion. Language checks covered 17 states for the new setting and 58 for Settings and About. Only the vertical workspace scrolled in About, diagnostics and compact views. See `zip3-choice`, `zip3-intake`, `zip3-languages` and `zip3-settings`.
+
+## Packaged CPU checks [Q]
+
+In `zip3-resolve`, a real timecode-linked source remained blocked until an explicit per-file decision. Revocation blocked it again. A fresh decision saved H.264 and both the timecode and color warnings survived restart. A separate read checked 240 frames and 376 AAC packet times to within a third of a millisecond. All 384,000 audio samples per channel matched. In `zip3-chapters`, a 0.600001–1.999999 s cut retained both distinct chapter IDs above the safe JavaScript integer range and 67,199 stereo sample frames with precise FLAC. Trimmed media stayed out of the full-file savings total.
+
+## Reading results in a short window [R]
+
+The offline Windows check on the earlier build uncovered a layout error. A 1,216 × 603 work area forced a two-line table even with enough room for one line. Each column heading could stick separately and cover another heading. One H.265 result needed an extra scroll to read the numbers. The file did save, Explorer selected it and New batch restored the folders and settings.
+
+The results now use the available width. The headings stay together when scrolling, and a single row has no inner height limit. A completely successful batch states its count once. A mixed batch keeps each outcome visible. The file-size column says “Difference” in each language, separate from the verb on the folder button. The menu stays on one line and right-to-left values line up with their headings.
+
+One CPU result and a mixed NVIDIA AV1 batch each covered 31 combinations of size, theme and language. The 22 scrolled tables kept the same six headings in place. The smallest multi-file windows scroll the workspace. The single-file check used the final wording. The mixed check preceded that wording. The private package must check the combined result. The focused interface tests passed 226 of 226.
+
+## Scope of the presentation correction [Q]
+
+The pre-existing Resolve check refused the three edited interface files. We compared all 110 protected inputs with the preceding build. Only the stylesheet, one table heading and one row of translations changed. No service, runtime, track choice, output rule or tolerance changed. Private review `d9ae8d75536bf5f166e2160c17add4a745ab9c5c6f57f1ed5533c41609777311` covers the revised source only.
+
+A separate trial and then the ordinary development app each verified the linked timecode decision, withdrawal and fresh consent. Each saved result retained its warning. Independent checks covered 240 frames, 376 AAC packets and 384,000 identical decoded samples per channel in each case. The first independent command stopped on a duplicate test lock before decoding. The corrected check used the same output. No media job was repeated for that issue.
+
+The source and packaging checks recorded 104 passes and two Linux-only builders that refused Windows. The regular hosted Ubuntu check covers the current plan and refusal of missing inputs. The synthetic Linux archive builder still needs the Linux dependency environment. The inert inventory remains disabled for distribution. Package acceptance for the revised Resolve path stays closed until separate archive and media checks.
+
 ## Next checkpoint
 
 Verify the revised private archive independently. Check the resulting Windows package, the full read-only folder case, ordinary saves and rollback. Keep the recorded performance misses visible. Beta 2 remains the fallback. Owner acceptance and public release are separate.

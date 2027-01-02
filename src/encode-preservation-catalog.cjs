@@ -162,10 +162,10 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/workspace-coordinator.cjs": "3d0f273cddcf68c57bab6ae3eb2f97634755a3dda294c0b9fd58e012125ae11b",
   "src/workspace-storage-monitor.cjs": "103f42d77be3ec6fcbeba325f7a8fcf64792c5a7c9bc97981b8cb9f7dde9437c",
   "src/workspace-tool-pool.cjs": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716",
-  "ui/desktop.css": "c36126e79f2df91f241d2ede419c462aab84060f962c0b30c98f03e9f9fa394e",
+  "ui/desktop.css": "48d27588b90328be78aab904b91cdd2f92499cd319d326c9db22a9d40aeb38cf",
   "ui/desktop.js": "052eda94f96300c48ac189f6f407861fb52a2f1e497145138ce3e1bd045587cb",
-  "ui/index.html": "9e2f869fbe78381c77ba9308379a7982a5ff4c41c343b890a5986c8b653e66b9",
-  "ui/locale-catalog.js": "877170366cf0d8d48f1aa59d65bf34a914b1a87cdf3e12d75b27ea4d5834f62a",
+  "ui/index.html": "e9d12669889a4761b4dc6ff6cfd9e8fb4528a3cb24d30285a37b30b0716fe564",
+  "ui/locale-catalog.js": "cd42548eff8a0ba6360abba788fee0a46fbb3a3a41cc20e28fdd470b4ea29eff",
   "ui/locale.js": "c07b00e265aacd00c715bf0444e935d8b097f0d2df382ae795a41379dd3ec84d",
   "ui/renderer.js": "608e493e155c3281b07b6b0033a4782fbc34ba0117b3bf6a220a70cfd3929d45",
   "ui/styles.css": "5ac299f2489e110abe479e08cb8da73f3b3bf19bfd609527bbb801bd7718827c"
@@ -183,23 +183,12 @@ const RESOLVE_REMUX_SIXTY_MAINTENANCE = '88b975ef6ae8a59bfb5ad6ff74a58eb9764f498
 const RESOLVE_ASSEMBLED_MAINTENANCE = 'd2c7449e97b0810c88e0b2d414053a85b74df278715dc456fe27f5341371f687';
 // Source-only review of the ARIA panel roles and labels. Earlier media evidence is unchanged.
 const RESOLVE_ACCESSIBLE_PANEL_MAINTENANCE = '2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25';
-const RESOLVE_BETA3_MAINTENANCE = '961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50';
+const RESOLVE_BETA3_MAINTENANCE = 'd9ae8d75536bf5f166e2160c17add4a745ab9c5c6f57f1ed5533c41609777311';
 const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v3:beta3-sha256:'
   + RESOLVE_BETA3_MAINTENANCE;
 
-// Independent Windows package projection and media proof. The reader
-// verifies this scoped set on every packaged load, including its own bytes.
-const RESOLVE_PACKAGED_APPROVAL = Object.freeze({
-  "schema": 1,
-  "runtimeIdentity": "faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590",
-  "electronVersion": "44.7.0",
-  "policyIdentity": "regular-windows-9.1-resolve-color-v3:beta3-sha256:961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50",
-  "sourcePinsSha256": "8fc35bbf90657b05909b35a3b61dab8c68b4041fdee8a000fa256b71f509be64",
-  "packagedManifestSha256": "483e9f3cbcdb4bef9cb1acecddb5ebf326daa036d6b1a1662222a488475a66f4",
-  "packagedReaderSha256": "089e0370505c78e2234aab6cd049404422cc5857543096f4f6d06ba78454918b",
-  "projectionSha256": "4223dc2a703ee201d2a01fed88fc3471265ef7179713c178f2c40fcd7cf14f47",
-  "packagedEvidenceSha256": "750650d747b09f32ec77ce4eb2de0f736d5d0c73e6c389a550582339fa67f44b"
-});
+// Only an independently verified packaged artifact can justify filling this reviewed source slot.
+const RESOLVE_PACKAGED_APPROVAL = null;
 
 function loadResolveEncodePolicies() {
   const electronMain = process.type === 'browser' && Boolean(process.versions.electron);

@@ -14,6 +14,9 @@ test('eight language choices share source keys and preserve raw interpolation', 
     const speed = ['es', 'fr', 'de', 'pt-BR'].includes(choice.code) ? '1,50' : '1.50';
     assert.equal(locale.displayDecimal('1.50'), speed);
     assert.equal(locale.displayDecimal('shot.01.mov'), 'shot.01.mov');
+    // The result column measures saved or added bytes. The folder button performs an action.
+    assert.ok(catalog.messages[choice.code].Difference);
+    assert.notEqual(locale.t('Difference'),locale.t('Change'));
     assert.equal(locale.displayDecimal('01:02.750'), '01:02.750');
     assert.deepEqual(Object.keys(catalog.messages[choice.code]),Object.keys(catalog.messages.en));
     assert.ok(Object.values(catalog.messages[choice.code]).every(value=>typeof value==='string'&&value.length>0));

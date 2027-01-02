@@ -4,9 +4,10 @@
 | --- | --- | --- |
 | [Beta 2](Execution%20Summaries/2027-01-01_Windows_Beta_2_Release.md) | Windows installer and portable ZIP | Published fallback |
 | [Inspection preview](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) | Faster folder intake and automatic selection | Tested separately |
-| [Beta 3](Execution%20Summaries/2027-01-02_Windows_Beta_3.md) | Safer results, a clearer desktop workspace, remembered options and better large batches | Private development |
-| Windows 0.7 | Qualified installation, real workflows, recovery, performance limits and owner decision | Awaiting the candidate |
-| Linux 0.7 | A separately qualified Linux build | Follows Windows |
+| [Beta 3](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#private-handoff-s) | Eligible originals checked, previous outputs optional, visible NVIDIA recipes, exact edits and verified results | Tested private Windows Setup and portable ZIP at `9cf9b26` |
+| [Windows 0.7](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#decision-before-final-windows-07) | Real media, install and recovery on the release files | Review the candidate, decide the TS speed miss and signing, scope the supported inputs and verify final bytes |
+| Linux 0.7 | Native package, source and notices, loaded libraries and clean Ubuntu 24.04 x64 checks | Follows Windows |
+| 0.8 candidates | Additional languages and themes, guide, recipe library, deeper history and optional pictures | Deferred from the stability build |
 
 The November entries below preserve project history.
 

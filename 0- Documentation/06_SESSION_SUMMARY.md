@@ -1,3 +1,9 @@
+# Windows Beta 3 ready for private review · January 2, 2027
+
+The [tested private pair](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#private-handoff-s) comes from `9cf9b26`. The owner PC stays on Beta 2. The chosen Electron design keeps the active file, size, trim, audio and NVIDIA controls together. Running jobs replace the file picker. The 461-file check selected 164 originals by default. One click added 244 confirmed outputs and 53 likely filename matches. There were no new probes on the fully cached pass and no personal jobs.
+
+The portable app saved nine RTX 5060 encodes, the Resolve example and both short and long copies. Each of the 24 TS seek targets matched independent decoding in the separate service check. Two timings missed target. An offline Windows Sandbox verified both packages, profile preservation, an installed CPU job and rollback. All eight languages were inspected visually. Narrator was sampled in English and Arabic. [Open decisions](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#decision-before-final-windows-07) include scope, speed, signing, final package checks and owner review. Linux follows Windows. No release was published.
+
 # Windows Beta 3 development · January 2, 2027
 
 [Checkpoint record](Execution%20Summaries/2027-01-02_Windows_Beta_3.md). Ahmed authorized the private Windows build. The released app and preview showed a settings mix-up. Controlled checks reproduced loss of the last working name, incomplete verification, lost notices on restart and silent alternate-angle omission. The first correction covers publication, validation, history and alternate video protection. Settings, intake and design B follow.

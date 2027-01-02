@@ -1,5 +1,7 @@
 # Windows 0.7 Beta 3 · January 2, 2027
 
+> **Private Windows x64 Beta 3 is ready for review.** [The tested pair and rollback steps](#private-handoff-s) belong to [9cf9b26](https://github.com/CipherVaults/FFmpeg-Encoder/commit/9cf9b2644e6f270eee1ff43c5bda6b7a3bae7653). [Final Windows 0.7 remains open](#decision-before-final-windows-07). Earlier checkpoints below retain their own scope and failures. The latest selection decision checks eligible originals and leaves previous outputs, including likely filename matches, unchecked by default.
+
 Ahmed authorized a private Windows x64 stability build. Linux follows separately. The [released Beta 2](2027-01-01_Windows_Beta_2_Release.md) is still the fallback. Source checkpoints on the Windows integration branch do not publish an installer or a release.
 
 ## 1 · What survives a save
@@ -425,6 +427,68 @@ The clean review package started with zero approved Resolve policies. Its reader
 
 The scoped package proof is `87b96a1a27691e4b50cb211e10620486c80573fec049a68680edee44a077414f`. The only application change from the reviewed archive is the approval record. All 98 affected source and packaging checks passed after that change. Final ZIP and Setup verification follows on a new build.
 
-## Next checkpoint
+## Windows Beta 3 package · running the app [Q, R]
 
-Build and verify the new Windows ZIP and installer. Check that the review and final archive differ only in the approved record. Verify the results through the ordinary installed app and portable app, including rollback. Keep the recorded performance misses visible. Beta 2 remains the fallback. Owner acceptance and public release are separate.
+[9cf9b26](https://github.com/CipherVaults/FFmpeg-Encoder/commit/9cf9b2644e6f270eee1ff43c5bda6b7a3bae7653) is the application revision. Both [shared Windows and Ubuntu jobs](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53278590929) passed. The candidate has the reviewed Resolve approval. All 163 application entries matched the expected bytes. A separate extraction of the private ZIP supplied the executable for these Windows checks.
+
+| User action | Result in the candidate |
+| --- | --- |
+| Choose Archive Quality and start an Encode | On the RTX 5060, AV1 p7 CQ 32, H.265 p7 CQ 29 and H.264 p7 CQ 28 each saved three files. Actual arguments, the displayed recipe and the saved record agreed. Three sizes included 640 × 360, 1920 × 1080 and 3840 × 2160. Each group retained 564 frames, 557 AAC packets and 566,400 decoded audio samples per channel. All audio payloads and samples matched. Timing differences were at most a third of a millisecond. |
+| Reuse the AV1 outputs | All three confirmed earlier outputs started unchecked. One selection included all three for H.265. An earlier assertion expected the wording for a mixed set of earlier outputs and stopped before Start. The corrected check verified the actual categories and the count. The two-video input stayed out of the mixed batches. |
+| Follow a job and return | The running view replaced the picker. The filename, settings, elapsed time, speed, FPS, encoded duration, size, estimate and time remaining appeared. Results counted only saved outputs for savings. New batch retained encoder choices. Results worked in 31 language, theme and window combinations, including 22 with vertical travel to the last row. |
+| Allow a timecode change | The packaged Resolve case was withheld until a file-specific decision. Removing and restoring it required a fresh decision. The saved result retained both warnings through restart. Independent checks covered 240 frames, 376 AAC packets and 384,000 audio samples per channel. |
+| Copy short MKVs to MP4 | Two H.264 files and one previously encoded AV1 file kept all 176 decoded pictures, their timestamps and all 305,057 decoded audio samples per channel. Audio payloads matched. The delayed file required explicit approval for 64 ms earlier playback. Undo withdrew that choice. The other two retained alignment within a third of a millisecond. The AV1 sequence header changed by one bit for chroma placement. Pictures matched and both readers reported left placement. The incompatible SubRip input remained unchecked. |
+| Copy the 36-minute recording while editing Encode | The job saved in 1 min 49 s with a default-track warning. Every video and AAC packet matched (129,832 and 101,432 respectively). No video timestamp moved. Audio retained its starting offset and 1,024-sample steps. During Remux inspection a preference could save while an existing Encode draft explained why it had to wait. A 720p file override applied after copying began. On restart the saved Encode limit was still 1080p and the new selection preference persisted. |
+| Change Windows display scale | At 125% and 150%, 33 captured steps per scale covered all eight languages, Arabic right-to-left, Terminal, Classic, Light, large text, keyboard and simulated contrast and reduced motion. At each scale, 27 measured layouts had no flagged control clipping. Short windows scroll the source list and keep actions separate. |
+
+The retained local comparisons are `final4-gpu.json`, `zip4-balanced`, `zip4-h265`, `zip4-h265-confirmed`, `zip4-h264`, `zip4-resolve`, `zip4-copy`, `zip4-long`, `zip4-scale125` and `zip4-scale150`. The earlier full run and the selective follow-ups retain their own revisions. No broader GPU, language accuracy or release acceptance follows.
+
+## Install, use and roll back offline [S]
+
+The final pair ran in a new Windows Sandbox. Available RAM before launch was 15.90 GiB, with 10 GiB allocated to the guest. Networking, clipboard and virtual GPU were off. The bootstrap launched the checks with a non-administrator token. Windows folders were the only entries on PATH. Both formats passed the 101-file checks and used their own FFmpeg 9.1 and FFprobe 9.1 processes. The portable folder included spaces and Arabic text and left no installed copy.
+
+The guest first started Beta 2 with disposable preferences. Setup refused to install over it. Uninstall kept its data. Beta 3 installed, refused a duplicate, ran from Start and kept both the old preferences and an earlier closed-session record. Removing Beta 3 and reinstalling Beta 2 preserved those records. Uninstall later left an unknown file alone and Setup refused the occupied folder. The live host installation was outside this test.
+
+In reinstalled Beta 3, the Windows pickers led from one three-second clip to one checked source. The compact view showed 320 × 180 in and out, H.265 CPU slow, CRF 25 and copied audio. The result fit without scrolling and reported 152.96 KB to 93.96 KB, 59 KB saved (38.6%). The file row showed under a second while the batch clock displayed 00:00. Explorer selected the saved MKV. New batch retained settings and folders with no files selected. All 90 frames decoded, relative timestamp error peaked at one third of a millisecond and all 142 AAC packets and 144,000 decoded samples per channel matched.
+
+The final clean guest recorded 25 checks in `sandbox6`. Report SHA-256 `f13a7833caba914064f66075bf38502c5804203bd0df61c5afef9d31e7eaef3a`. The saved output and independent reader result are retained. The guest closed. The previous guest's missing portable probe observation remains a missed observation on the earlier build.
+
+## Voice, settings and the final folder check [R]
+
+The packaged Language page lists eight options. English and Arabic Narrator checks used a separate profile. Space selected the previous-output checkbox in English and cleared it in Arabic. The saved state, visual checkmark and keyboard focus agreed. Narrator read the Arabic label and explanation. Some roles and states were in English and pronunciation of mixed Latin text varied. A keyboard user could turn on the NVIDIA AV1 recipe at p7 CQ 30, open its help and use Escape to return to the same help icon. Two files remained selected. No media operation started. Narrator was turned off again. This is a sample of spoken output, separate from the eight visual layouts.
+
+The exact final ZIP also inspected the entire large test folder with all 461 records present and accessibility support on. It displayed all 461 eligible files and initially checked 164 originals. It left 244 confirmed outputs and 53 possible matches unchecked. One action selected all 461. A manual exclusion survived a switch back to Standard, Clear reached zero and selecting all again restored 461. Every cache record still matched byte for byte, with zero probes, Starts or outputs. Seven reserved files stayed out.
+
+This run took **53.388 s**, compared with 23.916 s on the preceding fully cached ZIP. The differing wall times matter. The unchanged source identity check samples up to 256 KiB at each of three positions, even on a hit. In this run, 428 of 461 calls to identify the file took over 100 ms including queue time, versus 51 before. The journal also inspected 64,428 event entries versus 23,515. The waits overlap, so their totals cannot be added or attributed to one physical cause. The changed controls took 3.089 s to apply with no new probes. No file verification was weakened. Local records are `zip4-speech` and `obs-zip4-checked`.
+
+## Private handoff [S]
+
+**Windows x64 Beta 3 is ready for private review.** Use the pair built from [9cf9b26](https://github.com/CipherVaults/FFmpeg-Encoder/commit/9cf9b2644e6f270eee1ff43c5bda6b7a3bae7653). Beta 2 remains installed on the host and is still the [public Windows download](https://github.com/CipherVaults/FFmpeg-Encoder/releases/tag/v0.7.0-beta.2). The later documentation checkpoint adds no application code. The tested packages are unsigned. There is no Beta 3 release, tag or final 0.7 acceptance.
+
+| Supplied file or retained record | SHA-256 |
+| --- | --- |
+| Setup · 140,802,808 bytes | `fd5790caba21ec777a5c69c17c79433ba61f97aaa01391380daefd57b35d9060` |
+| Portable ZIP · 191,775,203 bytes | `c34b954fcbbebc37edd93649afa847fbffa605f87915e913537ed454e1b805f9` |
+| Application archive in both formats | `ee80932f513544fb6fd05e4b7a0207f0064fd5978c56bb61dbb55b99f845cb28` |
+| Portable build report | `dee7797aaeb06feadfabe2e7760d89cbac05b568ab6c2ae23f4e9ee44b146ebd` |
+| Application source ZIP | `cd22e88c36d69ae1827b03fc90b676b38638fa70b8f0c137578e548bacd02687` |
+| FFmpeg 9.1 corresponding source and build inputs | `7d267bcbdfad4f23e765bd005c7b25e783c54c9064e5764cf5288c5830e85e4d` |
+| Private handoff checksum list | `bef22d47520da1f639fbc01ba0100741e80d693afdd856e4d91f835a1fc95862` |
+
+The private bundle includes the two packages, a ready-to-run portable folder, both original Beta 2 rollback packages, source, NSIS 3.13, 27 notice and manifest files, a one-page reference and a guide. The application source ZIP matches 1,614 Git objects. The application archive has 162 matching verbatim files plus the transformed package manifest. In the first handoff check the verifier counted directory entries as files. The corrected check requires the four exact empty directory entries and 101 files. Every program file matched the installer list, ZIP and portable folder. A second read of all 180 supplied files reproduced the private manifest. Both private verification receipts have SHA-256 `d6495e007d7f8f25eb339e7106dcc84072570db63297e04dad3429ac4f7e9685`.
+
+The offline review compares 26 packaged Windows captures with ten FigCraft studies across 16 steps. The language picker offers English, Arabic, Spanish, French, German, Brazilian Portuguese, Simplified Chinese and Japanese. The guide, gallery and code map passed 61 offline layout checks and 29 local link checks. The map covers all 148 original application files and nine additions. The comparison records 52 revised originals and 96 unchanged. The retained temporary scratch files returned to project storage after verification.
+
+To try the portable app, close the installed copy, keep the extracted folder together and start the executable from that folder. It uses separate local data. To switch the installed version, close it, back up its data and uninstall the present 0.7 build first. Keep unknown files if Setup refuses the folder. For rollback, close the portable app and reopen Beta 2, or preserve the installed data and uninstall Beta 3 before using the retained Beta 2 installer. Check the version, preferences and history after returning.
+
+## Decision before final Windows 0.7
+
+| Scope | Evidence to use | Remaining decision or check |
+| --- | --- | --- |
+| [Q] Media | Actual portable GPU saves, linked-timecode consent, short copies and 36-minute MP4. Retain the separately measured first-frame and timestamp checks on the unchanged TS route. | Two of three inspection and verification times exceeded 3 s plus 6 s per decimal GB. The largest took 6.917 s against 4.725 s. Address a measured bottleneck or obtain Ahmed’s explicit decision on the miss before making a speed promise. Keep the exact resize, track and trim limits. A completed job over 4 GiB or 12 hours needs its own evidence before claiming support. |
+| [R] Desktop | One inspection, originals selected by default, one action for all eligible files, three themes, eight language layouts, keyboard, sample speech, running view and return to setup. | Ask Ahmed to review the integrated workflow and readability. Disclose variable large-folder times, mixed pronunciation, the sub-second batch clock and any unsupported combinations. Recheck a specific regression if found. |
+| [S] Delivery | Final private pair, separate installed CPU save, offline ordinary account and rollback. The full suite belongs to `03552f6`. Its 118 non-passes retain their original outcomes. Later evidence covers 63 by focused checks, four by byte comparisons and 42 on Ubuntu. | Nine remain outside the verified scope. They concern three suspended HDR cases, one private blind benchmark, one Linux archive fixture and four old or optional input fixtures. Decide signing before final hashes. Verify the final version, package identity, affected jobs, stop and recovery, clean install and rollback against the release bytes. |
+
+**Windows first, Linux follows.** Linux still needs the pinned native inputs, matching source and notices, loaded-library checks, a separate build and clean Ubuntu 24.04 x64 package test. Hosted source checks cover only their named tests. No Windows package result transfers to Linux.
+
+**Later work.** Leave extra languages and themes, a deeper guide, recipe libraries, richer history analysis, additional device and format families, thumbnails and scene playback for 0.8 consideration. Keep HDR expansion deferred. Do not include 240p until the exact portrait aspect-ratio issue is resolved. Fix any data-loss, wrong-job or inaccessible core action before release. Owner acceptance and permission to publish are separate decisions.

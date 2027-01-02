@@ -1,4 +1,4 @@
-- **January 2, 2027 · Windows Beta 3** · [Verified baseline, recovery, save checks and desktop work](Execution%20Summaries/2027-01-02_Windows_Beta_3.md).
+- **January 2, 2027 · Windows Beta 3** · [Save safety, desktop comparison, media tests and the verified private handoff](Execution%20Summaries/2027-01-02_Windows_Beta_3.md). Application `9cf9b26` · [package hashes and rollback](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#private-handoff-s) · [what remains for Windows 0.7](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#decision-before-final-windows-07). Beta 2 remains public.
 
 - **January 2, 2027, Cairo · Windows Encode performance.** [Folder timing, cache comparison and the effect of repeated interface updates](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) covers the 461-file preview at `3114488`, the unchanged inspection checks and the separate fully cached run.
 

@@ -2961,7 +2961,7 @@ class EncoderService extends EventEmitter {
           }
           if (entry.mkvAacClock) {
             await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
-            await recheckMkvAacStage(stage.file, entry.operationEvidence, jobSignal);
+            await recheckMkvAacStage(stage.file, entry.operationEvidence, jobSignal, entry.mkvAacClock);
             requireQualification(); notCancelled(jobSignal);
           }
           if (workspaceGuard) await workspaceGuard.beforePublish();

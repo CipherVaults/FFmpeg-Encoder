@@ -21,7 +21,7 @@ const WINDOWS_MKV_MP4_VIDEO = 'windows-mkv-mp4-video-v1';
 const WINDOWS_ISO_CFR_ENVELOPES = Object.freeze([WINDOWS_ISO_MATROSKA, WINDOWS_ISO_MATROSKA_VIDEO, WINDOWS_ISO_MP4_AAC]);
 const { validateMp3SourceProbe, COPY_NOTICE, MAX_SOURCE_BYTES, MAX_OUTPUT_BYTES, MAX_PACKETS } = require('./remux-mp3-copy.cjs');
 const { requireMp3Source } = require('./remux-mp3-source.cjs');
-const { VERIFICATION_METHOD: AAC_CLOCK_METHOD, requireMkvAacClock } = require('./remux-mkv-aac-clock.cjs');
+const { VERIFICATION_METHOD: AAC_CLOCK_METHOD, requireMkvAacClock, AV1_ENVELOPE } = require('./remux-mkv-aac-clock.cjs');
 
 // Main-private ownership, not a renderer registry or a codec-table permission.
 // A policy is supplied only after main reviews its retained route/lifecycle
@@ -177,7 +177,8 @@ function policy(value) {
     && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && value.verificationMethod === RESOLVE_TIMECODE_METHOD
     && !value.allowAncillary && value.allowRotation90 !== true && !own(value, 'audio');
   need(value.verificationMethod !== RESOLVE_TIMECODE_METHOD || linkedResolve, 'Resolve copy requires its exact Windows MP4 route.');
-  if (own(value, 'sourceEnvelope')) need(transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || windowsIsoMp4Aac || linkedResolve
+  const av1Copy = value.sourceEnvelope === AV1_ENVELOPE && value.verificationMethod === AAC_CLOCK_METHOD;
+  if (own(value, 'sourceEnvelope')) need(av1Copy || transport || standaloneMp3 || twoAac || windowsTimed || windowsIsoMatroska || windowsIsoMp4Aac || linkedResolve
     || obsMkv || obsMp4 || windowsMkvMp4Video || ['h264-aac-lc-48k-stereo-v1', 'h264-aac-lc-48k-stereo-v2'].includes(value.sourceEnvelope)
     && value.inputFamily === 'isobmff' && value.target === 'mov' && value.allowRotation90 !== true,
   'The source envelope requires its exact measured container, target, runtime and stream policy.');
@@ -447,17 +448,28 @@ function sourcePolicy(assessment, source, identity, route) {
   need(!(route.inputFamily === 'matroska' && route.target === 'mp4') || Number(video.disposition?.default || 0) === 1
     || qualifiedSingletonDefault(source, route.inputFamily, route.target, 'video'),
   'MP4 cannot preserve this non-singleton default disposition with the qualified muxer.', 'REMUX_DEFAULT_DISPOSITION_UNREPRESENTABLE');
-  need(([OBS_MKV, OBS_MP4].includes(route.sourceEnvelope) || video.codec_name === 'h264' && video.field_order === 'progressive') && video.pix_fmt === 'yuv420p'
-    && Number.isSafeInteger(video.width) && Number.isSafeInteger(video.height) && video.width > 0 && video.height > 0
-    && video.width <= 1920 && video.height <= 1920 && video.width * video.height <= 1920 * 1080,
-  'Only bounded progressive8-bit H264 yuv420p video is in the reviewed Remux envelope.', REQUIRED);
+  const av1Copy = route.sourceEnvelope === AV1_ENVELOPE;
+  const mkvAacClock = getRemuxMkvAacClock(assessment);
+  need(Boolean(mkvAacClock?.av1) === av1Copy, 'AV1 requires its own measured MP4 clock.', REQUIRED);
+  if (av1Copy) {
+    const format = mkvAacClock.av1;
+    need(video.codec_name === 'av1' && video.pix_fmt === 'yuv420p' && video.field_order === 'progressive'
+      && video.width === format.width && video.height === format.height && video.r_frame_rate === format.fps + '/1'
+      && video.avg_frame_rate === video.r_frame_rate && mapped.length === 2 && !mkvAacClock.shiftSamples
+      && video.extradata_hash === 'SHA256:' + mkvAacClock.videoConfig,
+    'The exact AV1 and AAC clock does not match this source.', REQUIRED);
+  } else {
+    need(([OBS_MKV, OBS_MP4].includes(route.sourceEnvelope) || video.codec_name === 'h264' && video.field_order === 'progressive') && video.pix_fmt === 'yuv420p'
+      && Number.isSafeInteger(video.width) && Number.isSafeInteger(video.height) && video.width > 0 && video.height > 0
+      && video.width <= 1920 && video.height <= 1920 && video.width * video.height <= 1920 * 1080,
+    'Only bounded progressive8-bit H264 yuv420p video is in the reviewed Remux envelope.', REQUIRED);
+  }
   need(['color_transfer', 'color_primaries', 'color_space'].every(key => video[key] === 'bt709') && video.color_range === 'tv'
     && ve && ve.hdr.entries.length === 0, 'Explicit coherent BT709 limited-range SDR without HDR metadata is required.', REQUIRED);
   for (const field of ['avg_frame_rate', 'r_frame_rate']) { const r = ratio(video[field]); need(r.n > 0n && r.n <= 60n * r.d, 'Source video rate exceeds the reviewed60fps envelope.', REQUIRED); }
   geometry(ve, route);
   need((video.side_data_list || []).every(item => item.side_data_type === 'Display Matrix'), 'Unreviewed video stream side data is unavailable.', REQUIRED);
   need(audio.length <= 2, 'At most two measured AAC audio tracks are qualified.', REQUIRED);
-  const mkvAacClock = getRemuxMkvAacClock(assessment);
   if (route.verificationMethod === AAC_CLOCK_METHOD) {
     need(audio.length === 1 && mkvAacClock && !assessment.request.omissionRequestIds.length,
       'The measured AAC clock route needs a current exact source without omissions.', REQUIRED);
@@ -504,10 +516,11 @@ class RemuxOperations {
       && isoMkvCopies.some(item => item.sourceEnvelope === WINDOWS_ISO_MATROSKA)
       && isoMkvCopies.some(item => item.sourceEnvelope === WINDOWS_ISO_MATROSKA_VIDEO);
     const mkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'mp4');
-    const mkvMethods = mkvCopies.map(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO ? WINDOWS_MKV_MP4_VIDEO : item.verificationMethod);
+    const mkvMethods = mkvCopies.map(item => [AV1_ENVELOPE, WINDOWS_MKV_MP4_VIDEO].includes(item.sourceEnvelope)
+      ? item.sourceEnvelope : item.verificationMethod);
     const disjointMkv = mkvCopies.length > 1 && mkvCopies.every(item => item.runtimeIdentity === this.#runtime)
       && new Set(mkvMethods).size === mkvMethods.length
-      && mkvMethods.every(method => [AAC_CLOCK_METHOD, OBS_MP4_METHOD, WINDOWS_MKV_MP4_VIDEO].includes(method))
+      && mkvMethods.every(method => [AAC_CLOCK_METHOD, AV1_ENVELOPE, OBS_MP4_METHOD, WINDOWS_MKV_MP4_VIDEO].includes(method))
       ? mkvCopies.length - 1 : 0;
     const timedMkvCopies = this.#policies.filter(item => item.inputFamily === 'matroska' && item.target === 'matroska');
     const disjointTimed = timedMkvCopies.length > 1 && timedMkvCopies.every(item => item.runtimeIdentity === this.#runtime
@@ -583,8 +596,9 @@ class RemuxOperations {
       } else {
         // The clock is a private held-file witness. Any failure in its chosen
         // route must refuse the file without retrying an omission plan.
-        route = getRemuxMkvAacClock(options.assessment)
-          ? routes.find(item => item.verificationMethod === AAC_CLOCK_METHOD)
+        const clock = getRemuxMkvAacClock(options.assessment);
+        route = clock
+          ? routes.find(item => item.verificationMethod === AAC_CLOCK_METHOD && (item.sourceEnvelope === AV1_ENVELOPE) === Boolean(clock.av1))
           : routes.find(item => item.sourceEnvelope === WINDOWS_MKV_MP4_VIDEO);
       }
     } else if (routes.length === 2 && request.target === 'matroska') {
@@ -617,7 +631,7 @@ class RemuxOperations {
         || ['media-content-and-timeline', 'chapters-and-container-tags', `provenance:${route.target}`,
           'publication-and-lifecycle', 'mov-family-metadata-mode', ...(linkedResolve ? [RESOLVE_TIMECODE_ENVELOPE] : []), ...(route.inputFamily === 'mpegts' ? ['transport-timestamps-and-framing'] : [])].includes(requirement)), 'This route contains an unreviewed qualification requirement.', REQUIRED);
       return { status: 'verified', runtimeIdentity: this.#runtime, operation: 'remux', inputFamily: route.inputFamily, target: route.target,
-        cellId: route.id, evidenceId, requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich || obsMkv || obsMp4 ? EXACT_TIMING : TIMING,
+        cellId: route.id, evidenceId, requirementIds: [...binding.requirementIds], maxTimestampError: route.inputFamily === 'mpegts' || twoAac || linkedResolve || aacTailRestoration || windowsRich || obsMkv || obsMp4 || route.sourceEnvelope === AV1_ENVELOPE ? EXACT_TIMING : TIMING,
         maxChapterError: windowsTimed ? EXACT_TIMING : TIMING };
     } });
     const innerPlan = validator.prepare({ assessment: options.assessment, runtimeIdentity: this.#runtime, cellId: route.id, outputId: options.outputId });

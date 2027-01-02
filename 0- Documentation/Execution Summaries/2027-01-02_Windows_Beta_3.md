@@ -133,6 +133,16 @@ The isolated comparison fell from 981,856 reads in 21.35 seconds to 3,021 in 0.6
 
 All 34 focused checks and seven source-inventory checks passed. New failures exercised in tests include changed bytes after a page edge, incorrect key declarations, overlap and cancellation during a cached read. Shared source checks on the prior workspace correction passed on Ubuntu and Windows.
 
+## Aligned AV1 copies and truthful batch results
+
+Three prior AV1 Archive encodes reproduced a refusal to copy to MP4. A direct copy preserved picture samples but lost the original left chroma alignment. The first app trial could not establish the AV1 configuration in the two different containers. The second still rejected the color change. No output from either attempt was accepted.
+
+Windows now has a separate policy for aligned 8-bit SDR AV1 plus stereo 48 kHz AAC. It is limited to 1–30 seconds and 64 MiB with a single video and audio track, matching endpoints, specific BT.709 headers and 30 fps up to UHD or 60 fps up to 1080p. Each source must pass the native clock and header checks. The MP4 carries the original alignment in the AV1 header. Verification independently derives the exact permitted header bits from the original, checks all coded pictures, their timestamps and the audio packets, compares decoded frames and samples, and rechecks the verified file before saving. No audio shift or track removal is inferred. Other AV1 files can remain unavailable.
+
+The third development-window pass automatically selected and saved all three previous conversions. Separate readback matched 564 decoded pictures and 566,400 stereo sample frames. Only four repeated sequence headers changed, one bit each. The mixed folder then selected the aligned H.264 and AV1 copies. The 64 ms change remained optional, Undo withdrew it, and the unsupported subtitle stayed out of all three saves.
+
+A completed loop with failed jobs previously showed “Batch complete.” Results, History and spoken status now distinguish failures. The initial 440-check run had five failures. These covered the old source inventory, a test mistaking an unrelated valid AV1 flag for a color change, two old spoken labels and a fixture missing the running transition. The corrected checks preserve that valid flag. All 228 affected follow-up checks and ten overlapping inventory and header checks passed. The prior long-file change passed both hosted source jobs. Packaged tests remain separate.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

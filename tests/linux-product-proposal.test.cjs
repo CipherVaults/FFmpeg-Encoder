@@ -368,6 +368,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+   'src/remux-catalog.cjs': [15549,'5f0dfebb5ba316dcc2af295a013832cb887e1171941d8eb91841469a179bc5ff'],
+   'src/remux-contract.cjs': [45703,'03fa1f701b827865175175ebd09d698682d90283c221a693c3b93b96a56c2b68'],
+   'src/remux-native-checks.cjs': [41030,'c935846a61612ccaac4f25de08acb8bd1f2a35543bc2a08ee282a18221d65030'],
+   'src/remux-native-reader.cjs': [14572,'184d1b9ea7c8b5819025e2a124348d9efccfbbbf55ec060bbb7fa1f05f8caa65'],
+   'src/remux-operation.cjs': [69472,'7ac9b3b6f04021c76bbd298213f83426b3e993a152cfcb4a04fec99f9092a728'],
    'src/remux-workspace.cjs': [29753,'f34048e3ba700f068b094715eec59ba345efc1019febd482e1b81fdbfcf67e2f'],
    'src/app-settings.cjs': [19774,'f1ac0fe1992b774023f41e788e55ed9318a97f881474fc1cee63b89c3d93842a'],
    'src/container-clock.cjs': [15208,'6c85d82a507d83cb379ca85cd07454f6614c5277807f73cf1326e45681ad51e9'],
@@ -379,7 +384,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
   'src/diagnostics.cjs': [50720,'e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213'],
-  'src/encoder-service.cjs': [226778,'e5506c7c955c798e3ca3c2a78c2a28aaeb2d8c5ab400bf0634b5956425cfc543'],
+  'src/encoder-service.cjs': [226797,'b7931e1737947942db2339f40613de60c067af18230d0722c8acebe72b13d2fc'],
   'src/preferences.cjs': [15370,'5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],
    'src/media.cjs': [26908,'d3b06f7e83515c8f1b566563781670d710f2ca50646427bae120fa61e7bf7418'],

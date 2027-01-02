@@ -60,7 +60,7 @@ const REMUX_POLICY_ID = 'full-remux-v6:2026-11-14:packet-identity-transport';
 // rejects a paired cut before the first IDR. The packet-identity collector
 // and exact transport thresholds stay mandatory on every admitted file.
 // Lab receipt SHA-256: 80d755b40cb8e0b8d2bd42fd3ba1af194793ce2463127d818edfe44dfa47a364
-const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02';
+const REGULAR_WINDOWS_REMUX_POLICY_ID = 'full-remux-windows-9.1-aligned-av1-v1:2027-01-02';
 const { OBS_MKV, OBS_METHOD } = require('./remux-obs-copy.cjs');
 const { ENVELOPE: OBS_MP4, METHOD: OBS_MP4_METHOD } = require('./remux-obs-mp4.cjs');
 // The protected prospective qualification preserved this source shape through
@@ -179,6 +179,13 @@ const REGULAR_WINDOWS_REMUX_POLICIES = Object.freeze([Object.freeze({
     'obs-mp4-component:sha256:8a599d025adfffea5baf2294830d9db49d981243b10b221176718f10c9d70082',
     'obs-mp4-paged-36m:sha256:d406132389c558a6ecc8832e08983a648b99f50358cd937b7e407b55ad598a76',
   ]),
+}), Object.freeze({
+  // Separate aligned AV1 observations. A complete coded and decoded check
+  // still has to establish each individual copy before the final save.
+  id: 'full-remux-matroska-av1-aac-mp4-windows-9.1-v1', inputFamily: 'matroska', target: 'mp4',
+  runtimeIdentity: REGULAR_WINDOWS_PAIR, allowAncillary: false, allowRotation90: false,
+  sourceEnvelope: 'av1-sdr-aac-aligned-windows-v1', verificationMethod: 'aac-sample-clock-v1',
+  evidenceIds: Object.freeze(['av1-aac-aligned-copy:sha256:d48e6004ac357f4258359975bb48f9def7ec94d655e422b8db565d650ee442c8']),
 })]);
 
 module.exports = { REMUX_POLICIES, REMUX_POLICY_ID, REGULAR_WINDOWS_REMUX_POLICIES, REGULAR_WINDOWS_REMUX_POLICY_ID };

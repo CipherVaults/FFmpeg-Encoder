@@ -770,6 +770,7 @@
     > * { grid-column: 1/-1; margin: 0; min-width: 0; }
     .section-heading { margin: 0; grid-column: 1/-1; }
     &[data-all-saved="true"] #results-heading { color: var(--check); background: var(--chip); }
+    &[data-had-failures="true"] #results-heading { color: var(--red); }
     &[data-completed="true"] > #result-message { display: none; }
     &[data-completed="true"] #result-phase, #effective-settings, #attention-warning { display: none; }
     #result-size-summary { background: transparent; box-shadow: none; padding: .25rem 0; border: none; }

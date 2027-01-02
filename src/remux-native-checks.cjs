@@ -338,7 +338,18 @@ async function observeNativeInventory({file,probe,family,target,identity,maxReco
   };
   return paged ? require('./remux-obs-paged-cue-index.cjs').withCueLookup(obs,signal,scan) : scan(null);
 }
-function compareNativeInventories(source,output,mappings){
+function compareNativeInventories(source,output,mappings,av1Clock){
+  if (av1Clock) {
+    require('./remux-mkv-aac-clock.cjs').requireMkvAacClock(av1Clock);
+    const config = output.fields.filter(field => field.id === 'isobmff:av1C');
+    // The source CodecPrivate and native chroma siting determine exactly
+    // one AV1 header for the MP4. No other configuration is accepted.
+    if (!av1Clock.av1 || source.family !== 'matroska' || output.family !== 'isobmff'
+        || mappings.length !== 2 || mappings[0].inputIndex !== 0 || mappings[0].outputIndex !== 0
+        || config.length !== 1 || config[0].values.length !== 1 || config[0].values[0].index !== 0
+        || config[0].values[0].value !== av1Clock.av1.outputConfig)
+      throw new ToolError('REMUX_NATIVE_AV1C','The MP4 AV1 header does not preserve the held Matroska configuration and color alignment.');
+  }
   if((source.chapterDisplays||output.chapterDisplays)&&JSON.stringify(source.chapterDisplays)!==JSON.stringify(output.chapterDisplays))
     throw new ToolError('REMUX_NATIVE_CHAPTER_COPY','The exact native chapter IDs, clocks, titles or language changed.');
   if(source.subtitleBlocks||output.subtitleBlocks){
@@ -362,6 +373,7 @@ function compareNativeInventories(source,output,mappings){
       if(!iso.metadataBridgeComplete)fail(r,'cross-container native metadata has no exact carried string representation.');continue;}
     const values=(s,index)=>s.fields.find(f=>f.id===r.id)?.values?.filter(v=>v.index===index).map(v=>v.value).filter(v=>v!==null)||[];
     const a=values(source,m.inputIndex).map(v=>r.check==='references'?structuredClone(v):v),b=values(output,m.outputIndex);
+    if (av1Clock && r.id === 'isobmff:av1C' && m.inputIndex === 0) a.push(av1Clock.av1.outputConfig);
     if(r.check==='references')for(const v of a)for(const ref of v)ref.members=ref.members.map(i=>mappings.find(m=>m.inputIndex===i)?.outputIndex??-1);
     // Source/output probe and exact metadata checks already bind dispositions,
     // handler kinds, effective language and display ratio across representations.

@@ -177,7 +177,35 @@ async function readNativeMetadata({file,identity,maxRecords=20000,timeoutMs=1200
       }
       contentSha256 = digest.digest('hex');
     }
-    const result=await arguments[0].withMetadata({nodes,seenTypes,typeCounts,read,readPacketHeaders,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords,contentSha256});
+    // An opted-in complete walk can bind each declared coded packet to
+    // its physical bytes. Do not raise the metadata or per-read limits.
+    let digestPacket;
+    if (completeContent?.packetDigests === true) {
+      const block = Buffer.alloc(65536);
+      let remaining = fileBytes, busy = false;
+      digestPacket = async (start, size, prefix) => {
+        stop();
+        need(!busy && Number.isSafeInteger(start) && start >= 0 && Number.isSafeInteger(size)
+          && size > 0 && start <= fileBytes - size && size <= remaining, 'Invalid complete packet read.');
+        remaining -= size;
+        busy = true;
+        try {
+          const digest = createHash('sha256');
+          if (prefix !== undefined) {
+            need(family === 'matroska' && Buffer.isBuffer(prefix) && prefix.length <= 129, 'Invalid AV1 sequence prefix.');
+            digest.update(prefix);
+          }
+          for (let at = 0; at < size; at += block.length) {
+            const chunk = block.subarray(0, Math.min(block.length, size - at));
+            await readExtent(chunk, start + at, chunk.length);
+            digest.update(chunk);
+          }
+          return digest.digest('hex');
+        } finally { busy = false; }
+      };
+    }
+    const result=await arguments[0].withMetadata({nodes,seenTypes,typeCounts,read,readPacketHeaders,bytesRead:()=>bytesRead,stop,ebmlWalk,fileBytes:Number(before.size),maxRecords,contentSha256,
+      ...(digestPacket ? { digestPacket } : {})});
     if (completeContent) await assertOrdinaryPath(file);
     stop();const after=await handle.stat({bigint:true}),namedAfter=await fs.lstat(file,{bigint:true});need(FIELDS.every(k=>before[k]===after[k]&&after[k]===namedAfter[k]),'Native metadata changed during inspection.');
     // Read callbacks cannot outlive the identity-bound handle. Consumers run

@@ -3377,7 +3377,7 @@ for (const operation of ['encode', 'remux']) test('R06 Jobs live status announce
   h.update({ ...scope, revision: 8, items: [saved, { ...next, status: 'running' }], counts: { success: 1 }, progress: { fileId: first.id, stage: 'publication' } });
   assert.match(writes.at(-1).value, new RegExp(verb+'[.] File 2 of 2: Same name[.]mp4'), 'stale stage for the prior ID cannot label the next same-name item');
   h.update({ ...scope, revision: 9, phase: 'completed', items: [saved, { ...next, status: 'failed' }], counts: { success: 1, failed: 1 } });
-  assert.match(writes.at(-1).value, /Batch finished.*1 succeeded.*1 failed/i);
+  assert.match(writes.at(-1).value, /Some files failed.*1 succeeded.*1 failed/i);
   assert.equal(h.byId('cancel-bar').hidden, true);
   assert.equal(h.byId('results-panel').hidden, false);
   assert.equal(writes.at(-1).hidden, false);
@@ -3397,7 +3397,7 @@ test('terminal results and announcements distinguish failed jobs from files bloc
   for (const [key, expected] of Object.entries({ success: '1', failed: '1', blocked: '2', unprocessed: '1' })) {
     assert.equal(h.byId('count-' + key).textContent, expected);
   }
-  assert.equal(h.byId('current-job-announcement').textContent, 'Batch finished. 1 succeeded, 1 failed, 2 blocked before Start, 1 unprocessed');
+  assert.equal(h.byId('current-job-announcement').textContent, 'Some files failed. 1 succeeded, 1 failed, 2 blocked before Start, 1 unprocessed');
 });
 
 for (const settles of [true, false]) test('R06 Jobs live status follows the actual Cancel reply: '+(settles?'settled':'not confirmed'), async () => {
@@ -5022,6 +5022,7 @@ test('Windows monitor keeps the frozen queue, counts only published files and cl
   assert.equal(by('eta').textContent, '—');
   h.update(state(9, 'completed', { queuedFileIds, counts: { success: 1, failed: 1 }, elapsedSeconds: 5,
     items: [published, { ...second, status: 'failed', elapsedMs: 950, outputDisposition: { published: false, bytes: 1200 } }] }));
+  assert.equal(by('results-heading').textContent, 'Some files failed');
   assert.equal(by('result-output-size').textContent, '1 KB');
   assert.match(by('batch-items').textContent, /00:03/);
   assert.match(by('batch-items').textContent, /<1 s/);
@@ -5056,4 +5057,20 @@ test('Remux verification reports checked frames without inventing a job percent,
   assert.doesNotMatch(by('progress-note').textContent, /frames/);
   update(6, {}, 'cancelling');
   assert.doesNotMatch(by('progress-note').textContent, /frames/);
+});
+
+test('A finished queue cannot claim a successful save when verification failed', async () => {
+  const { api, state, items } = autoEncodeFixture();
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  h.update(state(6, 'running', { queuedFileIds: [items[0].id], items: [{ ...items[0], status: 'running' }, items[1]] }));
+  h.update(state(7, 'completed', { queuedFileIds: [items[0].id], counts: { success: 0, failed: 2 },
+    items: [{ ...items[0], status: 'failed', reason: 'Verification failed', outputDisposition: { published: false } },
+      { ...items[1], status: 'unsupported' }] }));
+  assert.equal(by('results-heading').textContent, 'No files verified and saved');
+  assert.equal(by('results-panel').dataset.hadFailures, 'true');
+  assert.equal(by('count-failed').textContent, '1');
+  assert.equal(by('count-blocked').textContent, '1');
+  assert.match(by('current-job-announcement').textContent, /No files verified and saved/);
 });

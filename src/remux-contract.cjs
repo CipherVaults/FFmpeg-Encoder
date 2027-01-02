@@ -494,6 +494,7 @@ function buildRemuxQualificationArgs(options) {
   }
   if (obsMp4) args.push('-bsf:v:0', obsMp4.videoFilter, '-bsf:a:0', obsMp4.audioFilter,
     '-video_track_timescale', '500000000', '-movie_timescale', '1500000000', '-use_editlist', '1');
+  if (mkvAacClock?.av1) args.push('-bsf:v:0', require('./remux-av1-header.cjs').FILTER);
   if (mkvAacClock) args.push('-bsf:a:0', CLOCK_FILTER, '-video_track_timescale', '1000', '-movie_timescale', '48000', '-use_editlist', '1');
   // A copied old encode description must not be advertised as a new remux's
   // configuration. Clear original casing too, then write the existing v1 marker.

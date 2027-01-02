@@ -36,7 +36,16 @@ test('pathless catalogue comments do not change policy, evidence IDs, device bin
     if (source === 'src/remux-catalog.cjs') {
       const { OBS_MKV, OBS_METHOD } = require('../src/remux-obs-copy.cjs');
       const { ENVELOPE: obsMp4Envelope, METHOD: obsMp4Method } = require('../src/remux-obs-mp4.cjs');
-      const rows = value.REGULAR_WINDOWS_REMUX_POLICIES;
+      const av1 = value.REGULAR_WINDOWS_REMUX_POLICIES.filter(row => row.sourceEnvelope === 'av1-sdr-aac-aligned-windows-v1');
+      assert.equal(av1.length, 1);
+      assert.equal(av1[0].verificationMethod, 'aac-sample-clock-v1');
+      assert.deepEqual(av1[0].evidenceIds, ['av1-aac-aligned-copy:sha256:d48e6004ac357f4258359975bb48f9def7ec94d655e422b8db565d650ee442c8']);
+      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-aligned-av1-v1:2027-01-02');
+      const rows = value.REGULAR_WINDOWS_REMUX_POLICIES.filter(row => row !== av1[0]);
+      const beforeAv1 = { ...value, REGULAR_WINDOWS_REMUX_POLICIES:rows,
+        REGULAR_WINDOWS_REMUX_POLICY_ID:'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02' };
+      assert.equal(createHash('sha256').update(JSON.stringify(beforeAv1)).digest('hex'),
+        '7ee0fbc75779e77ac76b9f727e5e08286a4862e32e0412a7ceff3a8bd165de6a');
       const obs = rows.filter(row => row.sourceEnvelope === OBS_MKV);
       assert.equal(obs.length, 1);
       assert.equal(obs[0].verificationMethod, OBS_METHOD);
@@ -59,10 +68,10 @@ test('pathless catalogue comments do not change policy, evidence IDs, device bin
       assert.equal(obsMp4Rows[0].obsLongEvidenceId, obsLongEvidence);
       assert.deepEqual(obsMp4Rows[0].evidenceIds, [...terminalTailObsEvidence, obsLongEvidence]);
       assert.equal(obsMp4Rows[0].id, 'full-remux-matroska-obs-hevc-aac-mp4-windows-9.1-v2');
-      assert.equal(value.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02');
+      assert.equal(beforeAv1.REGULAR_WINDOWS_REMUX_POLICY_ID, 'full-remux-windows-9.1-obs-mp4-terminal-tail-v2:2026-12-02');
       const { obsLongEvidenceId, ...shortObsRow } = obsMp4Rows[0];
       assert.equal(obsLongEvidenceId, obsLongEvidence);
-      const previousTerminalTailCatalogue = { ...value,
+      const previousTerminalTailCatalogue = { ...beforeAv1,
         REGULAR_WINDOWS_REMUX_POLICIES: rows.map(row => row === obsMp4Rows[0]
           ? { ...shortObsRow, evidenceIds: terminalTailObsEvidence } : row),
       };

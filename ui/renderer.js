@@ -267,6 +267,8 @@
 
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
+    if (status === 'failed' && isRemux() && ['REMUX_NATIVE_AV1C', 'REMUX_MKV_AAC_COPY_UNVERIFIED', 'INVALID_OUTPUT'].includes(code))
+      return t('The copy failed verification. The original is unchanged.');
     if (code === 'PROVENANCE_CAPACITY') return t('The output record store is full. Processing stopped before the next file. Keep existing records and review storage.');
     if (code === 'RECOVERY_WRITE_FAILED') return t('The recovery copy could not be completed. Keep all existing files and check available space.');
     if (code === 'ARCHIVE_DEVICE_CHANGED') return t('The NVIDIA GPU or driver changed. Restart the app to check it again.');
@@ -2203,11 +2205,13 @@
       note = t('Remux keeps the original tracks. Check File details before choosing a different container.');
       caption = t('SubRip subtitle cannot be copied');
     } else if (item.reasonCode === mp4AudioClockRefusal && item.summary?.codec === 'av1') {
-      reason = t('This AV1 file’s audio timing cannot be verified in MP4.');
-      note = t('No tracks will be dropped to make it fit.');
+      reason = t('This AV1 file cannot be copied safely to MP4.');
+      note = t('AV1 needs matching picture and AAC timing, 30 or 60 fps, 1–30 s and up to 64 MiB.');
       caption = reason;
     } else if (ready) {
       reason = t('All tracks will be copied without re-encoding.');
+      if (details?.target === 'mp4' && item.summary?.codec === 'av1')
+        note = t('The MP4 headers will keep the original color alignment.');
       const audioTrack = details?.streams?.some(stream => stream.codecType === 'audio' && stream.action === 'preserve-copy');
       caption = [t('Ready'), t(audioTrack ? 'Copy audio' : 'Full video'), prior].filter(Boolean).join(' · ');
     }
@@ -3634,6 +3638,11 @@
     return { ...counts, blocked, failed: Math.max(0, (counts.failed || 0) - blocked) };
   }
 
+  function completedHeading(counts) {
+    if (counts?.failed > 0) return counts.success > 0 ? t('Some files failed') : t('No files verified and saved');
+    return t('Batch complete');
+  }
+
   function filePosition(view, item) {
     if (!item) return null;
     const ids = ['running', 'cancelling'].includes(view.phase) && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
@@ -3656,7 +3665,8 @@
       // The existing assertive error owns the failure explanation. Never
       // announce a successful settlement from a snapshot kept after failed IPC.
       if (!unconfirmed && !(phase === 'failed' && error)) {
-        label = t({ completed: 'Batch finished.', failed: 'Batch stopped.', cancelled: 'Operation cancelled.' }[phase]);
+        label = phase === 'completed' && counts.failed > 0 ? completedHeading(counts) + '.'
+          : t({ completed: 'Batch finished.', failed: 'Batch stopped.', cancelled: 'Operation cancelled.' }[phase]);
         detail = Object.entries(resultLabels).filter(([key]) => counts?.[key] > 0)
           .map(([key, result]) => t(`{n} ${result}`, { n: counts[key] })).join(', ');
       }
@@ -4406,14 +4416,15 @@
     if (showResults) {
       const allSaved = inlineResults && allPublished;
       byId('results-panel').dataset.allSaved = String(allSaved);
+      byId('results-panel').dataset.hadFailures = String(counts.failed > 0);
       put('results-heading', allSaved ? t('Files saved · {count}', { count: saved })
-        : phase === 'completed' ? t('Batch complete') : t('Batch results'));
+        : phase === 'completed' ? completedHeading(counts) : t('Batch results'));
       if (!regularWorkspace || cancelPending || cancelSettlementFailure) byId('result-method').open = true;
       for (const key of Object.keys(resultLabels)) {
         put(`count-${key}`, counts[key] || 0);
         byId(`count-${key}`).parentElement.hidden = regularWorkspace && key !== 'success' && !counts[key];
       }
-      put('result-phase', t(phaseLabels[phase]));
+      put('result-phase', phase === 'completed' && counts.failed > 0 ? completedHeading(counts) : t(phaseLabels[phase]));
       byId('results-panel').dataset.completed = String(phase === 'completed');
       put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
@@ -4435,6 +4446,7 @@
   }
 
   function batchResultTitle(result) {
+    if (result.phase === 'completed') return completedHeading(result.counts);
     return t(batchResultPhases[result.phase] || 'Batch results');
   }
 

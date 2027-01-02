@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 49211,
-      "sha256": "b960e965ea8817e5da1d1443bc06916d520547ffe018b9112faf6bc21ceec5c6"
+      "bytes": 49349,
+      "sha256": "44558bab555832acea5f4e5f50c695049405db451a1d89446b8c7d6af4c55be2"
     },
     {
       "root": "source",
@@ -1108,8 +1108,8 @@
       "source": "src/encoder-service.cjs",
       "target": "electron/resources/app/src/encoder-service.cjs",
       "group": "application",
-      "bytes": 226778,
-      "sha256": "e5506c7c955c798e3ca3c2a78c2a28aaeb2d8c5ab400bf0634b5956425cfc543"
+      "bytes": 226797,
+      "sha256": "b7931e1737947942db2339f40613de60c067af18230d0722c8acebe72b13d2fc"
     },
     {
       "root": "source",
@@ -1585,19 +1585,27 @@
     },
     {
       "root": "source",
+      "source": "src/remux-av1-header.cjs",
+      "target": "electron/resources/app/src/remux-av1-header.cjs",
+      "group": "application",
+      "bytes": 3448,
+      "sha256": "4ffdf68cbb5f1e05084d9a2a29122b9f9017dfe219fde985c081cfaa64853ba7"
+    },
+    {
+      "root": "source",
       "source": "src/remux-catalog.cjs",
       "target": "electron/resources/app/src/remux-catalog.cjs",
       "group": "application",
-      "bytes": 14985,
-      "sha256": "741b2c069b667fd47a2f0f5abb82588a8193b5ba4d008e47942a55e0db0445d4"
+      "bytes": 15549,
+      "sha256": "5f0dfebb5ba316dcc2af295a013832cb887e1171941d8eb91841469a179bc5ff"
     },
     {
       "root": "source",
       "source": "src/remux-contract.cjs",
       "target": "electron/resources/app/src/remux-contract.cjs",
       "group": "application",
-      "bytes": 45614,
-      "sha256": "6152378b7ae275fa9cc57c16ef3adb379905797e4e3fd5a9d36e8918dd71ce38"
+      "bytes": 45703,
+      "sha256": "03fa1f701b827865175175ebd09d698682d90283c221a693c3b93b96a56c2b68"
     },
     {
       "root": "source",
@@ -1652,16 +1660,16 @@
       "source": "src/remux-mkv-aac-clock.cjs",
       "target": "electron/resources/app/src/remux-mkv-aac-clock.cjs",
       "group": "application",
-      "bytes": 9107,
-      "sha256": "234a52dd6b3953c261d51d1ac03058bf70ffdc20e64db6a270e96c9c7198c89f"
+      "bytes": 12619,
+      "sha256": "99f62b40de7e00eef5f1f86194563671da555c5687735a04741ed33ee3d21e70"
     },
     {
       "root": "source",
       "source": "src/remux-mkv-aac-evidence.cjs",
       "target": "electron/resources/app/src/remux-mkv-aac-evidence.cjs",
       "group": "application",
-      "bytes": 19835,
-      "sha256": "dc457d75398f7d73be94a779e45a96fb9ab2d73c2a960d29d5c07a6243ea9b12"
+      "bytes": 22027,
+      "sha256": "4a0aa3c7eec8798cbec6326c09dc739539fb31f10e6cdac54a1cab981f1e0498"
     },
     {
       "root": "source",
@@ -1692,8 +1700,8 @@
       "source": "src/remux-native-checks.cjs",
       "target": "electron/resources/app/src/remux-native-checks.cjs",
       "group": "application",
-      "bytes": 40112,
-      "sha256": "5ad52c3237a4cf5b09409608f595af4bfa1b8e43a1ac2d4e47da8ff4e3c47321"
+      "bytes": 41030,
+      "sha256": "c935846a61612ccaac4f25de08acb8bd1f2a35543bc2a08ee282a18221d65030"
     },
     {
       "root": "source",
@@ -1740,8 +1748,8 @@
       "source": "src/remux-native-reader.cjs",
       "target": "electron/resources/app/src/remux-native-reader.cjs",
       "group": "application",
-      "bytes": 13289,
-      "sha256": "29594d95517d295f4e459c618d06cfc3bd94daf683dbd1cef0f8f643d3b0f13c"
+      "bytes": 14572,
+      "sha256": "184d1b9ea7c8b5819025e2a124348d9efccfbbbf55ec060bbb7fa1f05f8caa65"
     },
     {
       "root": "source",
@@ -1772,8 +1780,8 @@
       "source": "src/remux-operation.cjs",
       "target": "electron/resources/app/src/remux-operation.cjs",
       "group": "application",
-      "bytes": 68460,
-      "sha256": "ea967a150803c449a3babc36c45d407d507d5a989725e0f6a4ad41bd10da4d6e"
+      "bytes": 69472,
+      "sha256": "7ac9b3b6f04021c76bbd298213f83426b3e993a152cfcb4a04fec99f9092a728"
     },
     {
       "root": "source",
@@ -2108,8 +2116,8 @@
       "source": "ui/desktop.css",
       "target": "electron/resources/app/ui/desktop.css",
       "group": "application",
-      "bytes": 62953,
-      "sha256": "520ba19ef6dfc8b10a80920d848da24f49f831cd9d0eac99628e4f63522b1846"
+      "bytes": 63025,
+      "sha256": "acc69c55b862f8db80785e895b01bfe195587e1ef267694983fce64c7a1a5e43"
     },
     {
       "root": "source",
@@ -2132,8 +2140,8 @@
       "source": "ui/locale-catalog.js",
       "target": "electron/resources/app/ui/locale-catalog.js",
       "group": "application",
-      "bytes": 592722,
-      "sha256": "7c550ea25fa465d57ea0d6c85999097c083b7c97b45d0f7bbaa087acd529bff2"
+      "bytes": 595708,
+      "sha256": "566cb6d9916382a9e2cabfcbd1d47569d4f24a9b55ec3d7fa29efe07e23b2985"
     },
     {
       "root": "source",
@@ -2148,8 +2156,8 @@
       "source": "ui/renderer.js",
       "target": "electron/resources/app/ui/renderer.js",
       "group": "application",
-      "bytes": 349810,
-      "sha256": "76b24f1d1404d42d0a6b60c8825008878205f708cd39c8ad0e7c4c00381ed9e1"
+      "bytes": 350718,
+      "sha256": "1f7464298bbf2ff0f5a9e12084c5ddcba514d17c356e15525a82d1fa03ba5911"
     },
     {
       "root": "source",

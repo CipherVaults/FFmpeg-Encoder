@@ -12,7 +12,7 @@ const { observeNativeInventory, compareNativeInventories } = require('./remux-na
 const { observeRemuxEditLists } = require('./remux-edit-lists.cjs');
 const { readSourceIdentity, sameIdentity } = require('./source-identity.cjs');
 const { parseProbeJson } = require('./inspection.cjs');
-const { observeMkvAacClock, requireMkvAacClock, MAX_SOURCE_BYTES, VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock.cjs');
+const { observeMkvAacClock, requireMkvAacClock, MAX_SOURCE_BYTES, MAX_AV1_BYTES, VERIFICATION_METHOD: AAC_CLOCK_METHOD } = require('./remux-mkv-aac-clock.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { getRemuxMkvAacClock, remuxVerificationDescription } = require('./remux-contract.cjs');
 const { REMUX_VALIDATION_VERSION, remuxProbeFingerprint } = require('./remux-validation.cjs');
@@ -24,6 +24,7 @@ const demand = (value, message) => {
 };
 
 async function hashHeldMetadata(meta) {
+  if (meta.contentSha256) return meta.contentSha256;
   const whole = createHash('sha256');
   for (let at = 0; at < meta.fileBytes; at += 65536) {
     whole.update(await meta.read(at, Math.min(65536, meta.fileBytes - at)));
@@ -31,19 +32,34 @@ async function hashHeldMetadata(meta) {
   return whole.digest('hex');
 }
 
-async function recheckMkvAacStage(file, receipt, signal) {
+function stageObservation(clock) {
+  if (!clock?.av1) return { maxRecords:512 };
+  requireMkvAacClock(clock);
+  return { maxRecords:4096, completeContent:{maxBytes:MAX_AV1_BYTES+MiB, maxNodes:32768, maxElements:32768, packetDigests:true} };
+}
+
+// Matroska records a default rounded duration, MP4 stores each interval.
+// Require every actual display instant and the exact terminal endpoint.
+function pictureTime(clock, index, output) {
+  const rate = clock.av1?.fps || 25;
+  const pts = Math.round(index * 1000 / rate);
+  const duration = output ? Math.round((index + 1) * 1000 / rate) - pts : Math.round(1000 / rate);
+  return { pts, duration };
+}
+
+async function recheckMkvAacStage(file, receipt, signal, clock) {
   const identity = receipt?.outputAfter, sha256 = receipt?.essenceEvidence?.outputFileSha256;
-  demand(identity && sha256 && Number(identity.size) > 0 && Number(identity.size) <= MAX_SOURCE_BYTES + MiB,
+  demand(identity && sha256 && Number(identity.size) > 0 && Number(identity.size) <= (clock?.av1 ? MAX_AV1_BYTES : MAX_SOURCE_BYTES) + MiB,
     'There is no complete verified MP4 stage.');
-  const actual = await readNativeMetadata({ file, identity, family: 'isobmff', maxRecords: 512, timeoutMs: 10000,
+  const actual = await readNativeMetadata({ file, identity, family: 'isobmff', ...stageObservation(clock), timeoutMs: 10000,
     signal, withMetadata: hashHeldMetadata });
   demand(actual === sha256, 'The verified MP4 stage changed before publication.');
 }
 
 async function outputClock(file, identity, probe, clock, signal) {
-  demand(Number(identity.size) > 0 && Number(identity.size) <= MAX_SOURCE_BYTES + MiB,
+  demand(Number(identity.size) > 0 && Number(identity.size) <= (clock?.av1 ? MAX_AV1_BYTES : MAX_SOURCE_BYTES) + MiB,
     'The staged MP4 exceeds the bounded complete verification size.');
-  return readNativeMetadata({ file, identity, family: 'isobmff', maxRecords: 512, timeoutMs: 10000, signal,
+  return readNativeMetadata({ file, identity, family: 'isobmff', ...stageObservation(clock), timeoutMs: 10000, signal,
     async withMetadata(meta) {
       const one = (nodes, type) => {
         const matches = nodes.filter(node => node.type === type);
@@ -83,9 +99,9 @@ async function outputClock(file, identity, probe, clock, signal) {
       for (const packet of probe.packets) {
         const size = Number(packet.size), start = Number(packet.pos), stop = start + size;
         demand([0, 1].includes(packet.stream_index) && Number.isSafeInteger(start) && Number.isSafeInteger(size)
-          && size > 0 && size <= 65536 && start >= storage.body && stop <= storage.end,
+          && size > 0 && size <= (clock.av1 && packet.stream_index === 0 ? 8 * MiB : 65536) && start >= storage.body && stop <= storage.end,
         'A staged MP4 packet has an unproved local extent.');
-        const physicalHash = hash(await meta.read(start, size));
+        const physicalHash = clock.av1 ? await meta.digestPacket(start, size) : hash(await meta.read(start, size));
         demand(packet.data_hash === 'SHA256:' + physicalHash, 'A staged MP4 packet does not match its physical file bytes.');
         extents.push([start, stop]);
         if (packet.stream_index !== 1) continue;
@@ -132,8 +148,10 @@ async function verifyMkvAacCopy({ clock, sourcePath, sourceIdentity, outputPath,
     const frames = video.split(/\r?\n/).filter(line => line && !line.startsWith('#'));
     demand(frames.length === clock.videoFrames && frames.every((line, index) => {
       const [stream, dts, pts, duration, size, sha256, ...rest] = line.split(',').map(part => part.trim());
-      return stream === '0' && pts === String(index * 40) && dts === pts && duration === '40'
-        && size === '86400' && /^[a-f0-9]{64}$/.test(sha256) && rest.length === 0;
+      const timing = pictureTime(clock, index, label === 'output');
+      const frameBytes = clock.av1 ? clock.av1.width * clock.av1.height * 3 / 2 : 86400;
+      return stream === '0' && pts === String(timing.pts) && dts === pts && duration === String(timing.duration)
+        && size === String(frameBytes) && /^[a-f0-9]{64}$/.test(sha256) && rest.length === 0;
     }), 'The independently decoded video does not retain the exact complete timeline.');
     const pcm = createHash('sha256');
     let bytes = 0;
@@ -149,17 +167,31 @@ async function verifyMkvAacCopy({ clock, sourcePath, sourceIdentity, outputPath,
   demand(current.sha256 === clock.sha256, 'The complete Matroska source differs from its approved clock.');
   const outputIdentity = await readSourceIdentity(outputPath, { signal });
   demand(sourceIdentity.dev !== outputIdentity.dev || sourceIdentity.ino !== outputIdentity.ino, 'The temporary output aliases the source.');
-  demand(after.streams.length === 2 && after.streams[0].extradata_hash === 'SHA256:' + clock.videoConfig
+  demand(after.streams.length === 2 && after.streams[0].extradata_hash === 'SHA256:' + (clock.av1?.outputConfig || clock.videoConfig)
     && after.streams[0].time_base === '1/1000' && after.streams[0].start_pts === 0
     && after.streams[1].extradata_hash === 'SHA256:' + clock.audioConfig && after.streams[1].codec_name === 'aac'
     && after.streams[1].time_base === '1/48000' && after.streams[1].start_pts === 0
     && after.streams[1].duration_ts === clock.sampleFrames,
   'The staged MP4 omitted its admitted streams, configurations, or exact audio placement.');
-  const videoRows = probe => probe.packets.filter(row => row.stream_index === 0)
-    .map(row => [row.pts, row.duration, row.size, row.data_hash, row.flags]);
-  const video = videoRows(before);
-  demand(video.length === clock.videoFrames && JSON.stringify(video) === JSON.stringify(videoRows(after)),
+  const videoRows = (probe, output) => probe.packets.filter(row => row.stream_index === 0)
+    .map((row, index) => {
+      if (!clock.av1) return [row.pts, row.duration, row.size, row.data_hash, row.flags];
+      const expected = pictureTime(clock, index, output);
+      demand(row.pts === expected.pts && row.dts === row.pts && row.duration === expected.duration
+        && !row.side_data_list?.length, 'The exact AV1 picture clock or presentation changed.');
+      const picture = clock.av1.pictures[index];
+      demand(picture && picture.size === Number(row.size) && Boolean(row.flags?.includes('K')) === picture.key,
+        'The original AV1 packet size or access points changed.');
+      const expectedHash = 'SHA256:' + picture.data;
+      if (output) demand(row.data_hash === expectedHash, 'The AV1 copy changed more than the declared color position.');
+      return [row.pts, row.dts, row.size, expectedHash, row.flags];
+    });
+  const video = videoRows(before, false);
+  demand(video.length === clock.videoFrames && JSON.stringify(video) === JSON.stringify(videoRows(after, true)),
     'The ordered coded video and its exact clocks did not survive the copy.');
+  if (clock.av1) demand(after.streams[0].codec_name === 'av1'
+    && after.streams[0].duration_ts === clock.videoFrames * 1000 / clock.av1.fps,
+  'The complete MP4 AV1 media duration differs from the measured source.');
   const native = await outputClock(outputPath, outputIdentity, after, clock, signal);
   onProgress?.({ stage: 'verification-content', completed: 1, total: 3 });
   const sourceDecoded = await decoded('source', sourcePath), outputDecoded = await decoded('output', outputPath);
@@ -246,7 +278,7 @@ async function collectMkvAacRemuxEvidence(options) {
       identity: evidence.sourceAfter, family: 'matroska', selectedIndexes: mappings.map(row => row.inputIndex) });
     const nativeOutput = await observeNativeInventory({ ...inventory, file: outputPath, probe: outputProbe,
       identity: evidence.outputAfter, family: 'isobmff', selectedIndexes: mappings.map(row => row.outputIndex) });
-    receipt.nativeInventory = compareNativeInventories(nativeSource, nativeOutput, mappings);
+    receipt.nativeInventory = compareNativeInventories(nativeSource, nativeOutput, mappings, clock.av1 ? clock : undefined);
     const ratio = (numerator, denominator) => ({ numerator: String(numerator), denominator: String(denominator) });
     const visibleStart = ratio(0, 1);
     // Compare the admitted *output* intervals. The optional signed audio
@@ -257,7 +289,7 @@ async function collectMkvAacRemuxEvidence(options) {
         identity: { ...evidence.outputAfter, nlink: '1' } },
       outputProbe, exact: true, signal, maxRecords: budget.maxRecords, timeoutMs: budget.timeoutMs,
       intervals: [
-        { outputIndex: 0, firstPts: visibleStart, visibleStart, endPts: ratio(clock.videoFrames, 25), packetCount: clock.videoFrames },
+        { outputIndex: 0, firstPts: visibleStart, visibleStart, endPts: ratio(clock.videoFrames, clock.av1?.fps || 25), packetCount: clock.videoFrames },
         { outputIndex: 1, firstPts: ratio(-clock.initialPadding, clock.sampleRate), visibleStart,
           endPts: ratio(clock.sampleFrames, clock.sampleRate), packetCount: clock.codedAudioPackets },
       ],

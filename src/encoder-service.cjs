@@ -900,13 +900,15 @@ class EncoderService extends EventEmitter {
   }
 
   preferencesSnapshot() {
-    const { profileId, settingsByProfile, modeSettings, encodeResolution, notices } = this.preferences.snapshot();
+    const { profileId, settingsByProfile, modeSettings, encodeResolution, includePreviousOutputs, selectionUnavailable, notices } = this.preferences.snapshot();
     const capability = catalogCapability(this.capabilityResult, profileId);
     if (capability && !capability.available) notices.push(`${capability.label} remains selected but is unavailable: ${capability.reason || 'The encoder could not initialize on this computer.'}`);
     return clone({ inputFolder: this.rememberedFolders.input, outputFolder: this.rememberedFolders.output,
       profileId, settingsByProfile,
       ...(this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? { sizeMenu: require('./resolution-limits.cjs').SIZE_MENU } : {}),
       ...(modeSettings ? { modeSettings } : {}),
+      ...(includePreviousOutputs === true ? { includePreviousOutputs: true } : {}),
+      ...(selectionUnavailable ? { selectionUnavailable: true } : {}),
       ...(encodeResolution !== undefined ? { encodeResolution } : {}), notices });
   }
 
@@ -922,6 +924,19 @@ class EncoderService extends EventEmitter {
       await this.initializePreferences();
       const saved = await this.preferences.saveSettings(settings);
       this.invalidatePreparedEncoding();
+      return { ...this.preferencesSnapshot(), persisted: saved?.persisted };
+    });
+  }
+
+  async rememberEncodeSelection(request) {
+    objectKeys(request, ['includePreviousOutputs']);
+    const field = Object.getOwnPropertyDescriptor(request, 'includePreviousOutputs');
+    if (!field.enumerable || !Object.hasOwn(field, 'value') || typeof field.value !== 'boolean') {
+      throw fail('INVALID_REQUEST', 'Expected a boolean Encode selection choice.');
+    }
+    return this.mutatePreferences(async () => {
+      await this.initializePreferences();
+      const saved = await this.preferences.rememberEncodeSelection(field.value);
       return { ...this.preferencesSnapshot(), persisted: saved?.persisted };
     });
   }

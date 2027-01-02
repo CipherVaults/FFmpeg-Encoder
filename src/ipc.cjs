@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 
-const ENCODE_PREFERENCE_WRITES = new Set(['encoder:save-settings', 'encoder:remember-encode-resolution',
+const ENCODE_PREFERENCE_WRITES = new Set(['encoder:save-settings', 'encoder:remember-encode-resolution', 'encoder:remember-encode-selection',
   'encoder:reset-profile', 'encoder:forget-preferences']);
 const PREFERENCE_DRAIN_DONE = 'encoder:encode-preferences-drained';
 
@@ -87,6 +87,7 @@ function registerIpc({ ipcMain, window, service, localBuildInfo, appearance, lan
     'encoder:open-completed-output': [1, payload => service.openCompletedOutput(payload)],
     'encoder:save-settings': [1, payload => service.saveSettings(payload)],
     'encoder:remember-encode-resolution': [1, payload => service.rememberEncodeResolution(payload)],
+    'encoder:remember-encode-selection': [1, payload => service.rememberEncodeSelection(payload)],
     'encoder:reset-profile': [1, payload => service.resetProfile(payload)],
     'encoder:forget-preferences': [0, () => service.forgetPreferences()],
     'encoder:clear-inspection-cache': [0, () => service.clearInspectionCache()],

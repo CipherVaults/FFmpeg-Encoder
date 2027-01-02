@@ -519,7 +519,11 @@
 
   // The default applies to files as they finish inspection. Only a direct
   // checkbox change overrides it. Filters and encoder edits are not choices.
-  const encodeSelection = window.encoderDesktop?.sourceSelection();
+  let includePreviousOutputs = false;
+  let selectionUnavailable = false;
+  let selectionSaving = false;
+  let selectionMessage = '';
+  const encodeSelection = window.encoderDesktop?.sourceSelection({ includePreviousOutputs });
   const remuxSelection = window.encoderDesktop?.sourceSelection();
   const intakeViews = new Map();
   const manualSelection = () => automaticEncode() ? encodeSelection : isRemux() && directRemux() ? remuxSelection : null;
@@ -531,7 +535,6 @@
   let encodeSettingsTimer = null;
   let nextResolution;
 
-  function chooseAllEncodeFiles(all) { encodeSelection?.reset(all); }
   function selectedEncodeFiles(items) { return encodeSelection.selected(items); }
 
   const confirmPriorAtStart = () => automaticEncode() || directRemux() && isRemux() && snapshot.backgroundRemux === true;
@@ -775,10 +778,18 @@
   // Workspace navigation changes presentation only. It never prepares, cancels
   // or changes main-owned plans. Manual keyboard activation avoids starting a
   // disk-backed History read merely while arrowing through the tab labels.
+  function leaveFolders() {
+    if (selectionMessage === 'Saved for new Encode batches.') {
+      selectionMessage = '';
+      putStatusChange('previous-outputs-status', '');
+    }
+  }
+
   function activateWorkspace(name, focusPanel = false) {
     if (!workspaceNames.includes(name)) return;
     workspaceNavigationRevision++;
     const switched = name !== activeWorkspace;
+    if (switched && activeWorkspace === 'settings') leaveFolders();
     if (name === 'settings' && switched && activeWorkspace !== 'help') settingsReturn = activeWorkspace;
     else if (name === 'settings' && activeWorkspace === 'help' && byId('about-panel').hidden) settingsReturn = lastPrimaryWorkspace;
     activeWorkspace = name;
@@ -1637,6 +1648,12 @@
         view.outputFolder = result.outputFolder;
       });
     }
+    includePreviousOutputs = result.includePreviousOutputs === true;
+    selectionUnavailable = result.selectionUnavailable === true;
+    if (restoreFolders) {
+      selectionMessage = '';
+      encodeSelection?.begin(includePreviousOutputs);
+    }
     applySizeMenu(result.sizeMenu);
     rememberedSettings = { ...result.settingsByProfile };
     rememberedModes = {};
@@ -1967,8 +1984,12 @@
         remux: isRemux(), target: isRemux() ? preparedRemuxTarget()?.toUpperCase() : 'MKV', output: outputFolder?.path });
     }
     const { known, possible } = selectedEarlierOutputs();
-    visible('included-outputs', known.length + possible.length > 0);
-    putStatusChange('included-outputs', isRemux()
+    const unchecked = automaticEncode() && encodeSelection.leavesPreviousOut && snapshot.phase === 'ready'
+      && !known.length && !possible.length ? eligible.filter(item => item.status === 'ready' && previousOutput(item)).length : 0;
+    visible('included-outputs', known.length + possible.length + unchecked > 0);
+    putStatusChange('included-outputs', unchecked
+      ? t('Previous outputs left unchecked ({count}). Use Select all eligible to include them.', { count: unchecked })
+      : isRemux()
       ? t('Previous outputs selected for copying: {known} confirmed, {possible} by filename only.', { known: known.length, possible: possible.length })
       : possible.length
       ? t('Previous outputs selected: {known} confirmed, {possible} by filename only. Re-encoding may reduce quality.', { known: known.length, possible: possible.length })
@@ -2182,7 +2203,7 @@
 
   function arrangeSurface(reviewing, ready) {
     if (!studioEnabled()) return;
-    settingsView ||= window.encoderDesktop.settingsSurface({ byId, t, visible, put, setDisabled,
+    settingsView ||= window.encoderDesktop.settingsSurface({ byId, t, visible, put, setDisabled, leaveFolders,
       back: () => {
         activateWorkspace(settingsReturn);
         if (!focusAvailable(byId('studio-settings'))) focusAvailable(byId('app-menu-trigger'));
@@ -4268,8 +4289,8 @@
     const showResults = terminal && !encoderCheck && (!foreground || !editing) && !(isRemux() && (remuxInspection || remuxCheckInterrupted));
     const regularEncode = Boolean(aggregateSnapshot) && !isRemux();
     if (aggregateSnapshot?.workspaces.encode.backgroundEncode) {
-      putStatusChange('encode-intake-help', t('Encode checks files in the background and selects eligible videos. Open a filename for tracks, trimming and FFmpeg options.'));
-      putStatusChange('encode-outputs-help', t('Encode includes eligible previous outputs. Uncheck any you want to keep out. Re-encoding can reduce quality. Existing files stay unchanged.'));
+      putStatusChange('encode-intake-help', t('Encode checks files in the background. Open a filename for tracks, trimming and FFmpeg options.'));
+      putStatusChange('encode-outputs-help', t('Use Select all eligible to include previous outputs. Change the default in Settings → Files and folders. Re-encoding can reduce quality.'));
     }
     const intake = checkingFiles();
     const applyingSettings = automaticEncode() && (snapshot.preparation?.updatingSettings && intake
@@ -4426,7 +4447,7 @@
     if (regularWorkspace) {
       put('inspect-heading', t(needsOutput ? 'Output folder' : 'Review before encoding'));
       put('inspect-guidance', needsOutput ? t(studioEnabled() ? 'Pick a folder for the new files. Originals and existing outputs stay untouched.' : 'Choose an output folder to continue.')
-        : automaticEncode() ? t('Eligible videos are selected automatically. You can change the selection before starting.')
+        : automaticEncode() ? t('Encode selects eligible originals. Review your selection before starting.')
         : t(outputFolder?.id && outputFolder.available !== false
           ? 'Check compatibility and output names, then select the files you want to encode.'
           : 'Choose an output folder to continue.'));
@@ -4549,6 +4570,20 @@
     const maintenanceBlocked = locked || !capabilities || Boolean(aggregateSnapshot?.activeOperations?.length)
       || [...operationCommandCounts.values()].some(count => count > 0);
     for (const id of ['forget-preferences', 'clear-inspection-cache']) setDisabled(byId(id), maintenanceBlocked);
+    const selectionOption = byId('include-previous-outputs');
+    visible('encode-selection-option', studioEnabled() && typeof api.rememberEncodeSelection === 'function');
+    if (!selectionSaving) selectionOption.checked = includePreviousOutputs;
+    // This changes only the next Encode intake. The independent Remux
+    // workspace can keep checking or copying with its own frozen choices.
+    const encodeBlocked = !capabilities || developerSessionClosed || laneBusy('encode')
+      || busyPhases.has(aggregateSnapshot?.workspaces?.encode?.phase)
+      || pendingCommands > 0 || operationCommandCounts.get('encode') > 0
+      || !laneBusy('remux') && operationCommandCounts.get('remux') > 0;
+    setDisabled(selectionOption, selectionUnavailable || drainingEncodePreferences || encodeBlocked && !selectionSaving);
+    selectionOption.setAttribute('aria-busy', String(selectionSaving));
+    putStatusChange('previous-outputs-status', selectionUnavailable
+      ? t('This preference could not be read. The file was preserved.')
+      : selectionMessage ? t(selectionMessage) : '');
     syncPrepareButton(locked);
     byId('new-batch').disabled = locked || !terminal;
     put('new-batch', t(regularEncode ? 'Set up a new batch' : 'Choose files for another batch'));
@@ -5249,6 +5284,34 @@
     'Forget locations and encoding settings?',
     'Both Encode and Remux will lose their current file lists, selections and edits. Your videos, saved results and batch defaults stay unchanged.',
     'Forget settings', forgetWorkflow));
+  byId('include-previous-outputs').addEventListener('change', event => {
+    const field = event.target;
+    if (field.disabled || selectionSaving || drainingEncodePreferences) {
+      field.checked = includePreviousOutputs;
+      return;
+    }
+    const next = field.checked;
+    selectionSaving = true;
+    selectionMessage = '';
+    return preferenceCommand(async () => {
+      try {
+        drainPendingSave(); await saveChain;
+        const result = await api.rememberEncodeSelection({ includePreviousOutputs: next });
+        selectionUnavailable = result?.selectionUnavailable === true;
+        if (result?.persisted !== true || (result.includePreviousOutputs === true) !== next) {
+          selectionMessage = 'Could not save this change. The previous setting still applies.';
+          return;
+        }
+        includePreviousOutputs = next;
+        selectionMessage = 'Saved for new Encode batches.';
+      } catch {
+        selectionMessage = 'Could not save this change. The previous setting still applies.';
+      } finally {
+        selectionSaving = false;
+      }
+    });
+  });
+
   const forgetWorkflow = () => preferenceCommand(async () => {
     // Drain pending writes before forgetting, so an older debounce cannot
     // restore locations/settings after the explicit reset has completed.
@@ -5429,7 +5492,7 @@
   });
   function resetEncodeIntake() {
     intakeViews.delete('encode');
-    chooseAllEncodeFiles(true);
+    encodeSelection?.begin(includePreviousOutputs);
     clearTimeout(encodeSettingsTimer);
     encodeSettingsTimer = null;
     updateEncodeSettings = false;
@@ -5474,6 +5537,9 @@
     const latest = operationSnapshot(aggregateSnapshot ?? snapshot, lane);
     const draft = latest.operationDraft;
     const keepDraft = keepsEncodeDraft(latest, expected, folders);
+    if (automatic && !keepDraft && !retainedDraft && (latest.phase !== 'ready' || !latest.planId)) {
+      encodeSelection.begin(includePreviousOutputs);
+    }
     const edits = {};
     if (keepDraft && requestedResolution !== undefined) {
       edits.batchOverrides = existingBatchOverrides(draft.batchDefaults);

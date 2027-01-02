@@ -289,3 +289,15 @@ test('About accepts no path, reads its own package only for this window and neve
   assert.equal(reads, 1);
   assert.equal(Object.hasOwn(original, 'desktop'), false);
 });
+
+test('Encode selection has one typed request from the main frame and no run authority', async () => {
+  const calls = [];
+  const h = harness({ rememberEncodeSelection: async request => { calls.push(request); return { persisted: true }; } });
+  const action = h.handlers.get('encoder:remember-encode-selection');
+  const choice = { includePreviousOutputs: true };
+  assert.equal((await action({ ...h.event, senderFrame: { url: h.event.senderFrame.url } }, choice)).error.code, 'UNTRUSTED_SENDER');
+  assert.equal((await action(h.event, choice, {})).error.code, 'INVALID_REQUEST');
+  assert.equal((await action(h.event, choice)).ok, true);
+  assert.deepEqual(calls, [choice]);
+  assert.equal(h.starts(), 0);
+});

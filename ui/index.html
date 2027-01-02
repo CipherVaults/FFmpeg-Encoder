@@ -454,10 +454,16 @@
         </form>
       </section>
       <section id="options-folders" class="panel" aria-labelledby="workflow-heading"><h2 id="workflow-heading">Remembered workflow</h2>
+        <div id="encode-selection-option" class="local-option" hidden>
+          <label for="include-previous-outputs"><input type="checkbox" id="include-previous-outputs" aria-describedby="previous-outputs-note">
+            <span>Automatically select previous outputs in Encode</span></label>
+          <p class="hint" id="previous-outputs-note">Applies to new batches, including likely matches by filename. For one batch, use Select all eligible.</p>
+          <p id="previous-outputs-status" role="status" class="hint"></p>
+        </div>
         <div id="places-current" hidden><dl>
           <div><dt>Input folder</dt><dd id="places-input" data-i18n-raw dir="auto"></dd></div>
           <div><dt>Output folder</dt><dd id="places-output" data-i18n-raw dir="auto"></dd></div>
-        </dl><p class="hint">Encode uses these locations. Remux keeps its own folders for this session.</p></div><details id="remembered-workflow"><summary id="remembered-heading">Locations, profile settings and inspection cache</summary><p class="hint">Encode remembers your last profile, preset, quality, recipe and explicit output resolution. Tested Default resets the selected profile. App Settings supplies the inherited processing defaults for new batches.</p><div class="action-row"><button id="forget-preferences" data-testid="forget-preferences" type="button">Forget remembered locations/settings</button><button id="clear-inspection-cache" data-testid="clear-inspection-cache" type="button">Clear inspection cache</button></div><p id="remembered-details" class="hint">These actions preserve media, completed outputs and output provenance. Clearing inspection cache does not reset App Settings.</p></details></section>
+        </dl><p class="hint">Encode uses these locations. Remux keeps its own folders for this session.</p></div><details id="remembered-workflow"><summary id="remembered-heading">Locations, profile settings and inspection cache</summary><p class="hint">Encode remembers the encoder, preset, quality, recipe and resolution. Tested Default resets one profile.</p><div class="action-row"><button id="forget-preferences" data-testid="forget-preferences" type="button">Forget remembered locations/settings</button><button id="clear-inspection-cache" data-testid="clear-inspection-cache" type="button">Clear inspection cache</button></div><p id="remembered-details" class="hint">These actions preserve media, completed outputs and output provenance. Clearing inspection cache does not reset App Settings.</p></details></section>
       <section id="options-privacy" class="panel" aria-labelledby="privacy-heading" hidden>
         <h2 id="privacy-heading">Privacy</h2>
         <div class="local-option"><h3>Inspection cache</h3>

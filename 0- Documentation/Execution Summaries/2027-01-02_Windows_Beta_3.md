@@ -325,6 +325,41 @@ A fresh prospective Resolve check compared all 110 producers. Eight changed. It 
 
 `resolve-packaged-retry-proof.json` has SHA-256 `50428656367528650c556c83fe678d70984fa93e9b95d722fdfa2594b4ecdaef`. Only the production catalog decision changes inside the archive. Its projection binds the same 110 reviewed inputs, transformed package manifest, reader, engine pair and Electron 44.7.0. The production projection test is identical to the first approved test apart from this evidence digest. All 12 affected policy checks and seven inventory checks passed. The final rebuild still needs a real application save and verification of the installer and ZIP.
 
+## Earlier Windows package [S]
+
+**Comparison only.** The selection change below supersedes this build. The tests and checksums in this section identify that earlier package.
+
+[07d1746](https://github.com/CipherVaults/FFmpeg-Encoder/commit/07d1746741cf480d9cf81890519a7182090dee00) is the clean source of the private Windows payload. [Windows and Ubuntu](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53268232633) passed the shared checks. The private build report has SHA-256 `b2c38639648e7b210829001d61de7ae13e0ac1782c93c01433d8c8cd6da8ca6e`. All 101 extracted program files and all 163 application archive entries were checked. The application source archive contains 1,614 Git objects checked individually, including 162 matching verbatim members. The packaged application manifest has a separately verified transformation. Engine sources, build inputs, the installer tool and notices accompany the private delivery.
+
+| Windows x64 artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Private Setup | 140,721,418 | `7cdc5d41be70064ec51c0f657c8b7914cd1c2ae588e19bbcb8d562416ec64904` |
+| Private ZIP | 191,771,917 | `1e2c558fd22e8faf4c7d615d2d4228289cff2df458e907d4dbe767bf8c0837b2` |
+
+In a fresh Windows Sandbox with networking off, a restricted search path and an ordinary token, 23 checks covered portable launch at a Unicode path, installed startup through the registered shortcut, engine discovery, refusal to install over Beta 2 or a duplicate, profile retention, rollback and reinstall. Unknown files survived removal. A transient host read conflict affected the observer. The original run completed and its private `sandbox4/reports/lifecycle.json` has SHA-256 `f44c824656de9d55ce7fbaa5422e82e5f88668aeabdc6c8dd5a0ce74312a80bc`. The user's Beta 2 installation stayed in place.
+
+## Recheck TS after extracting the shared packet reader [Q]
+
+The regular Windows service used the application files verified against the frozen archive and the exact packaged engines. Nine outputs in three rotated rounds were measured with the same timing definition as the earlier run. Independent linear decoding matched all 5,400 frame and timestamp pairs across the three selected copies. Each of the 24 fixed seeks returned the same first picture and presentation timestamp. See the private `ts-zip2/timing.json` and `ts-zip2/exact/first-frame.json`.
+
+| Input bytes | Median seconds | Target seconds | Difference |
+| ---: | ---: | ---: | ---: |
+| 14,331,992 | 2.948 | 3.086 | 0.138 under |
+| 106,187,288 | 4.189 | 3.637 | 0.552 over |
+| 287,544,872 | 6.917 | 4.725 | 2.192 over |
+
+On the largest sample the median time after copying alone was 4.632 s. The 3 s + 6 s per decimal GB target still applies. Ahmed allows candidate review with the two misses visible. Final performance acceptance remains open.
+
+## Initial Encode selection [R]
+
+On January 2 Ahmed chose to leave previous outputs unchecked, including likely filename matches. Earlier all-selected measurements describe the earlier build. Eligible originals still start checked even when their names appear in history. A genuine output and a likely match remain available. **Select all eligible** includes both in the current batch. **Settings → Files and folders** can include them in new batches. The switch starts off. Changing it preserves current choices and never starts a job. Remux keeps its independent selection.
+
+The preference uses a separate versioned file. Beta 2 can still read the original preferences. Safe readback, malformed records, failed writes, new and retained batches, manual changes, filtering, additions, destination changes, collisions, scoped permission lists and idle Encode saves during Remux have tests. The two focused suites passed 418 workflow checks and 99 policy and inventory checks. Earlier red tests are retained. The first draft disabled the switch during independent Remux activity. The revised test also reads the correct workspace.
+
+Three real Windows launches on a disposable four-file set showed 1, 3 and 1 initially selected as the switch changed off, on and off. One file with two video tracks stayed blocked. The eight translated checkboxes, notes and save confirmations were exercised with Space. The initial layout needed scrolling in every language at 1280 × 800. After placing the paths side by side, all 16 before and after views fit. The small 781 × 551 page scrolls vertically. The Arabic check verifies reading order and path alignment.
+
+The old Resolve policy initially admitted zero rows. Review compared all 110 pinned sources. Ten changed in the preference, selection and display path. The isolated study enforced refusal, revocation and a fresh per-file timecode decision. All 74 tools closed and the actual arguments matched the shown template. Only folder alignment styling changed between the study and the final UI check. The normal application then saved the controlled export and retained both warnings after restart. Independent checks on both outputs verified 240 timed pictures, 376 copied AAC packets and identical decoded audio across 384,000 samples per channel. The maximum timing difference was one third of a millisecond. Local source review `resolve-selection-maintenance.json` has SHA-256 `961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50`. The previous archive approval is retired. The same file class, required decision, runtime and media checks apply.
+
 ## Next checkpoint
 
-Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.
+Verify the revised private archive independently. Check the resulting Windows package, the full read-only folder case, ordinary saves and rollback. Keep the recorded performance misses visible. Beta 2 remains the fallback. Owner acceptance and public release are separate.

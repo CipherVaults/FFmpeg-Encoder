@@ -2418,7 +2418,7 @@ test('Windows Encode cannot switch to an unavailable NVIDIA profile or recipe', 
 });
 
 test('Windows Encode keeps unchanged rows quiet, with live controls and a fresh selection review during inspection', async () => {
-  const { api, items, state } = autoEncodeFixture();
+  const { api, items, state } = autoEncodeFixture({ includePreviousOutputs: true });
   let finish;
   const h = await harness({ ...api, prepareBatch: () => new Promise(resolve => { finish = resolve; }) });
   const by = h.byId;
@@ -2522,8 +2522,8 @@ test('Windows Encode respects Clear for later arrivals and returns to the folder
   assert.equal(h.calls.some(c => c.name === 'startBatch'), false);
 });
 
-test('Windows Encode discloses name-only candidates and sends only the picked members of both groups', async () => {
-  const { api, items } = autoEncodeFixture();
+test('Windows Encode with previous outputs enabled discloses name-only candidates and sends only the picked members of both groups', async () => {
+  const { api, items } = autoEncodeFixture({ includePreviousOutputs: true });
   items[2] = { ...items[2], status: 'ready', origin: { kind: 'legacy' } };
   const h = await harness(api);
   const by = h.byId;
@@ -2543,7 +2543,7 @@ test('Windows Encode discloses name-only candidates and sends only the picked me
     { planId: 'plan3', fileIds: [items[0].id, items[2].id], possibleOutputFileIds: [items[2].id] });
 });
 
-function autoEncodeFixture() {
+function autoEncodeFixture({ includePreviousOutputs = false } = {}) {
   const id = n => '11345678-1234-4234-8234-123456789ab' + n;
   const items = ['ready', 'ready', 'skipped', 'unsupported', 'conflict', 'conflict'].map((status, n) => ({
     id: id(n), name: 'clip' + n + '.mkv', outputName: (n > 3 ? 'collision' : 'encoded' + n) + '.mkv',
@@ -2561,6 +2561,7 @@ function autoEncodeFixture() {
     return { ...encode, workspaces: { encode, remux }, activeOperations: phase === 'preparing' ? ['encode'] : [] };
   };
   const api = {
+    getPreferences: async () => ({ includePreviousOutputs, settingsByProfile: {}, inputFolder: null, outputFolder: null, profileId: profile.id, notices: [] }),
     getSnapshot: async () => state(1, 'idle'),
     chooseInputFolder: async () => ({ id: 'input', path: 'inputs' }),
     chooseOutputFolder: async () => ({ id: 'output', path: 'outputs' }),
@@ -2572,8 +2573,8 @@ function autoEncodeFixture() {
   return { state, api, items };
 }
 
-test('Windows Encode loads once from the folder controls and selects only ready files including earlier outputs', async () => {
-  const { api, items } = autoEncodeFixture();
+test('Windows Encode with previous outputs enabled loads once from the folder controls and selects only ready files including earlier outputs', async () => {
+  const { api, items } = autoEncodeFixture({ includePreviousOutputs: true });
   const h = await harness(api), button = h.byId;
   await button('welcome-folder').click();
   assert.equal(h.calls.some(c => c.name === 'prepareBatch'), false);
@@ -2599,8 +2600,8 @@ test('Windows Encode loads once from the folder controls and selects only ready 
   assert.equal(button('batch-panel').hidden, true);
 });
 
-test('Windows Encode keeps edits and manual exclusions as more files arrive, including across a settings change', async () => {
-  const { api, items, state } = autoEncodeFixture();
+test('Windows Encode with previous outputs enabled keeps edits and manual exclusions as more files arrive, including across a settings change', async () => {
+  const { api, items, state } = autoEncodeFixture({ includePreviousOutputs: true });
   let finish;
   const h = await harness({ ...api, prepareBatch: () => new Promise(resolve => { finish = resolve; }) });
   const button = h.byId;
@@ -4951,7 +4952,7 @@ test('unavailable AV1 Archive cannot expose quality shortcuts even with a rememb
 });
 
 test('Windows Add files keeps checkbox intent by identity when relative names and the destination change', async () => {
-  const { api, items, state } = autoEncodeFixture();
+  const { api, items, state } = autoEncodeFixture({ includePreviousOutputs: true });
   const added = { ...items[1], id: 'brand-new-id', name: 'other/clip0.mkv', outputName: 'new-destination.mkv' };
   let revision = 1, picks = 0, appendRequest;
   const h = await harness({
@@ -5054,7 +5055,7 @@ test('Windows desktop takes Review timecode to the named decision, and returns w
 });
 
 test('Windows desktop edits one exact cut, keeps checked rows through filtering and blocks a reversed interval', async () => {
-  const { api, items, state } = autoEncodeFixture();
+  const { api, items, state } = autoEncodeFixture({ includePreviousOutputs: true });
   items[0].rangeLimitUs = 2350000;
   items[0].fitsWithin = ['2160', '1440'];
   items[1].fitsWithin = ['2160'];
@@ -5269,7 +5270,7 @@ test('a cancelled desktop startup offers one retry, restores preferences and nev
 });
 
 test('A missing video duration disables an impossible cut without removing manual fallback on other files', async () => {
-  const { api, items } = autoEncodeFixture();
+  const { api, items } = autoEncodeFixture({ includePreviousOutputs: true });
   Object.assign(items[0], { rangeLimitUs: null, missingVideoEnd: true, summary: { durationSeconds: 85 } });
   items[1].rangeLimitUs = null;
   const h = await harness(api), by = h.byId;
@@ -5296,7 +5297,7 @@ test('A missing video duration disables an impossible cut without removing manua
 });
 
 test('Large background intake mounts decided rows in source order and preserves the focused editor', async () => {
-  const { api, items, state } = autoEncodeFixture();
+  const { api, items, state } = autoEncodeFixture({ includePreviousOutputs: true });
   const pending = Array.from({ length: 50 }, (_, i) =>
     ({ ...items[0], id: 'pending-' + i, name: 'Lesson ' + i, status: 'pending' }));
   api.prepareBatch = async () => state(3, 'preparing', { items: [pending[0], items[0], ...pending.slice(1)] });
@@ -5470,4 +5471,162 @@ test('Windows Forget explains both lanes, preserves manual selection on cancel a
   await by('reset-confirm').click();
   assert.equal(h.calls.filter(c => c.name === 'forgetPreferences').length, 1);
   assert.equal(by('places-input').textContent, 'No folder selected');
+});
+
+test('Encode defaults to originals, leaves likely and confirmed outputs available and respects Select all for one batch', async () => {
+  const { api, items } = autoEncodeFixture();
+  items[2] = { ...items[2], status: 'ready', origin: { kind: 'legacy' } };
+  const h = await harness({ ...api, rememberEncodeSelection: async () => { throw new Error('Unexpected preference write'); } });
+  const by = h.byId;
+  await by('welcome-folder').click();
+  await by('choose-output').click();
+  const picks = () => [...by('batch-items').querySelectorAll('[data-testid="encode-file"]')].filter(el => el.checked).map(el => el.dataset.fileId);
+  assert.deepEqual(picks(), [items[0].id]);
+  assert.equal(by('include-previous-outputs').checked, false);
+  assert.equal(by('selected-count').textContent, '1 selected · 6 found');
+  assert.match(by('included-outputs').textContent, /Previous outputs left unchecked \(2\)/i);
+  await by('library-filter-generated').click();
+  await by('select-ready').click();
+  assert.equal(by('selected-count').textContent, '3 selected · 6 found');
+  assert.equal(by('include-previous-outputs').checked, false);
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 1);
+  assert.equal(h.calls.filter(c => c.name === 'rememberEncodeSelection').length, 0);
+  await by('start-batch').click();
+  assert.deepEqual(h.calls.find(c => c.name === 'startBatch').args[0],
+    { planId: 'plan3', fileIds: items.slice(0,3).map(x => x.id), reencodeFileIds: [items[1].id], possibleOutputFileIds: [items[2].id] });
+});
+
+test('Encode selection saved in Files and folders affects the next batch only and leaves Remux alone', async () => {
+  let saved = false;
+  const { api, items, state } = autoEncodeFixture();
+  let preparation = 3;
+  const h = await harness({ ...api,
+    prepareBatch: async () => state(preparation++, 'ready'),
+    rememberEncodeSelection: async request => {
+      assert.deepEqual(plain(request), { includePreviousOutputs: true });
+      saved = true;
+      return { persisted: true, includePreviousOutputs: true };
+    },
+  });
+  const by = h.byId;
+  await by('welcome-folder').click();
+  await by('choose-output').click();
+  const first = () => by('selected-count').textContent;
+  assert.equal(first(), '1 selected · 6 found');
+  await by('studio-settings').click();
+  await by('settings-folders').click();
+  const field = by('include-previous-outputs');
+  assert.equal(field.disabled, false);
+  field.checked = true;
+  await field.emit('change'); await settle();
+  assert.equal(saved, true);
+  assert.equal(field.checked, true);
+  await by('settings-back').click();
+  assert.equal(first(), '1 selected · 6 found');
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 1);
+  assert.equal(h.calls.filter(c => c.name === 'reprepareEncodingSettings').length, 0);
+  assert.equal(h.calls.some(c => c.name === 'startBatch' || c.name === 'prepareRemuxBatch'), false);
+  await by('choose-input').click();
+  assert.equal(by('replace-sources').open, true);
+  await by('replace-confirm').click(); await settle();
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 2);
+  assert.equal(first(), '2 selected · 6 found');
+  assert.equal(by('include-previous-outputs').checked, true);
+});
+
+test('Encode selection leaves an all-previous folder visible and unselected until explicitly included', async () => {
+  const { api, items } = autoEncodeFixture();
+  items[0] = { ...items[0], origin: {kind: 'legacy'} };
+  const h = await harness(api);
+  await h.byId('welcome-folder').click(); await h.byId('choose-output').click();
+  assert.equal(h.byId('selected-count').textContent, '0 selected · 6 found');
+  assert.equal(h.byId('start-batch').disabled, true);
+  assert.equal(h.byId('select-ready').disabled, false);
+  await h.byId('select-ready').click();
+  assert.equal(h.byId('selected-count').textContent, '2 selected · 6 found');
+  assert.equal(h.byId('start-batch').disabled, false);
+});
+
+test('A failed selection preference save restores the switch and never opts into previous outputs', async () => {
+  for (const reply of [async () => ({ persisted: false, includePreviousOutputs: true }),
+    async () => { throw new Error('Write failed'); }]) {
+    const { api, items } = autoEncodeFixture();
+    const h = await harness({ ...api, rememberEncodeSelection: reply });
+    const by = h.byId;
+    await by('studio-settings').click();
+    await by('settings-folders').click();
+    const field = by('include-previous-outputs');
+    field.checked = true;
+    await field.emit('change');
+    assert.equal(field.checked, false);
+    assert.equal(field.disabled, false);
+    assert.match(by('previous-outputs-status').textContent, /Could not save/);
+    await by('settings-back').click();
+    await by('welcome-folder').click(); await by('choose-output').click();
+    assert.equal(by('selected-count').textContent, '1 selected · 6 found');
+    await by('start-batch').click();
+    assert.deepEqual(h.calls.find(c => c.name === 'startBatch').args[0],
+      { planId: 'plan3', fileIds: [items[0].id] });
+  }
+});
+
+test('Adding files and changing destination use the original rule and manual choices until the batch ends', async () => {
+  const { api, state, items } = autoEncodeFixture();
+  const added = [
+    { ...items[0], id: 'next-original', name: 'new.mkv', outputName: 'new-out.mkv' },
+    { ...items[1], id: 'next-previous', name: 'prior.mkv', outputName: 'prior-out.mkv' },
+    { ...items[1], id: 'next-likely', name: 'likely.mkv', outputName: 'likely-out.mkv', origin: { kind: 'legacy' } },
+  ];
+  let rev = 2;
+  const h = await harness({ ...api,
+    rememberEncodeSelection: async request => ({ persisted: true, ...request }),
+    chooseInputFiles: async () => ({ id: 'more', path: 'new batch files', kind: 'files', count: 5 }),
+    chooseOutputFolder: async () => ({ id: 'destination' + rev, path: 'folder' + rev }),
+    prepareBatch: async request => {
+      const rows = request.inputFolderId === 'more' ? [...items.slice(0, 2), ...added] : items.slice(0, 2);
+      const next = state(++rev, 'ready', { items: rows });
+      next.workspaces.encode.operationDraft = next.operationDraft = { ...next.operationDraft, id: 'selection' + rev };
+      return next;
+    },
+  });
+  const by = h.byId;
+  const boxes = () => by('batch-items').querySelectorAll('[data-testid="encode-file"]');
+  const picks = () => boxes().map(box => box.checked);
+  await by('welcome-folder').click(); await by('choose-output').click();
+  assert.deepEqual(picks(), [true, false]);
+  for (const box of boxes()) { box.checked = !box.checked; await box.emit('change'); }
+  assert.deepEqual(picks(), [false, true]);
+  await by('studio-settings').click(); await by('settings-folders').click();
+  by('include-previous-outputs').checked = true;
+  await by('include-previous-outputs').emit('change');
+  await by('settings-back').click();
+  await by('add-input-files').click();
+  assert.deepEqual(picks(), [false, true, true, false, false]);
+  await by('choose-output').click();
+  assert.deepEqual(picks(), [false, true, true, false, false]);
+  await by('clear-selection').click();
+  await by('choose-output').click();
+  assert.deepEqual(picks(), [false, false, false, false, false]);
+  await by('select-ready').click();
+  assert.deepEqual(picks(), [true, true, true, true, true]);
+});
+
+test('Files and folders allows an idle Encode preference while Remux checks or copies files', async () => {
+  for (const phase of ['preparing', 'running']) {
+    const { api, state } = autoEncodeFixture();
+    const h = await harness({ ...api, rememberEncodeSelection: async request => ({ persisted: true, ...request }) });
+    const next = state(2, 'idle');
+    next.workspaces.remux = { ...next.workspaces.remux, phase, revision: 2, planId: 'copy-plan' };
+    next.activeOperations = ['remux'];
+    h.update(next);
+    await h.byId('studio-settings').click();
+    await h.byId('settings-folders').click();
+    const field = h.byId('include-previous-outputs');
+    assert.equal(field.disabled, false);
+    field.checked = true; await field.emit('change');
+    assert.match(h.byId('previous-outputs-status').textContent, /Saved for new/);
+    assert.equal(h.calls.filter(call => call.name === 'rememberEncodeSelection').length, 1);
+    assert.equal(h.byId('forget-preferences').disabled, true);
+    assert.equal(h.calls.some(call => ['prepareBatch', 'prepareRemuxBatch', 'startBatch', 'cancelBatch'].includes(call.name)), false);
+  }
 });

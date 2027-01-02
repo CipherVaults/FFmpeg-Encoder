@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('encoder', Object.freeze({
   openCompletedOutput: request => invoke('encoder:open-completed-output', request),
   saveSettings: request => invoke('encoder:save-settings', request),
   rememberEncodeResolution: request => invoke('encoder:remember-encode-resolution', request),
+  rememberEncodeSelection: request => invoke('encoder:remember-encode-selection', request),
   resetProfile: request => invoke('encoder:reset-profile', request),
   forgetPreferences: () => invoke('encoder:forget-preferences'),
   clearInspectionCache: () => invoke('encoder:clear-inspection-cache'),

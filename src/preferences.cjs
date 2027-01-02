@@ -10,6 +10,7 @@ const { VendorPreferences } = require('./vendor-preferences.cjs');
 const PREFERENCES_NAMESPACE = 'localpreferences-v1';
 const PREFERENCES_FILE = 'preferences.json';
 const MODES_FILE = 'encoder-modes.json';
+const SELECTION_FILE = 'encode-selection.json';
 const MAX_PREFERENCES_BYTES = 256 * 1024;
 const MAX_PATH_LENGTH = 32768;
 const ENCODE_RESOLUTIONS = new Set(require('./resolution-limits.cjs').RESOLUTIONS);
@@ -96,6 +97,8 @@ class Preferences {
   #notices = [];
   #readOnly = false;
   #vendor;
+  #includePreviousOutputs;
+  #selectionUnavailable = false;
   #modes = {};
   #modeReadOnly = false;
   #modeDirty = false;
@@ -105,6 +108,7 @@ class Preferences {
     this.directory = path.join(directory, PREFERENCES_NAMESPACE);
     this.filename = path.join(this.directory, PREFERENCES_FILE);
     this.modesFile = path.join(this.directory, MODES_FILE);
+    this.selectionFile = path.join(this.directory, SELECTION_FILE);
     this.#vendor = new VendorPreferences({ directory });
   }
 
@@ -113,6 +117,8 @@ class Preferences {
     const selected = profile?.tier === 'untested' ? { [profile.id]: { preset: profile.defaultPreset, quality: profile.quality.default } } : {};
     return structuredClone({ ...this.#data, settingsByProfile: { ...this.#data.settingsByProfile, ...selected, ...vendor.settingsByProfile },
       ...(Object.keys(this.#modes).length ? { modeSettings: this.#modes } : {}),
+      ...(this.#includePreviousOutputs === true ? { includePreviousOutputs: true } : {}),
+      ...(this.#selectionUnavailable ? { selectionUnavailable: true } : {}),
       notices: [...this.#notices, ...vendor.notices] });
   }
 
@@ -153,6 +159,25 @@ class Preferences {
     } finally { await handle.close(); }
   }
 
+  // Independent of the profile and mode schemas read by earlier builds.
+  async #readSelection() {
+    let record;
+    try { record = await this.#read(this.selectionFile); }
+    catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+    if (!exactKeys(record, ['namespace', 'version', 'includePreviousOutputs'])
+        || record.namespace !== 'encode-selection' || record.version !== 1
+        || typeof record.includePreviousOutputs !== 'boolean') throw new Error('Invalid Encode selection preference.');
+    return record.includePreviousOutputs;
+  }
+
+  async #checkSelection() {
+    try {
+      if (await this.#readSelection() === this.#includePreviousOutputs) return;
+    } catch { /* Preserve an unreadable companion. */ }
+    this.#selectionUnavailable = true;
+    throw new Error('The Encode selection preference changed outside this session.');
+  }
+
   #preserveModes() {
     this.#modeReadOnly = true;
     this.#notice('Saved encoder modes could not be read. The file is preserved. Alternate settings apply to this session only.');
@@ -175,6 +200,8 @@ class Preferences {
     // settings or create a second set of folder authority tokens.
     this.#loaded ||= (async () => {
       await this.#vendor.load();
+      try { this.#includePreviousOutputs = await this.#readSelection(); }
+      catch { this.#selectionUnavailable = true; }
       try {
         const decoded = decodePreferences(await this.#read());
         this.#data = decoded.data;
@@ -239,6 +266,7 @@ class Preferences {
       await handle.close();
       handle = null;
       await this.#ensureDirectory();
+      if (filename === this.selectionFile) await this.#checkSelection();
       await fs.rename(temporary, filename);
       created = false;
     } finally {
@@ -288,6 +316,27 @@ class Preferences {
     });
   }
 
+  rememberEncodeSelection(includePreviousOutputs) {
+    if (typeof includePreviousOutputs !== 'boolean') {
+      throw Object.assign(new Error('Expected a boolean Encode selection choice.'), { code: 'INVALID_SETTINGS' });
+    }
+    const pending = this.#pending.then(async () => {
+      await this.load();
+      if (this.#selectionUnavailable) return { ...this.snapshot(), persisted: false };
+      try {
+        await this.#ensureDirectory(true);
+        await this.#replace(this.selectionFile, JSON.stringify({
+          namespace: 'encode-selection', version: 1, includePreviousOutputs,
+        }));
+        if (await this.#readSelection() !== includePreviousOutputs) throw new Error('Selection was not saved.');
+        this.#includePreviousOutputs = includePreviousOutputs;
+        return { ...this.snapshot(), persisted: true };
+      } catch { return { ...this.snapshot(), persisted: false }; }
+    });
+    this.#pending = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
   rememberEncodeResolution(resolution) {
     if (resolution !== null && !ENCODE_RESOLUTIONS.has(resolution)) {
       throw Object.assign(new Error('Choose a supported Encode resolution or use App Settings.'), { code: 'INVALID_SETTINGS' });
@@ -309,7 +358,13 @@ class Preferences {
       await this.load();
       // Only these exact preferences files are forgotten. No paths from their
       // contents, cache entries, provenance records or media are ever deleted.
-      for (const filename of [this.modesFile, this.filename]) {
+      if (!this.#selectionUnavailable) {
+        try { await this.#checkSelection(); }
+        catch { /* Leave unrelated or unrecognized data alone. */ }
+      }
+      const owned = [this.modesFile, this.filename];
+      if (!this.#selectionUnavailable && this.#includePreviousOutputs !== undefined) owned.push(this.selectionFile);
+      for (const filename of owned) {
         try {
           await this.#ensureDirectory();
           const stat = await fs.lstat(filename);
@@ -317,6 +372,7 @@ class Preferences {
           await fs.unlink(filename);
         } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
+      this.#includePreviousOutputs = undefined;
       this.#modes = {};
       this.#modeDirty = this.#modeReadOnly = false;
       this.#data = defaultPreferences();

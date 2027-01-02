@@ -104,7 +104,7 @@
 
   // Settings are part of the existing window. Moving a control between
   // sections preserves the same form element and pending preference writes.
-  function settingsSurface({ byId, visible, back, about, history, t, put, setDisabled }) {
+  function settingsSurface({ byId, visible, back, about, history, t, put, setDisabled, leaveFolders }) {
     const names = ['appearance', 'language', 'defaults', 'folders', 'privacy'];
     const choice = byId('settings-choice');
     const navigation = names.map(name => byId('settings-' + name));
@@ -121,6 +121,7 @@
     function select(n, focus = false) {
       const button = navigation[n];
       if (!button) return;
+      if (current !== n && names[current] === 'folders') leaveFolders();
       current = n;
       choice.value = names[n];
       for (const [k, pane] of pages.entries()) {
@@ -157,6 +158,7 @@
     function refresh({ dirty, input, output, canDiscard }) {
       visible('settings-unsaved', dirty);
       setDisabled(byId('app-settings-discard'), !canDiscard);
+      put('workflow-heading', t('Files and folders'));
       put('places-input', input || t('No folder selected'));
       put('places-output', output || t('No folder selected'));
       put('remembered-heading', t('Remembered encoding settings'));
@@ -316,18 +318,24 @@
   // Selection is intent on stable, main-issued file IDs, separate from
   // row focus, viewport and search. Late arrivals follow the last all/none
   // choice. A collision is never resolved just because a file arrived first.
-  function sourceSelection() {
-    let all = true;
+  function sourceSelection({ includePreviousOutputs = true } = {}) {
+    // A batch keeps its initial rule until Select all or Clear. Changing a
+    // preference later cannot change this batch, even for late arrivals.
+    let all = null;
     const manual = new Map();
     return Object.freeze({
-      get all() { return all; },
+      get all() { return all !== false; },
+      get leavesPreviousOut() { return all === null && !includePreviousOutputs; },
+      begin(include) { includePreviousOutputs = include; all = null; manual.clear(); },
       reset(value) { all = value; manual.clear(); },
       set(id, value) { manual.set(id, value); },
       selected(items) {
         const selected = new Set(), destinations = new Set();
         for (const item of items) {
           const choice = manual.get(item.id);
-          if (item.status === 'ready' ? !(choice ?? all)
+          const prior = item.origin?.kind === 'generated' || item.origin?.kind === 'legacy';
+          const initial = all ?? (includePreviousOutputs || !prior);
+          if (item.status === 'ready' ? !(choice ?? initial)
             : item.status !== 'conflict' || !choice) continue;
           const target = (item.outputName || item.id).toLowerCase();
           if (!destinations.has(target)) selected.add(item.id);

@@ -81,8 +81,8 @@ const SOURCE_PINS = {
     "sha256": "551d1abefba9c49b826dbe06bfa9ff854e98d7f81cbe8011a2b8fe8be5aa6975"
   },
   "preload.js": {
-    "bytes": 5106,
-    "sha256": "254c70e51868d79eb9cdeaabb4ecc08e7f6ac4d6596ebd53ba7291a849426d70"
+    "bytes": 5198,
+    "sha256": "5ec7c04fabd3ef5b8b13915822c1e2b32ed6ef479fc7262f6a5518e404812bba"
   },
   "src/app-settings.cjs": {
     "bytes": 19774,
@@ -137,8 +137,8 @@ const SOURCE_PINS = {
     "sha256": "7fd37a67ecdaa58fd3bf14ed2ba6480b7dca6bc3d772c7250d64a1351bf86725"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 20813,
-    "sha256": "253d7316022e31f6112a2c8f1dc67a185c43aeacc89e249022cf9694c8c18115"
+    "bytes": 20013,
+    "sha256": "eb7c037fa11b9fa23793fe5c1d88a20981dccee61c5edef13c555ac51e7ef766"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,
@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 233126,
-    "sha256": "0cb8e768e9c0c31bc4e26d3d71b436026a95c5ebe2ca5a396cbf3e25932d3cda"
+    "bytes": 233959,
+    "sha256": "be83f8cde80ce00d83e0efaa20e6c43bf82df32b859073b4858162bfba3853ec"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -213,8 +213,8 @@ const SOURCE_PINS = {
     "sha256": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6"
   },
   "src/ipc.cjs": {
-    "bytes": 14715,
-    "sha256": "819d83b379258d222ce66ba6f159c333d11f885d10a1b31d00abf0c129e90f20"
+    "bytes": 14851,
+    "sha256": "792a89d325c6ed61b36cfd0c46dd13efb39f2862d5e747b284e2fc95b30cc8f5"
   },
   "src/language-settings.cjs": {
     "bytes": 10063,
@@ -369,8 +369,8 @@ const SOURCE_PINS = {
     "sha256": "650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088"
   },
   "src/preferences.cjs": {
-    "bytes": 15370,
-    "sha256": "5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347"
+    "bytes": 18151,
+    "sha256": "2f4aacea6aa3ca3ddf9bcde2fa46224cadcdd2d75ab327c09977208b330d3e3e"
   },
   "src/process-runner.cjs": {
     "bytes": 18389,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 76847,
-    "sha256": "5e8d1a13e504fabc501c45692a60535d1c8a8ea20085d85f8c23dc71507aef52"
+    "bytes": 77292,
+    "sha256": "9e2f869fbe78381c77ba9308379a7982a5ff4c41c343b890a5986c8b653e66b9"
   },
   "ui/locale-catalog.js": {
-    "bytes": 646771,
-    "sha256": "6c111ec90e386d1e944e0f954cd168aba3dd481d311fe85bdc863d5b04f28239"
+    "bytes": 649798,
+    "sha256": "877170366cf0d8d48f1aa59d65bf34a914b1a87cdf3e12d75b27ea4d5834f62a"
   },
   "ui/locale.js": {
     "bytes": 7060,
     "sha256": "c07b00e265aacd00c715bf0444e935d8b097f0d2df382ae795a41379dd3ec84d"
   },
   "ui/renderer.js": {
-    "bytes": 374875,
-    "sha256": "9d353391da6525187929f2bec6568ffa82aa03becdd858f14cf6da4fa8e16b52"
+    "bytes": 378250,
+    "sha256": "608e493e155c3281b07b6b0033a4782fbc34ba0117b3bf6a220a70cfd3929d45"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -761,8 +761,8 @@ const SOURCE_PINS = {
     "sha256": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1"
   },
   "src/workspace-coordinator.cjs": {
-    "bytes": 21529,
-    "sha256": "8b22bfbb51281599fa01243ab6a3ad8c4ddb3495a83b1d75ed439fd6bae457d8"
+    "bytes": 21639,
+    "sha256": "3d0f273cddcf68c57bab6ae3eb2f97634755a3dda294c0b9fd58e012125ae11b"
   },
   "src/workspace-storage-monitor.cjs": {
     "bytes": 7169,
@@ -833,12 +833,12 @@ const SOURCE_PINS = {
     "sha256": "6a92379c87f059d14a94aedfc7eae1901b80cd3d18736e0f6517de74ce77f75d"
   },
   "ui/desktop.css": {
-    "bytes": 87303,
-    "sha256": "ae0a787193adafb2860a150151359fe30118179fa33809d3bc4ec565be6c6a6b"
+    "bytes": 88169,
+    "sha256": "c36126e79f2df91f241d2ede419c462aab84060f962c0b30c98f03e9f9fa394e"
   },
   "ui/desktop.js": {
-    "bytes": 36090,
-    "sha256": "b5a143a8147629acc2faf50a878dcb296bbcd7de55735185a46b0612f2e82d4b"
+    "bytes": 36767,
+    "sha256": "052eda94f96300c48ac189f6f407861fb52a2f1e497145138ce3e1bd045587cb"
   },
   "src/resolution-limits.cjs": {
     "bytes": 776,

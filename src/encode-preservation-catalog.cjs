@@ -61,7 +61,7 @@ const ENCODE_PRESERVATION_POLICY_ID = 'full-encode-tmcd-preservation-v1:sha256:'
 const RESOLVE_PRODUCERS = Object.freeze({
   "main.js": "82ea40db44b75ef82377c4ca8019e5222cef32b54e7bb7b1e7138f510b968305",
   "package.json": "551d1abefba9c49b826dbe06bfa9ff854e98d7f81cbe8011a2b8fe8be5aa6975",
-  "preload.js": "254c70e51868d79eb9cdeaabb4ecc08e7f6ac4d6596ebd53ba7291a849426d70",
+  "preload.js": "5ec7c04fabd3ef5b8b13915822c1e2b32ed6ef479fc7262f6a5518e404812bba",
   "src/app-settings.cjs": "f1ac0fe1992b774023f41e788e55ed9318a97f881474fc1cee63b89c3d93842a",
   "src/appearance.cjs": "347256ccd22461af7daf801185fd6b39aca187044e2de3de2038d36821e37958",
   "src/backend-adapters.cjs": "7fbd1b2df2a0261e9d9b0457d224c4c3c77bfd2a4e16b497f8fb339d542847aa",
@@ -76,7 +76,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/encode-preservation.cjs": "5d0652bd50ea94eb31bcc8cf069d568d1a0aa2f2f619890f4872f23eb19fea23",
   "src/encode-resolve-color.cjs": "1ec205dcb9d9c8647cde4c00854e5e985be2296b6d764b2a3967e0e82071b274",
   "src/encoder-catalog.cjs": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2",
-  "src/encoder-service.cjs": "0cb8e768e9c0c31bc4e26d3d71b436026a95c5ebe2ca5a396cbf3e25932d3cda",
+  "src/encoder-service.cjs": "be83f8cde80ce00d83e0efaa20e6c43bf82df32b859073b4858162bfba3853ec",
   "src/evidence-store.cjs": "608d059900a34688318da6d10b2a9ac833cbcc9df911e91e942fe079755db33e",
   "src/hdr-catalog.cjs": "8efa4fc80256fbe73c5e7a4aaeebd91ad754339385441f1518112227cabab03f",
   "src/hdr-evidence.cjs": "ceb2bfd7ae65b5ec0534dbcb25a6caf017d806e48d8215c202db10f5cfaf316d",
@@ -85,7 +85,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/hevc-content.cjs": "5e3b70c3b5f8250ebb3b037e1ac6287b5d55ca768a99e9c964e79fef5382a931",
   "src/inspection-cache.cjs": "6109f239811a95f50021172811bb1721fd5e2edb4946058c4cffd5c7f1c736ad",
   "src/inspection.cjs": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6",
-  "src/ipc.cjs": "819d83b379258d222ce66ba6f159c333d11f885d10a1b31d00abf0c129e90f20",
+  "src/ipc.cjs": "792a89d325c6ed61b36cfd0c46dd13efb39f2862d5e747b284e2fc95b30cc8f5",
   "src/language-settings.cjs": "8f3d70a82364685677ab815ba55a3e951c8ad285ae36b0df12539b4534210905",
   "src/local-protocol.cjs": "70d33ea1e8debf15f4949c2f7366c74c0e810485c9646c186b76b4a0499b09f5",
   "src/media-evidence.cjs": "102de80ca6e3e4509448e015d2012bed7025502584e2f934ae2dbe2dfad19502",
@@ -115,7 +115,7 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/operation-telemetry.cjs": "40d74011b1e9cc0433c17a6af53c7e9e5f7a7f4a54e4f18f597631bfde9fac02",
   "src/output-access.cjs": "52e5ab6793ce5ea493fcc922d49dad3d25202cff50aaaca953a919bb5b1d8d0c",
   "src/outputs.cjs": "650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088",
-  "src/preferences.cjs": "5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347",
+  "src/preferences.cjs": "2f4aacea6aa3ca3ddf9bcde2fa46224cadcdd2d75ab327c09977208b330d3e3e",
   "src/process-runner.cjs": "8c2395eb2e2d7d32d8c11e756e3762d3ce04c926185b4b66d6b89df2f587af1f",
   "src/provenance.cjs": "c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde",
   "src/regular-windows-runtime.cjs": "6a4ff865f95b55b4afeeccc85781c1c213121f94c3bffdb23deff5a811d4fe76",
@@ -159,15 +159,15 @@ const RESOLVE_PRODUCERS = Object.freeze({
   "src/windows-workspace.cjs": "482d911615b53e724c1963b7d94ed71261adbfe851c6d29c2132168738ab2afc",
   "src/workbench-intake.cjs": "f9fbe3eb034662dfeb40878a04e5a3d19c8eb8d386f994a0a2441e08718f1282",
   "src/workspace-capacity.cjs": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1",
-  "src/workspace-coordinator.cjs": "8b22bfbb51281599fa01243ab6a3ad8c4ddb3495a83b1d75ed439fd6bae457d8",
+  "src/workspace-coordinator.cjs": "3d0f273cddcf68c57bab6ae3eb2f97634755a3dda294c0b9fd58e012125ae11b",
   "src/workspace-storage-monitor.cjs": "103f42d77be3ec6fcbeba325f7a8fcf64792c5a7c9bc97981b8cb9f7dde9437c",
   "src/workspace-tool-pool.cjs": "88d721479c8bbf7caa78c9a4694a7d68917f16cb1bbf296028b7d46e25e0b716",
-  "ui/desktop.css": "ae0a787193adafb2860a150151359fe30118179fa33809d3bc4ec565be6c6a6b",
-  "ui/desktop.js": "b5a143a8147629acc2faf50a878dcb296bbcd7de55735185a46b0612f2e82d4b",
-  "ui/index.html": "5e8d1a13e504fabc501c45692a60535d1c8a8ea20085d85f8c23dc71507aef52",
-  "ui/locale-catalog.js": "6c111ec90e386d1e944e0f954cd168aba3dd481d311fe85bdc863d5b04f28239",
+  "ui/desktop.css": "c36126e79f2df91f241d2ede419c462aab84060f962c0b30c98f03e9f9fa394e",
+  "ui/desktop.js": "052eda94f96300c48ac189f6f407861fb52a2f1e497145138ce3e1bd045587cb",
+  "ui/index.html": "9e2f869fbe78381c77ba9308379a7982a5ff4c41c343b890a5986c8b653e66b9",
+  "ui/locale-catalog.js": "877170366cf0d8d48f1aa59d65bf34a914b1a87cdf3e12d75b27ea4d5834f62a",
   "ui/locale.js": "c07b00e265aacd00c715bf0444e935d8b097f0d2df382ae795a41379dd3ec84d",
-  "ui/renderer.js": "9d353391da6525187929f2bec6568ffa82aa03becdd858f14cf6da4fa8e16b52",
+  "ui/renderer.js": "608e493e155c3281b07b6b0033a4782fbc34ba0117b3bf6a220a70cfd3929d45",
   "ui/styles.css": "5ac299f2489e110abe479e08cb8da73f3b3bf19bfd609527bbb801bd7718827c"
 });
 const RESOLVE_PROOF = '875d0496802201dfad57939cdf4c8167386ce2ed7bded91d2373f1ab220ea90f';
@@ -183,23 +183,12 @@ const RESOLVE_REMUX_SIXTY_MAINTENANCE = '88b975ef6ae8a59bfb5ad6ff74a58eb9764f498
 const RESOLVE_ASSEMBLED_MAINTENANCE = 'd2c7449e97b0810c88e0b2d414053a85b74df278715dc456fe27f5341371f687';
 // Source-only review of the ARIA panel roles and labels. Earlier media evidence is unchanged.
 const RESOLVE_ACCESSIBLE_PANEL_MAINTENANCE = '2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25';
-const RESOLVE_BETA3_MAINTENANCE = 'd2f9eea1b71cff8b86c144387cb74d86d91072fa3ba351c89591c342c05bc519';
+const RESOLVE_BETA3_MAINTENANCE = '961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50';
 const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v3:beta3-sha256:'
   + RESOLVE_BETA3_MAINTENANCE;
 
-// Independent Windows package projection and media proof. The reader
-// verifies this scoped set on every packaged load, including its own bytes.
-const RESOLVE_PACKAGED_APPROVAL = Object.freeze({
-  "schema": 1,
-  "runtimeIdentity": "faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590",
-  "electronVersion": "44.7.0",
-  "policyIdentity": "regular-windows-9.1-resolve-color-v3:beta3-sha256:d2f9eea1b71cff8b86c144387cb74d86d91072fa3ba351c89591c342c05bc519",
-  "sourcePinsSha256": "39789f0f22ce99ad297b41b8c3df26f60caddee2c37aa8b9e29dae6078b0d664",
-  "packagedManifestSha256": "483e9f3cbcdb4bef9cb1acecddb5ebf326daa036d6b1a1662222a488475a66f4",
-  "packagedReaderSha256": "089e0370505c78e2234aab6cd049404422cc5857543096f4f6d06ba78454918b",
-  "projectionSha256": "a064d2ce808001c2331a9a83dd563356c874b7d0c44d8ae7ec3df87a7044edc0",
-  "packagedEvidenceSha256": "50428656367528650c556c83fe678d70984fa93e9b95d722fdfa2594b4ecdaef"
-});
+// Only an independently verified packaged artifact can justify filling this reviewed source slot.
+const RESOLVE_PACKAGED_APPROVAL = null;
 
 function loadResolveEncodePolicies() {
   const electronMain = process.type === 'browser' && Boolean(process.versions.electron);

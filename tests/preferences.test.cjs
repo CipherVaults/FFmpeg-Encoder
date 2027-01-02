@@ -325,3 +325,48 @@ test('invalid remembered Encode resolutions keep the old preferences and unrelat
   await prefs.rememberEncodeResolution(null);
   assert.equal((await new AppSettings({ directory: h.root }).load()).defaults.resolution, '720');
 });
+
+test('Encode selection starts off, changes independently of Beta 2 and is forgotten with workflow choices', async t => {
+  const h = await fixture(t);
+  const first = h.open();
+  await first.saveSettings(settings);
+  const old = await fs.readFile(h.filename);
+  assert.equal(first.snapshot().includePreviousOutputs, undefined);
+  assert.equal((await first.rememberEncodeSelection(true)).persisted, true);
+  const again = h.open();
+  assert.equal((await again.load()).includePreviousOutputs, true);
+  assert.deepEqual(await fs.readFile(h.filename), old);
+  await again.resetProfile(settings.profileId);
+  assert.equal((await h.open().load()).includePreviousOutputs, true);
+  assert.equal((await again.rememberEncodeSelection(false)).persisted, true);
+  assert.equal((await h.open().load()).includePreviousOutputs, undefined);
+  await again.rememberEncodeSelection(true);
+  await again.forget();
+  assert.deepEqual(await fs.readdir(h.directory), []);
+  const fresh = h.open();
+  assert.equal((await fresh.rememberEncodeSelection(true)).persisted, true);
+  assert.equal((await h.open().load()).includePreviousOutputs, true, 'selection works before the first folder is chosen');
+});
+
+test('Encode selection refuses unrecognized or replaced data without trusting truthy values', async t => {
+  const h = await fixture(t);
+  const fresh = h.open();
+  await fresh.load();
+  for (const value of [1, null, {}, 'true', undefined]) {
+    assert.throws(() => fresh.rememberEncodeSelection(value), { code: 'INVALID_SETTINGS' });
+  }
+  await fs.mkdir(h.directory);
+  const pathToChoice = path.join(h.directory, 'encode-selection.json');
+  const invalid = '{"namespace":"encode-selection","version":1,"includePreviousOutputs":"true"}';
+  await fs.writeFile(pathToChoice, invalid, { flag: 'wx' });
+  const changed = await fresh.rememberEncodeSelection(true);
+  assert.equal(changed.persisted, false);
+  assert.equal(changed.includePreviousOutputs, undefined);
+  const read = h.open();
+  const loaded = await read.load();
+  assert.equal(loaded.includePreviousOutputs, undefined);
+  assert.equal(loaded.selectionUnavailable, true);
+  assert.equal((await read.rememberEncodeSelection(true)).persisted, false);
+  assert.equal((await read.saveSettings(settings)).persisted, true);
+  assert.equal(await fs.readFile(pathToChoice, 'utf8'), invalid);
+});

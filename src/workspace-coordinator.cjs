@@ -405,6 +405,7 @@ class WorkspaceCoordinator extends EventEmitter {
 
   saveSettings(request) { return this.#saveEncodePreference('saveSettings', request); }
   rememberEncodeResolution(request) { return this.#saveEncodePreference('rememberEncodeResolution', request); }
+  rememberEncodeSelection(request) { return this.#saveEncodePreference('rememberEncodeSelection', request); }
   resetProfile(request) { return this.#saveEncodePreference('resetProfile', request); }
   clearInspectionCache() { return this.#manage('clearInspectionCache'); }
   async forgetPreferences() {

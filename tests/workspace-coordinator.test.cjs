@@ -107,7 +107,7 @@ async function durableEncode(t) {
   const parent = await fs.realpath(os.tmpdir());
   const stateDir = await fs.mkdtemp(path.join(parent, 'coordinated-preferences-'));
   t.after(async () => {
-    for (const file of [PREFERENCES_FILE, 'encoder-modes.json']) {
+    for (const file of [PREFERENCES_FILE, 'encoder-modes.json', 'encode-selection.json']) {
       try { await fs.unlink(path.join(stateDir, PREFERENCES_NAMESPACE, file)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
@@ -139,6 +139,7 @@ test('archive choices persist during Remux preparation and running without chang
   try {
     assert.equal((await service.saveSettings(archiveSettings)).persisted, true);
     assert.equal((await service.rememberEncodeResolution({ resolution: '1080' })).persisted, true);
+    assert.equal((await service.rememberEncodeSelection({ includePreviousOutputs: true })).persisted, true);
     assert.deepEqual(remux.snapshot(), frozenPreparing);
     assert.equal(service.needsCloseConfirmation, true);
     await assert.rejects(service.forgetPreferences(), { code: 'BUSY' });
@@ -148,10 +149,15 @@ test('archive choices persist during Remux preparation and running without chang
   const frozenRunning = remux.snapshot();
   const adjusted = { ...archiveSettings, quality: 27 };
   assert.equal((await service.saveSettings(adjusted)).persisted, true);
+  // The legacy getter follows the foreground Remux workspace.
+  assert.equal((await encode.getPreferences()).includePreviousOutputs, true);
+  assert.equal((await restart()).includePreviousOutputs, true);
+  assert.equal((await service.rememberEncodeSelection({ includePreviousOutputs: false })).persisted, true);
   assert.deepEqual(remux.snapshot(), frozenRunning);
   const restored = await restart();
   assert.deepEqual(restored.settingsByProfile['h265-nvidia'], { preset: 'p7', quality: 27, recipeId: ARCHIVE_RECIPE.id });
   assert.equal(restored.encodeResolution, '1080');
+  assert.equal(restored.includePreviousOutputs, undefined);
 });
 
 test('idle Encode preference writes stay ordered after a failure and keep picker and start boundaries', async t => {
@@ -753,4 +759,19 @@ test('Encode draft overlap keeps exclusive, vendor, uncached, preparing-Remux, s
     assert.equal(isolated.draftCalls.length, 0);
     await isolated.service.closeOperationResources();
   }
+});
+
+test('Encode selection only affects a future intake and accepts one exact boolean', async t => {
+  const { service, restart } = await readyEncodeDraftFixture(t);
+  const draft = service.snapshot().workspaces.encode;
+  let read = false;
+  for (const request of [null, true, {includePreviousOutputs: 1}, {includePreviousOutputs: true, fileIds: []},
+    {get includePreviousOutputs() { read = true; return true; }}]) {
+    await assert.rejects(service.rememberEncodeSelection(request), { code: 'INVALID_REQUEST' });
+  }
+  assert.equal(read, false);
+  const saved = await service.rememberEncodeSelection({ includePreviousOutputs: true });
+  assert.ok(saved.persisted && saved.includePreviousOutputs);
+  assert.equal((await restart()).includePreviousOutputs, true);
+  assert.deepEqual(service.snapshot().workspaces.encode, draft);
 });

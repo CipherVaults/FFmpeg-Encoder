@@ -1442,6 +1442,25 @@ for (const [label, recipes] of [
   assert.equal((await h.service.getPreferences()).settingsByProfile['h265-nvidia'].recipeId, ARCHIVE_RECIPE.id);
 });
 
+test('an NVIDIA identity change stops the batch before creating a stage or launching a job', async t => {
+  const h = await harness(t);
+  await h.service.getCapabilities();
+  h.service.capabilityResult.recipes = [{ id: ARCHIVE_RECIPE.id, available: true, supportedBitDepths: [8] }];
+  h.request.settings = { ...archiveSettings };
+  const plan = await h.prepare();
+  assert.equal(plan.items.filter(x => x.status === 'ready').length, 2);
+  h.service.requireArchiveDevice = async signal => {
+    assert.equal(signal.aborted, false);
+    throw Object.assign(new Error('GPU changed'), { code: 'ARCHIVE_DEVICE_CHANGED' });
+  };
+  const result = await h.finish(plan);
+  assert.equal(result.phase, 'failed');
+  assert.equal(result.items[0].reasonCode, 'ARCHIVE_DEVICE_CHANGED');
+  assert.equal(result.items[1].status, 'unprocessed');
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(await fs.readdir(h.output), []);
+});
+
 test('a recipe capability cannot bypass an unavailable base encoder profile', async t => {
   const h = await harness(t, { names: ['source.mkv'] });
   await h.service.getCapabilities();

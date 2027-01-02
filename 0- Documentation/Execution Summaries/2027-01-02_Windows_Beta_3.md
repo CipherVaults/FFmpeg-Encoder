@@ -27,6 +27,31 @@ After 461 synthetic pairs of saved records, the next three pairs previously reop
 
 One focused run passed 235 checks. The overlapping 161-check follow-up includes the edited-record regression, final service, source inventory and privacy checks. The Windows and Ubuntu source jobs on the preceding safety checkpoint both [passed](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53224777402). The current Linux packaging inventory tracks reviewed code changes separately from the frozen historical observations. Linux delivery remains separate.
 
+## File focus window decision
+
+Keep Electron. Both test windows used the same generated records, the same two-callback display timing method, the same event order and the extracted Windows media workspace. At 1280 × 748 with Windows scaling at 125%, three alternating pairs of 461-file trials followed one warm-up. Each shell completed 489 actions without a state mismatch.
+
+| Measure | Electron | WinUI 3 |
+| --- | ---: | ---: |
+| 95th percentile by run, ms | 16.4, 16.1, 16.2 | 68.22, 67.58, 67.61 |
+| Worst measured update, ms | 16.90 | 79.86 |
+| Median time to show stopping, ms | 15.7 | 59.74 |
+| Median upper bound to first usable list and Start, ms | 479 | 592 |
+| Median peak private memory across processes, MiB | 195.18 | 115.41 |
+| Window files alone, MiB | 367.7 | 234.8 |
+
+The timing estimates the next opportunity to see an update. It includes differences between framework render schedules. Both met the proposed budgets. WinUI used less memory. It did not improve the primary interaction measure or demonstrate a unique fix. It required another deployment, a bridge and a separate future Linux view. The first native publication layout failed to start without the corresponding resource map. Both comparison builds were disposable. No new app dependency follows.
+
+Separate replays covered one entry, a compact Arabic list of 50, a list of 2,000 and 461 with precomputed pictures. Keyboard and mouse switching worked in both visible windows. Late replies, interruption and restart in the timed replay were simulated. System high contrast, full speech and a clean native installation were not proved by the comparison. Product qualification remains separate.
+
+Each shell also ran the same CPU encode and a video-only copy with the actual Windows workspace. Both decodes agreed across all 90 encoded frames. The decoded audio matched the original. The 96 copied frames matched their source. A separate generated AAC input was refused for movie edit timing and is retained for review. After extraction, the Ubuntu relocation test still expected 204 files. Its correction added a one-byte drift test for the new source. Both [hosted jobs](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53226998942) passed.
+
+## Device and preference safeguards
+
+The active preference remains readable by Beta 2. Each NVIDIA profile can keep its own Standard and Archive values in a small additional record. A newer or unreadable record remains intact. Loading a preference never grants support. An Archive trial must see one matching model, UUID and driver before and after the test. The same private identity is checked again before starting the job. A driver change, missing device, unrecognized family or multiple NVIDIA boards cannot silently switch to another adapter. The renderer gets a display name and driver only. Family checks use [NVIDIA’s compute capability table](https://developer.nvidia.com/cuda/gpus) plus the actual per-codec and bit-depth checks.
+
+Two new failing preference cases turned green. A 62-check focused pass included simulated hardware changes. A wider run passed 158 checks with three fixture cleanup failures because the fixture knew only the original preferences file. The first relocated test edit also had a syntax error. Five focused follow-ups passed after naming the exact extra fixture file and correcting the test. Actual saved choices in the redesigned window are still to be checked.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Compare the two Windows shells against the same batch behavior. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

@@ -226,6 +226,7 @@ function withPreparedSourceSize(item, entry) {
 class EncoderService extends EventEmitter {
   #vendorBindings = new Map();
   constructor({ ffmpeg, ffprobe, stateDir, run = runTool, inspect = inspectInput, verify = validateOutput, capabilities = checkCapabilities, vendorCapabilities = null,
+    requireArchiveDevice = null,
     inspectionCache, inspectionCacheOwner = null, storageEligibility, inspectionWorkers = 2, provenanceJournal, preferences, diagnostics, appSettings, outputAccess, batchResults = null, runtimeIdentity = null, discoverBackends = null, nativeBackends = null,
     operationQualifications = null, operationEvidenceBudget = null, operationEnvironment = null, operationDeadlineMs = 120000,
     operationRuntime = null, operationStorage = null, operationTelemetry = false, usesProportionalEncodeBudget = null,
@@ -240,6 +241,7 @@ class EncoderService extends EventEmitter {
       throw fail('INVALID_NATIVE_FILE_COMPOSITION', NATIVE_MESSAGES.INVALID_NATIVE_FILE_COMPOSITION);
     }
     Object.assign(this, { ffmpeg, ffprobe, stateDir, run, inspect, verify, capabilities, vendorCapabilities });
+    this.requireArchiveDevice = requireArchiveDevice;
     if (ordinaryJobGuard !== null && typeof ordinaryJobGuard !== 'function') throw new TypeError('Ordinary guard must be main-owned callable.');
     this.ordinaryJobGuard = ordinaryJobGuard;
     this.workspaceStorage = workspaceStorage;
@@ -799,11 +801,12 @@ class EncoderService extends EventEmitter {
   }
 
   preferencesSnapshot() {
-    const { profileId, settingsByProfile, encodeResolution, notices } = this.preferences.snapshot();
+    const { profileId, settingsByProfile, modeSettings, encodeResolution, notices } = this.preferences.snapshot();
     const capability = catalogCapability(this.capabilityResult, profileId);
     if (capability && !capability.available) notices.push(`${capability.label} remains selected but is unavailable: ${capability.reason || 'The encoder could not initialize on this computer.'}`);
     return clone({ inputFolder: this.rememberedFolders.input, outputFolder: this.rememberedFolders.output,
-      profileId, settingsByProfile, ...(encodeResolution !== undefined ? { encodeResolution } : {}), notices });
+      profileId, settingsByProfile, ...(modeSettings ? { modeSettings } : {}),
+      ...(encodeResolution !== undefined ? { encodeResolution } : {}), notices });
   }
 
   async getPreferences() {
@@ -2457,6 +2460,10 @@ class EncoderService extends EventEmitter {
             requireEncodePreservation.call(this, entry, currentProbe);
           }
           validatingSource = false;
+          if (this.plan.settings?.recipeId && this.requireArchiveDevice) {
+            await this.requireArchiveDevice(jobSignal);
+            notCancelled(jobSignal);
+          }
           await this.provenanceJournal.recordIntent({ outputId: entry.outputId, sourceIdentity: entry.fingerprint,
             destination: entry.destination, profileId: entry.remux ? `remux-${entry.remuxRequest.target}` : this.plan.settings.profileId, generationDescription: entry.generationDescription },
           { requireResultRoom: true });
@@ -2915,7 +2922,8 @@ class EncoderService extends EventEmitter {
               exitCode: error.exitCode, signal: error.exitSignal ?? error.signal, evidenceDirectory: error.evidenceDirectory,
               evidenceFailure: error.evidenceReceipt?.failure, ...(vendorFailure ? { nativePrivate: vendorFailure.nativePrivate } : {}) } });
           if (item.status === 'cancelled') break;
-          if (sharedFailure(error) || error.code === 'PROVENANCE_CAPACITY' || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
+          if (sharedFailure(error) || error.code === 'PROVENANCE_CAPACITY' || error.code === 'ARCHIVE_DEVICE_CHANGED'
+              || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
             stoppedByFailure = true; this.state.error = item.reason; break;
           }
         } finally {

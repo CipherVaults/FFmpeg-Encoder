@@ -107,8 +107,10 @@ async function durableEncode(t) {
   const parent = await fs.realpath(os.tmpdir());
   const stateDir = await fs.mkdtemp(path.join(parent, 'coordinated-preferences-'));
   t.after(async () => {
-    try { await fs.unlink(path.join(stateDir, PREFERENCES_NAMESPACE, PREFERENCES_FILE)); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const file of [PREFERENCES_FILE, 'encoder-modes.json']) {
+      try { await fs.unlink(path.join(stateDir, PREFERENCES_NAMESPACE, file)); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
     try { await fs.rmdir(path.join(stateDir, PREFERENCES_NAMESPACE)); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     await fs.rmdir(stateDir);

@@ -184,6 +184,59 @@ test('Archive Quality v2 settings retain prior CQ32 values across helper updates
   assert.equal(restored.notices.length, 0);
 });
 
+test('three NVIDIA profiles keep two independent editable modes without changing the Beta 2 schema', async t => {
+  const h = await fixture(t);
+  const { ARCHIVE_RECIPES } = require('../src/media.cjs');
+  const prefs = h.open(), expected = {};
+  for (const [i, recipe] of ARCHIVE_RECIPES.entries()) {
+    const { profileId } = recipe;
+    const standard = { preset: 'p4', quality: 21 + i };
+    const archive = { recipeId: recipe.id, preset: 'p6', quality: 32 + i };
+    await prefs.saveSettings({ profileId, ...standard });
+    await prefs.saveSettings({ profileId, ...archive });
+    expected[profileId] = { standard, archive };
+  }
+  const resumed = h.open();
+  const loaded = await resumed.load();
+  assert.deepEqual(loaded.modeSettings, expected);
+  const profileId = 'av1-nvidia';
+  const edited = { preset: 'p3', quality: 28 };
+  const result = await resumed.saveSettings({ profileId, ...edited });
+  assert.equal(result.persisted, true);
+  expected[profileId].standard = edited;
+  assert.deepEqual(result.modeSettings, expected);
+  result.modeSettings[profileId].archive.quality = 9;
+  assert.deepEqual(resumed.snapshot().modeSettings, expected);
+  const disk = JSON.parse(await fs.readFile(h.filename));
+  assert.equal(disk.version, 2);
+  assert.equal(Object.hasOwn(disk, 'modeSettings'), false);
+  assert.deepEqual(disk.settingsByProfile[profileId], edited);
+  const restarted = h.open();
+  assert.deepEqual((await restarted.load()).modeSettings, expected);
+  await restarted.forget();
+  assert.deepEqual(await h.open().load(), { ...defaultPreferences(), notices: [] });
+});
+
+test('a future or corrupted mode history is preserved and cannot replace active settings', async t => {
+  const h = await fixture(t);
+  const prefs = h.open();
+  const profileId = 'h265-nvidia';
+  const { ARCHIVE_RECIPE } = require('../src/media.cjs');
+  const archive = { profileId, recipeId: ARCHIVE_RECIPE.id, preset: 'p7', quality: 31 };
+  await prefs.saveSettings(archive);
+  const file = path.join(h.directory, 'encoder-modes.json');
+  const bad = JSON.stringify({ version: 22, profiles: { [profileId]: archive } });
+  await fs.writeFile(file, bad);
+  const resumed = h.open();
+  const loaded = await resumed.load();
+  assert.equal(loaded.modeSettings, undefined);
+  assert.equal(loaded.settingsByProfile[profileId].quality, 31);
+  assert.ok(loaded.notices.some(note => /preserved/.test(note)));
+  assert.equal((await resumed.saveSettings({ profileId, preset: 'p5', quality: 23 })).persisted, false);
+  assert.equal(await fs.readFile(file, 'utf8'), bad);
+  assert.equal((await h.open().load()).settingsByProfile[profileId].quality, 23);
+});
+
 test('Tested Default explicitly removes only that profile recipe and restores ordinary v1 persistence', async t => {
   const h = await fixture(t);
   const prefs = h.open();

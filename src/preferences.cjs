@@ -3,12 +3,13 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { PROFILES, validateSettings } = require('./media.cjs');
+const { PROFILES, ARCHIVE_RECIPES, validateSettings } = require('./media.cjs');
 const { catalogProfile, resolveCatalogSettings } = require('./encoder-catalog.cjs');
 const { VendorPreferences } = require('./vendor-preferences.cjs');
 
 const PREFERENCES_NAMESPACE = 'localpreferences-v1';
 const PREFERENCES_FILE = 'preferences.json';
+const MODES_FILE = 'encoder-modes.json';
 const MAX_PREFERENCES_BYTES = 256 * 1024;
 const MAX_PATH_LENGTH = 32768;
 const ENCODE_RESOLUTIONS = new Set(['source', '2160', '1440', '1080', '720']);
@@ -69,6 +70,25 @@ function decodePreferences(record) {
   return { data, notices };
 }
 
+// Preserve the v1–v3 active record for rollback. Only a profile that has
+// used both modes needs a companion. Nothing here can select a GPU, provide
+// arguments or make an untested recipe available.
+function decodeModes(record) {
+  if (!exactKeys(record, ['namespace', 'version', 'profiles']) || record.version !== 1
+      || record.namespace !== 'encoder-modes' || !object(record.profiles)) throw new Error('Unknown mode history.');
+  const modes = {};
+  for (const [profileId, pair] of Object.entries(record.profiles)) {
+    const recipe = ARCHIVE_RECIPES.find(entry => entry.profileId === profileId);
+    if (!recipe || !exactKeys(pair, ['standard', 'archive'])
+        || !exactKeys(pair.standard, ['preset', 'quality'])
+        || !exactKeys(pair.archive, ['preset', 'quality', 'recipeId'])
+        || pair.archive.recipeId !== recipe.id) throw new Error('Invalid mode history.');
+    for (const mode of ['standard', 'archive']) validateSettings({ profileId, ...pair[mode] });
+    modes[profileId] = pair;
+  }
+  return modes;
+}
+
 class Preferences {
   #loaded;
   #pending = Promise.resolve();
@@ -76,11 +96,15 @@ class Preferences {
   #notices = [];
   #readOnly = false;
   #vendor;
+  #modes = {};
+  #modeReadOnly = false;
+  #modeDirty = false;
 
   constructor({ directory }) {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new TypeError('Preferences require an absolute app-owned directory.');
     this.directory = path.join(directory, PREFERENCES_NAMESPACE);
     this.filename = path.join(this.directory, PREFERENCES_FILE);
+    this.modesFile = path.join(this.directory, MODES_FILE);
     this.#vendor = new VendorPreferences({ directory });
   }
 
@@ -88,6 +112,7 @@ class Preferences {
     const vendor = this.#vendor.snapshot(), profile = catalogProfile(this.#data.profileId);
     const selected = profile?.tier === 'untested' ? { [profile.id]: { preset: profile.defaultPreset, quality: profile.quality.default } } : {};
     return structuredClone({ ...this.#data, settingsByProfile: { ...this.#data.settingsByProfile, ...selected, ...vendor.settingsByProfile },
+      ...(Object.keys(this.#modes).length ? { modeSettings: this.#modes } : {}),
       notices: [...this.#notices, ...vendor.notices] });
   }
 
@@ -104,11 +129,11 @@ class Preferences {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Preference namespace must be an ordinary app-owned directory.');
   }
 
-  async #read() {
+  async #read(filename = this.filename) {
     await this.#ensureDirectory();
-    const before = await fs.lstat(this.filename);
+    const before = await fs.lstat(filename);
     if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > MAX_PREFERENCES_BYTES) throw new Error('Invalid preference file.');
-    const handle = await fs.open(this.filename, 'r');
+    const handle = await fs.open(filename, 'r');
     try {
       const opened = await handle.stat();
       if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== before.dev || opened.ino !== before.ino
@@ -128,6 +153,23 @@ class Preferences {
     } finally { await handle.close(); }
   }
 
+  #preserveModes() {
+    this.#modeReadOnly = true;
+    this.#notice('Saved encoder modes could not be read. The file is preserved. Alternate settings apply to this session only.');
+  }
+
+  async #loadModes() {
+    try {
+      this.#modes = decodeModes(await this.#read(this.modesFile));
+      // An interrupted two-file write, or a later edit in Beta 2, can
+      // leave the companion behind. The active selection always wins.
+      for (const [id, pair] of Object.entries(this.#modes)) {
+        const current = this.#data.settingsByProfile[id];
+        pair[current.recipeId ? 'archive' : 'standard'] = current;
+      }
+    } catch (error) { if (error.code !== 'ENOENT') this.#preserveModes(); }
+  }
+
   load() {
     // One load per process. Re-reading preferences must not replace live manual
     // settings or create a second set of folder authority tokens.
@@ -137,6 +179,7 @@ class Preferences {
         const decoded = decodePreferences(await this.#read());
         this.#data = decoded.data;
         this.#notices = decoded.notices;
+        await this.#loadModes();
       } catch (error) {
         if (error.code !== 'ENOENT') {
           this.#readOnly = true;
@@ -168,21 +211,40 @@ class Preferences {
         return false;
       }
     }
+    if (this.#modeDirty && !this.#modeReadOnly) {
+      try {
+        try { decodeModes(await this.#read(this.modesFile)); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        const modes = { namespace: 'encoder-modes', version: 1, profiles: this.#modes };
+        decodeModes(modes);
+        // Write the second choice first. The old active file remains
+        // authoritative if the process closes between these two replaces.
+        await this.#replace(this.modesFile, JSON.stringify(modes));
+        this.#modeDirty = false;
+      } catch { this.#preserveModes(); }
+    }
+    await this.#replace(this.filename, serialized);
+    return !this.#modeDirty;
+  }
+
+  async #replace(filename, serialized) {
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     let handle;
+    let created = false;
     try {
       handle = await fs.open(temporary, 'wx');
+      created = true;
       await handle.writeFile(serialized, 'utf8');
       await handle.sync();
       await handle.close();
       handle = null;
       await this.#ensureDirectory();
-      await fs.rename(temporary, this.filename);
+      await fs.rename(temporary, filename);
+      created = false;
     } finally {
       await handle?.close().catch(() => {});
-      await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (created) await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
-    return true;
   }
 
   #change(mutate) {
@@ -214,6 +276,14 @@ class Preferences {
     return this.#change(data => {
       data.profileId = settings.profileId;
       const { profileId, ...saved } = settings;
+      const previous = data.settingsByProfile[profileId];
+      if (previous?.recipeId || saved.recipeId || this.#modes[profileId]) {
+        const profile = catalogProfile(profileId);
+        const standard = previous.recipeId ? { preset: profile.defaultPreset, quality: profile.quality.default } : previous;
+        const pair = this.#modes[profileId] ||= { standard, archive: previous.recipeId ? previous : saved };
+        pair[saved.recipeId ? 'archive' : 'standard'] = saved;
+        this.#modeDirty = true;
+      }
       data.settingsByProfile[settings.profileId] = saved;
     });
   }
@@ -237,14 +307,18 @@ class Preferences {
   forget() {
     const pending = this.#pending.then(async () => {
       await this.load();
-      // Only this exact preferences file is forgotten. No paths from its
+      // Only these exact preferences files are forgotten. No paths from their
       // contents, cache entries, provenance records or media are ever deleted.
-      try {
-        await this.#ensureDirectory();
-        const stat = await fs.lstat(this.filename);
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('Preference file must be an ordinary file.');
-        await fs.unlink(this.filename);
-      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      for (const filename of [this.modesFile, this.filename]) {
+        try {
+          await this.#ensureDirectory();
+          const stat = await fs.lstat(filename);
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('Preference file must be an ordinary file.');
+          await fs.unlink(filename);
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+      this.#modes = {};
+      this.#modeDirty = this.#modeReadOnly = false;
       this.#data = defaultPreferences();
       this.#notices = [];
       this.#readOnly = false;

@@ -110,6 +110,7 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
     if (id === 'node:path') return path;
     if (id === 'node:crypto') return require('node:crypto');
     if (id === './src/regular-windows-runtime.cjs') return { verifyRegularWindowsRuntime: () => runtime.promise };
+    if (id === './src/nvidia-archive.cjs') return require('../src/nvidia-archive.cjs');
     if (id === './src/operation-controls.cjs') return { createOperationControls: options => {
       operationControls.push(options); return { operationQualifications: qualification, operationTelemetry: true };
     } };

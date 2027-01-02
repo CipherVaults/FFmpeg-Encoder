@@ -7,6 +7,7 @@ const { WorkspaceToolPool } = require('./workspace-tool-pool.cjs');
 const { WorkspaceStorageMonitor } = require('./workspace-storage-monitor.cjs');
 const { checkVendorCapabilities } = require('./vendor-capabilities.cjs');
 const { createOperationControls } = require('./operation-controls.cjs');
+const { bindArchiveDevice } = require('./nvidia-archive.cjs');
 const { createNativeBackendControls } = require('./native-backend-controls.cjs');
 const { createNativeFileControls, assertProductionNativeFileControls, nativeRefusal } = require('./native-file-controls.cjs');
 
@@ -44,7 +45,8 @@ function createWindowsWorkspace({ runtime, stateDir, outputAccess }) {
   const sharedEvidence = () => evidenceStore ||= Promise.resolve().then(controls.operationStorage)
     .catch(error => { evidenceStore = null; throw error; });
   const common = { ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, runtimeIdentity, stateDir, outputAccess, workspaceStorage };
-  const encode = new EncoderService({ ...common, ...controls, run: encodeRun, operationStorage: sharedEvidence,
+  const encode = new EncoderService({ ...common, ...controls, ...bindArchiveDevice(controls.capabilities),
+    run: encodeRun, operationStorage: sharedEvidence,
     ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities, batchResults: true,
     backgroundEncode: process.platform === 'win32' });
   const batchResults = encode.batchResults;

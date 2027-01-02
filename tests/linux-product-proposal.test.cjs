@@ -115,8 +115,8 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  const optIn=",\n    backgroundEncode: process.platform === 'win32'";
  assert.equal(composition.split(optIn).length,2);
  assert.equal(digest(branch),'25eb725195182367058e8bba67747ae7f8bb8e1ad7a5a3a3930e48d7bab8938e');
- assert.equal(digest(composition),'d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24');
- assert.equal(digest(composition.replace(optIn,'')),'5a65048f05dd39ec8f1a4d12a804a18c003b425bb617ae96460cc31af83d0937');
+ assert.equal(digest(composition),'eecb54c67305b337981092473009b6cd38c615377f33e5d194457bef8d667a2e');
+ assert.equal(digest(composition.replace(optIn,'')),'520d8ce64ae028cfea161c4d8fd84c3952a5d2113fd51b7fbab8064188366c98');
  assert(current.includes('let nativeFilesFailure = null;'));
 });
 
@@ -366,7 +366,8 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
   'src/diagnostics.cjs': [50720,'e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213'],
-  'src/encoder-service.cjs': [219687,'54e966cf497a4903ccb7ec7488be9a60d432104f1a2ee537b4b1275ed0f9819e'],
+  'src/encoder-service.cjs': [220074,'3de29d56a8a912304720f53bdac3352e6ee83b54a214f4ba3fa48f3719439ee6'],
+  'src/preferences.cjs': [15365,'f900b51fbe569e2a9a53ec2168cc2d10fd5af099b93d1abf89534f9736d4c196'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],
    'src/media.cjs': [26906,'731316b0c0826b8c1f0a40fbb4c1969dcc8a78f96c8c2231cb6f05c6630ef5c2'],
    'src/outputs.cjs': [35962,'650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088'],
@@ -444,7 +445,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    assert.equal(actual,successor.uhdSourceDeltas[name].currentSha256);
    changed++;
   }else if(["src/preferences.cjs","src/vendor-preferences.cjs"].includes(name)){
-   const [bytesExpected,shaExpected]=currentOwnerWorkflowSourceDeltas[name];
+  const [bytesExpected,shaExpected]=betaThreeSources[name] || currentOwnerWorkflowSourceDeltas[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else assert.equal(actual,hash,name);

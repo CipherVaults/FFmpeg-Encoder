@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 219687,
-    "sha256": "54e966cf497a4903ccb7ec7488be9a60d432104f1a2ee537b4b1275ed0f9819e"
+    "bytes": 220074,
+    "sha256": "3de29d56a8a912304720f53bdac3352e6ee83b54a214f4ba3fa48f3719439ee6"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -369,8 +369,8 @@ const SOURCE_PINS = {
     "sha256": "650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088"
   },
   "src/preferences.cjs": {
-    "bytes": 11845,
-    "sha256": "d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db"
+    "bytes": 15365,
+    "sha256": "f900b51fbe569e2a9a53ec2168cc2d10fd5af099b93d1abf89534f9736d4c196"
   },
   "src/process-runner.cjs": {
     "bytes": 18389,
@@ -825,8 +825,12 @@ const SOURCE_PINS = {
     "sha256": "a04d16f5cba0213b6b66c61ad4b65992a3cfa2049844276567e07be8d1bd5cc0"
   },
   "src/windows-workspace.cjs": {
-    "bytes": 3974,
-    "sha256": "d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24"
+    "bytes": 4086,
+    "sha256": "eecb54c67305b337981092473009b6cd38c615377f33e5d194457bef8d667a2e"
+  },
+  "src/nvidia-archive.cjs": {
+    "bytes": 4019,
+    "sha256": "32ecd92031caf2115ef58ba0df50a706e61156ef923a2e7fc479c2e7f6ebfd15"
   }
 };
 const CLOSED_RECORD = {

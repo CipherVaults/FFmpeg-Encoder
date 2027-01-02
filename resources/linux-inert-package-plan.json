@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 48543,
-      "sha256": "2829367c8f266d66772c31b8c28162472b38f4f6a747527928362c950cda270e"
+      "bytes": 48678,
+      "sha256": "dd3438bfc26609075e8a3135936129bde6065fa25d8c2455ade472683cc257b6"
     },
     {
       "root": "source",
@@ -1108,8 +1108,8 @@
       "source": "src/encoder-service.cjs",
       "target": "electron/resources/app/src/encoder-service.cjs",
       "group": "application",
-      "bytes": 219687,
-      "sha256": "54e966cf497a4903ccb7ec7488be9a60d432104f1a2ee537b4b1275ed0f9819e"
+      "bytes": 220074,
+      "sha256": "3de29d56a8a912304720f53bdac3352e6ee83b54a214f4ba3fa48f3719439ee6"
     },
     {
       "root": "source",
@@ -1377,6 +1377,14 @@
     },
     {
       "root": "source",
+      "source": "src/nvidia-archive.cjs",
+      "target": "electron/resources/app/src/nvidia-archive.cjs",
+      "group": "application",
+      "bytes": 4019,
+      "sha256": "32ecd92031caf2115ef58ba0df50a706e61156ef923a2e7fc479c2e7f6ebfd15"
+    },
+    {
+      "root": "source",
       "source": "src/operation-aac-discard-clock.cjs",
       "target": "electron/resources/app/src/operation-aac-discard-clock.cjs",
       "group": "application",
@@ -1548,8 +1556,8 @@
       "source": "src/preferences.cjs",
       "target": "electron/resources/app/src/preferences.cjs",
       "group": "application",
-      "bytes": 11845,
-      "sha256": "d497ed746f5c9ac32a84c86acbb2aac91d2006032f7f18c7b78c556266e2c8db"
+      "bytes": 15365,
+      "sha256": "f900b51fbe569e2a9a53ec2168cc2d10fd5af099b93d1abf89534f9736d4c196"
     },
     {
       "root": "source",
@@ -1940,8 +1948,8 @@
       "source": "src/windows-workspace.cjs",
       "target": "electron/resources/app/src/windows-workspace.cjs",
       "group": "application",
-      "bytes": 3974,
-      "sha256": "d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24"
+      "bytes": 4086,
+      "sha256": "eecb54c67305b337981092473009b6cd38c615377f33e5d194457bef8d667a2e"
     },
     {
       "root": "source",

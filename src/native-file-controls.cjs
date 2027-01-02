@@ -203,6 +203,8 @@ const NATIVE_MESSAGES = freeze(Object.assign(Object.create(null), {
   INVALID_CAPABILITY_POLICY: 'The native capability record is not valid.',
   INVALID_CAPABILITY_STATE: 'The native capability state is not valid. Run "Check these settings" again.',
   PROVENANCE_UNAVAILABLE: 'The output could not be given its identity marker.',
+  PROVENANCE_CAPACITY: 'The output record store is full. Processing stopped before the next file. Keep existing records and review storage.',
+  RECOVERY_WRITE_FAILED: 'The recovery copy could not be completed. Keep all existing files and check available space.',
   // Shared preparation and Start codes the native gate passes through (encoder-service.cjs).
   CAPABILITIES_FAILED: 'The encoder capabilities could not be checked.',
   NATIVE_FILE_INSPECTION_REUSE_UNAVAILABLE: 'Inspection reuse is unavailable; using fresh inspection.',

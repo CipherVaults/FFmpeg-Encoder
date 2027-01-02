@@ -73,8 +73,8 @@ const SOURCE_PINS = {
     "sha256": "6e68df2eb93ddda8282b0a7cec8d6dbedff00871222a1f58ed7bc7e0a6d0c10f"
   },
   "main.js": {
-    "bytes": 21206,
-    "sha256": "3d603f6f48d9d9533a63c0d8cc3eed5325db6e40b7665340732eff8962dc7614"
+    "bytes": 17887,
+    "sha256": "18288581e393bf6b49c0c057361fadd755a30f6bd558f6058ce89b70216e6d79"
   },
   "package.json": {
     "bytes": 990,
@@ -253,8 +253,8 @@ const SOURCE_PINS = {
     "sha256": "2cf75cfb1b5ba25a51da513f311fe0287be4700fbf3893f9e27a1440e5e6e91a"
   },
   "src/native-file-controls.cjs": {
-    "bytes": 34422,
-    "sha256": "59e5a7fa60f0af1b8658f8a84f2fbaae540eded69c120725f6e2c2f7adddca80"
+    "bytes": 34685,
+    "sha256": "ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae"
   },
   "src/native-file-oracle.cjs": {
     "bytes": 13381,
@@ -823,6 +823,10 @@ const SOURCE_PINS = {
   "src/remux-obs-paged-cue-inventory.cjs": {
     "bytes": 4611,
     "sha256": "a04d16f5cba0213b6b66c61ad4b65992a3cfa2049844276567e07be8d1bd5cc0"
+  },
+  "src/windows-workspace.cjs": {
+    "bytes": 3974,
+    "sha256": "d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24"
   }
 };
 const CLOSED_RECORD = {

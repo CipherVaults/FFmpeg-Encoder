@@ -23,7 +23,7 @@ test('main opt-in is Linux only and uses app-data state by default', () => {
  const s=fs.readFileSync(path.join(root,'main.js'),'utf8');
  assert.ok(s.includes("process.platform === 'linux' && app.commandLine.hasSwitch('linux-product-candidate')"));
  assert.ok(s.includes("path.join(app.getPath('appData'), 'FFmpegEncoder-Linux-Candidate')"));
- assert.ok(s.includes('else {\n  // Only the reviewed regular Windows engine'));
+ assert.match(s,/else \{\n    \/\/ Only the reviewed regular Windows engine/);
 });
 
 const vm = require('node:vm'), os = require('node:os'), {createRequire}=require('node:module');
@@ -105,11 +105,18 @@ test('Windows construction binds the reviewed regular engine entry point',()=>{
  const begin=current.indexOf('  // Only the reviewed regular Windows engine'),end=current.indexOf('  await service.initializeDiagnostics();');
  assert(begin>=0&&end>begin);
  const branch=current.slice(begin,end).replace(/\n  }\s*$/,'').trim();
- // Only the Windows Encode service opts into automatic inspection.
+ // The verified pair must precede composition. The shell keeps all desktop
+ // actions and only the Windows Encode lane enables automatic inspection.
+ const composition=fs.readFileSync(path.join(root,'src/windows-workspace.cjs'),'utf8');
+ const digest=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
+ assert(branch.includes('await verifyRegularWindowsRuntime('));
+ assert(branch.indexOf('createWindowsWorkspace(')>branch.indexOf('await verifyRegularWindowsRuntime('));
+ assert.doesNotMatch(composition,/require\(['"]electron['"]\)|shell\.|BrowserWindow/);
  const optIn=",\n    backgroundEncode: process.platform === 'win32'";
- assert.equal(branch.split(optIn).length,2);
- assert.equal(require('node:crypto').createHash('sha256').update(branch).digest('hex'),'46f38f23ff2233b4eee4fc6fd58fa0e4d2a19187d1a9e63791ecced267214b56');
- assert.equal(require('node:crypto').createHash('sha256').update(branch.replace(optIn,'')).digest('hex'),'bb3eee57fedb41df7a1a9b5ad3f20d87f83cb69ed45e2131dc53d181c738043e');
+ assert.equal(composition.split(optIn).length,2);
+ assert.equal(digest(branch),'25eb725195182367058e8bba67747ae7f8bb8e1ad7a5a3a3930e48d7bab8938e');
+ assert.equal(digest(composition),'d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24');
+ assert.equal(digest(composition.replace(optIn,'')),'5a65048f05dd39ec8f1a4d12a804a18c003b425bb617ae96460cc31af83d0937');
  assert(current.includes('let nativeFilesFailure = null;'));
 });
 
@@ -356,6 +363,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+  'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
   'src/diagnostics.cjs': [50720,'e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213'],
   'src/encoder-service.cjs': [219687,'54e966cf497a4903ccb7ec7488be9a60d432104f1a2ee537b4b1275ed0f9819e'],
@@ -416,7 +424,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(name==='src/native-file-controls.cjs'){
    assert.equal(hash,'c8f9edab25393bf4944df0e07da239923b97a16f13fc5115842887efb97f81d6');
-   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+  const [bytesExpected,shaExpected]=betaThreeSources[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else if(name==='src/source-catalog-seals.cjs'){

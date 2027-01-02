@@ -90,7 +90,16 @@ async function harness({ runtimePending = false, diagnosticsPending = false, res
   }
   const nativeTheme = { set themeSource(theme) { nativeChanges.push(theme); appearanceOrder.push('native:' + theme); } };
   const appSession = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, protocol: {}, webRequest: { onBeforeRequest() {} } };
-  vm.runInNewContext(source, { console, process: { platform: linuxSwitch ? 'linux' : 'win32', arch: 'x64', resourcesPath: 'resources' }, require(id) {
+  vm.runInNewContext(source, { console, process: { platform: linuxSwitch ? 'linux' : 'win32', arch: 'x64', resourcesPath: 'resources' }, require: function shellRequire(id) {
+    if (id === './src/windows-workspace.cjs') {
+      const module = { exports: {} };
+      const file = path.join(__dirname, '../src/windows-workspace.cjs');
+      vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+        module, process: { platform: 'win32', arch: 'x64' },
+        require: name => shellRequire(name.replace(/^\.\//, './src/')),
+      }, { filename: file });
+      return module.exports;
+    }
     if (id === 'electron') return { app, BrowserWindow: Window, nativeTheme, ipcMain, Menu: { setApplicationMenu: menu => assert.equal(menu, null) }, session: { fromPartition: () => appSession }, protocol: { registerSchemesAsPrivileged() {} },
       dialog: { showErrorBox() { calls.push('blocking-dialog'); }, showMessageBox(...args) {
         const options = args.at(-1);

@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 48405,
-      "sha256": "ce831cf4385af8aac8f8f6cd701ea3ac4b36af103b62b543c8946d712809efaa"
+      "bytes": 48543,
+      "sha256": "2829367c8f266d66772c31b8c28162472b38f4f6a747527928362c950cda270e"
     },
     {
       "root": "source",
@@ -908,8 +908,8 @@
       "source": "main.js",
       "target": "electron/resources/app/main.js",
       "group": "application",
-      "bytes": 21206,
-      "sha256": "3d603f6f48d9d9533a63c0d8cc3eed5325db6e40b7665340732eff8962dc7614"
+      "bytes": 17887,
+      "sha256": "18288581e393bf6b49c0c057361fadd755a30f6bd558f6058ce89b70216e6d79"
     },
     {
       "root": "source",
@@ -1308,8 +1308,8 @@
       "source": "src/native-file-controls.cjs",
       "target": "electron/resources/app/src/native-file-controls.cjs",
       "group": "application",
-      "bytes": 34422,
-      "sha256": "59e5a7fa60f0af1b8658f8a84f2fbaae540eded69c120725f6e2c2f7adddca80"
+      "bytes": 34685,
+      "sha256": "ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae"
     },
     {
       "root": "source",
@@ -1934,6 +1934,14 @@
       "group": "application",
       "bytes": 12888,
       "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
+    },
+    {
+      "root": "source",
+      "source": "src/windows-workspace.cjs",
+      "target": "electron/resources/app/src/windows-workspace.cjs",
+      "group": "application",
+      "bytes": 3974,
+      "sha256": "d33ff2b2564cc185e5862e26e52864cfdc694fe4698558618b60b693b639dc24"
     },
     {
       "root": "source",

@@ -1,16 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, session, protocol, shell, nativeTheme } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
-const { EncoderService } = require('./src/encoder-service.cjs');
-const { WorkspaceCoordinator } = require('./src/workspace-coordinator.cjs');
-const { WorkspaceToolPool } = require('./src/workspace-tool-pool.cjs');
-const { WorkspaceStorageMonitor } = require('./src/workspace-storage-monitor.cjs');
-const { checkVendorCapabilities } = require('./src/vendor-capabilities.cjs');
 const { OutputAccess } = require('./src/output-access.cjs');
-const { createOperationControls } = require('./src/operation-controls.cjs');
-const { createNativeBackendControls } = require('./src/native-backend-controls.cjs');
-const { createNativeFileControls, assertProductionNativeFileControls, nativeRefusal } = require('./src/native-file-controls.cjs');
 const { registerIpc } = require('./src/ipc.cjs');
 const { ENTRY_URL, resolveAsset, registerLocalProtocol } = require('./src/local-protocol.cjs');
 const { AppearanceSettings } = require('./src/appearance.cjs');
@@ -222,52 +213,17 @@ async function createWindow() {
       outputAccess: new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) }),
     });
   } else {
-  // Only the reviewed regular Windows engine can start this branch. No
-  // renderer, IPC handler or capability child exists before verification.
-  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The regular Windows runtime requires Windows x64.');
-  const { verifyRegularWindowsRuntime } = require('./src/regular-windows-runtime.cjs');
-  const runtime = await verifyRegularWindowsRuntime({ root, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
-  if (quitDuringStartup || shutdownComplete) return;
-  const runtimeIdentity = createHash('sha256').update(JSON.stringify(runtime.verified.slice(0, 2)
-    .map(({ sizeBytes, sha256 }) => ({ sizeBytes, sha256 })))).digest('hex');
-  const nativeControls = createNativeBackendControls({ runtime, stateDir,
-    acquireMediaSlot: request => service.acquireNativeMediaSlot(request),
-    retainInitialization: report => service.retainNativeInitialization(report) });
-  // Native file encoding (Beta) is composed once with its fixed empty catalog.
-  // Only the data folder's own condition leaves it unavailable; any other
-  // refusal (extra keys such as policies, a non-genuine backend service, a
-  // non-production brand or a policy row) is a build defect and stops startup.
-  let nativeFiles = null;
-  try {
-    nativeFiles = createNativeFileControls({ stateDir, nativeBackends: nativeControls.nativeBackends,
-      runtime: Object.fromEntries(['ffmpeg', 'ffprobe'].map((name, index) => [name,
-        { file: runtime[name], sizeBytes: runtime.verified[index].sizeBytes, sha256: runtime.verified[index].sha256 }])) });
-  } catch (error) {
-    if (error?.code !== 'NATIVE_FILE_STATE_FOLDER_UNAVAILABLE') throw error;
-    nativeFilesFailure = nativeRefusal(error);
-  }
-  if (nativeFiles) assertProductionNativeFileControls(nativeFiles);
-  const toolPool = new WorkspaceToolPool();
-  const workspaceStorage = new WorkspaceStorageMonitor();
-  const encodeRun = toolPool.runner('encode');
-  const remuxRun = toolPool.runner('remux');
-  const controls = createOperationControls({ runtime, stateDir, run: encodeRun });
-  let evidenceStore;
-  const sharedEvidence = () => evidenceStore ||= Promise.resolve().then(controls.operationStorage)
-    .catch(error => { evidenceStore = null; throw error; });
-  const outputAccess = new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) });
-  const common = { ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe, runtimeIdentity, stateDir, outputAccess, workspaceStorage };
-  const encode = new EncoderService({ ...common, ...controls, run: encodeRun, operationStorage: sharedEvidence,
-    ...nativeControls, nativeFiles, vendorCapabilities: checkVendorCapabilities, batchResults: true,
-    backgroundEncode: process.platform === 'win32' });
-  batchResults = encode.batchResults;
-  const remux = new EncoderService({ ...common, ...createOperationControls({ runtime, stateDir, run: remuxRun }), run: remuxRun, operationStorage: sharedEvidence,
-    preferences: encode.preferences, rememberFolders: false, appSettings: encode.appSettings, diagnostics: encode.diagnostics, batchResults,
-    provenanceJournal: encode.provenanceJournal, inspectionCacheOwner: async signal => {
-      await encode.initializeInspectionCache(signal);
-      return { cache: encode.inspectionCache, warning: encode.cacheWarning };
-    } });
-  service = new WorkspaceCoordinator({ encode, remux, toolPool, storage: workspaceStorage });
+    // Only the reviewed regular Windows engine can start this branch. No
+    // renderer, IPC handler or capability child exists before verification.
+    if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The regular Windows runtime requires Windows x64.');
+    const { verifyRegularWindowsRuntime } = require('./src/regular-windows-runtime.cjs');
+    const runtime = await verifyRegularWindowsRuntime({ root, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath });
+    if (quitDuringStartup || shutdownComplete) return;
+    const { createWindowsWorkspace } = require('./src/windows-workspace.cjs');
+    ({ service, batchResults, nativeFilesFailure } = createWindowsWorkspace({
+      runtime, stateDir,
+      outputAccess: new OutputAccess({ openPath: file => shell.openPath(file), showItemInFolder: file => shell.showItemInFolder(file) }),
+    }));
   }
   await service.initializeDiagnostics();
   if (quitDuringStartup) { await finishShutdown(); return; }

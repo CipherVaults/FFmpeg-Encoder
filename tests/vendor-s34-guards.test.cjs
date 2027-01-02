@@ -129,7 +129,7 @@ const seams = [
     try { assert.throws(() => h.service.startBatch({ planId: plan.planId, fileIds: [plan.items[0].id] }), { code: 'INVALID_PLAN' }); }
     finally { await h.service.taskPromise; }
   }],
-  ['spawn hash', source => source.replace('            requireVendorArgs(entry);', ''), async (t, Service) => {
+  ['spawn hash', source => source.replace(/^(\s*)requireVendorArgs\(entry\);[ \t]*$/m, ''), async (t, Service) => {
     const h = await harness(t, { Service }), plan = await h.prepare(), record = h.service.recordIncident;
     h.service.recordIncident = async event => {
       if (event.reason === 'ENCODE_STARTED') h.service.plan.entries.get(plan.items[0].id).preparedArgs = ['changed'];

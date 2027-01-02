@@ -205,14 +205,16 @@ async function ownedBytes(directory, io = fs) {
   throw Object.assign(new Error('Owned growth namespace did not stabilize within three complete scans.'),
     { code: 'REMUX_OWNED_SCAN_UNSTABLE', attempts: MAX_OWNED_SCAN_ATTEMPTS });
 }
-// The 0.7 Beta 2 fixture names come from JSON.stringify(sorted basenames in src).
+// The Beta 3 list includes the extracted evidence store, AV1 header and Remux
+// readers, workspace, Windows transforms, resolution limits and NVIDIA recipe.
+// Hash JSON.stringify(sorted basenames in src). This covers membership only.
 // Review any membership change before updating this pin. Each file's contents
 // are still read and hashed at open, before admission and at close.
 function sourceModuleNames(entries) {
-  assert.equal(entries.length, 141, 'Unexpected source module count.');
+  assert.equal(entries.length, 148, 'Unexpected source module count.');
   assert.ok(entries.every(e => e.isFile() && !e.isSymbolicLink() && e.name.endsWith('.cjs')), 'Expected regular source modules.');
   const names = entries.map(e => e.name).sort();
-  assert.equal(sha(JSON.stringify(names)), '5ea75b66be790da2f6c3d532c088f11ef80cef1b7299680d1f75d3b75e191ab9',
+  assert.equal(sha(JSON.stringify(names)), 'cd8b3e08396c8cbcebc583fb1e8a133362e0b296edc95a33b2591ee3c5a9c50c',
     'Unexpected source module names.');
   return names;
 }

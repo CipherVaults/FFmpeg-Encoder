@@ -20,12 +20,17 @@ function wrap(t, object, key, action) {
   const original = object[key]; object[key] = function (...args) { return action.call(this, original.bind(this), ...args); };
   t.after(() => { object[key] = original; });
 }
-async function harness(t, { changes = {}, editReference, editPolicy, extra = 0 } = {}) {
+const currentRelease = require('../package.json').version;
+async function harness(t, { changes = {}, editReference, editPolicy, extra = 0, referenceRelease = currentRelease } = {}) {
   const h = await fixture(t, { matroska: true, ...changes });
   await h.owner.close();
   const stateDir = path.join(h.root, 'state'), output = path.join(h.root, 'published');
   await fs.mkdir(stateDir); await fs.mkdir(output);
-  const reference = referenceFor(h), policy = { ...h.policy, reference: editReference ? editReference(reference) : reference };
+  // Qualify synthetic bytes separately with the app version this job will write.
+  // The fixed historical runtime fixture remains unchanged. The complete file size
+  // includes the length of the version in the Matroska generation description.
+  const reference = referenceFor({ ...h, generationDescription: { ...h.generationDescription, appVersion: referenceRelease } });
+  const policy = { ...h.policy, reference: editReference ? editReference(reference) : reference };
   editPolicy?.(policy);
   // The moved fake child has one source filename. Normalize additional source
   // names only inside its simulation of probe/raw output, retaining real queue
@@ -139,6 +144,15 @@ for (const when of ['validated', 'assessed']) for (const location of ['state fol
     assert.equal(links, 0); assert.equal(h.counts.published, 0); await absent(h.entry.destination);
     assert.equal(h.item.outputDisposition.kind, 'retained-completed');
   });
+
+test('an older synthetic reference with a different generation size fails before publishing', async t => {
+  const h = await harness(t, { referenceRelease: '0.7.0-alpha.1' });
+  await h.finish();
+  assert.equal(h.item.status, 'failed');
+  assert.equal(h.item.reasonCode, 'NATIVE_ORACLE_METADATA');
+  assert.equal(h.counts.published, 0);
+  await absent(h.entry.destination);
+});
 
 test('NS-10: forged/stale Start and unavailable controls leave ready authority untouched; a later valid Start runs', async t => {
   const h = await harness(t), token = h.entry.selection, contract = h.entry.contract, controls = h.s.nativeFiles;

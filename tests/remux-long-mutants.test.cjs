@@ -25,14 +25,14 @@ for (const [label, before, after, text, records, bytes] of [
   ['complete-EOF', "syntax(state === 'end' && selected && (!onAuxRecord || seen.has('streams')))", 'syntax(true)', '{"frames":[{}]', 2, 1024],
 ]) test('guard-removal mutant is killed: ' + label, async () => {
   await jsonNegative(require('../src/remux-evidence.cjs'), text, records, bytes);
-  const api = variant('remux-evidence.cjs', before, after);
+  const api = variant('remux-readers.cjs', before, after);
   await assert.rejects(jsonNegative(api, text, records, bytes), { code: 'ERR_ASSERTION' });
 });
 test('guard-removal mutants are killed: terminated and unterminated line ceilings', async () => {
   for (const [guard, text] of [['Buffer.byteLength(line) <= maximum', 'abcdef\n'], ['Buffer.byteLength(pending) <= maximum', 'abcdef']]) {
     const negative = api => assert.rejects(api.createLineSink(() => {}, 5).push(Buffer.from(text)));
     await negative(require('../src/remux-evidence.cjs'));
-    await assert.rejects(negative(variant('remux-evidence.cjs', guard, 'true')), { code: 'ERR_ASSERTION' });
+    await assert.rejects(negative(variant('remux-readers.cjs', guard, 'true')), { code: 'ERR_ASSERTION' });
   }
 });
 test('guard-removal mutants are killed: remux stall and absolute backstop', () => {

@@ -24,5 +24,12 @@ test('ordinary shell rejects untrusted options before private runtime; failed co
 });
 test('entrypoint explicit Linux switch has separate user-data and refuses ambiguous candidate choice',()=>{
  const text=fs.readFileSync(path.join(root,'main.js'),'utf8');assert(text.includes("process.platform === 'linux' && app.commandLine.hasSwitch('linux-ordinary-cpu-candidate')"));assert(text.includes("if ([linuxProductCandidate, linuxOrdinaryCandidate, linuxRemuxCandidate, linuxUnifiedCandidate].filter(Boolean).length > 1) throw new Error('Choose exactly one Linux candidate route.');"));assert(text.includes("path.join(app.getPath('appData'), 'FFmpegEncoder-Linux-Ordinary-Candidate')"));
- const begin='  // A separate verified namespace',end='  await service.initializeDiagnostics();';const branch=text.slice(text.indexOf(begin),text.indexOf(end)).replace(/\n  }\s*$/,'').trim();assert.equal(createHash('sha256').update(branch).digest('hex'),'a4cd1bd2e1f0def9572400ee3ae61a3c77e0738110ca8e70337ff111d57b27b8');
+ // The four Linux routes are byte-identical to their introduction at 49db339.
+ // Pin their actual branch. The integration branch replaced the old Windows
+ // fallback. Its composition is independently pinned in linux-product-proposal.
+ const begin=text.indexOf('  if (linuxUnifiedCandidate) {');
+ const end=text.indexOf('  } else {',begin);
+ assert(begin>=0 && end>begin && end<text.indexOf('  await service.initializeDiagnostics();'));
+ const branch=text.slice(begin,end+3);
+ assert.equal(createHash('sha256').update(branch).digest('hex'),'4eb71970f34e6f2ee4750b9548f145eed997af6c218760a459558e7b8ef2db82');
 });

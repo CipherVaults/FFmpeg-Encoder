@@ -289,6 +289,22 @@ The first mixed run passed 240 of 242 tests. Two historical AV1 fixtures expecte
 
 The controlled prospective service used the exact extracted modules and packaged engine with a test-supplied policy. It denied a revoked decision, matched the shown command and preserved all 240 video frames by timing, all 376 AAC packets and decoded audio. The original and both warnings survived. Local report `resolve-packaged-proof.json` SHA-256 `a37b473c463746f033a4987e7fa726ee3fafd5893db009c7f63ba15bc95b2372` binds these checks. The only app edit here is the independently measured package record. The production reader still verifies the exact source set, sanitized manifest, reader and runtime before offering the narrow file choice. The 25 affected checks and seven inventory checks passed. The rebuilt package still needs a normal end-to-end save and restart.
 
+## Frozen Windows suite and independent checks
+
+At [03552f6](https://github.com/CipherVaults/FFmpeg-Encoder/commit/03552f6e4b2894af0bbf0996311ccc2cab85c7f1) the [shared Windows and Ubuntu checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53261569841) passed. The broader frozen Windows run of 237 files reported **4,739 passed, 87 failed, one cancelled by timeout and 30 skipped**. Keep that raw result. Three additional Linux service files ran on Ubuntu. A historical characterization needs a private tag absent from this clone.
+
+| Finding on the frozen run | Follow-up |
+| --- | --- |
+| 38 native job failures including nested test groups | The synthetic Alpha 1 reference was 882 bytes. The corresponding Beta 3 reference was 881. Unchanged raw frames and timeline, different metadata and template. Make the separate reference with the same release as the job and explicitly require rejection for the older one. No physical adapter claim. |
+| 17 long Remux checks, six parser mutations, one vendor mutation | Verify the seven source additions between the 141 and 148 module inventories. Keep a closed module list and hash file contents. Remove guards in memory in their actual locations. All 187 checks across these four affected files including the native jobs passed. |
+| Four protected source files | The four historical SHA-256s match Beta 2. Check every byte of the reviewed changes and reverse only the eight identified changes in memory to recheck the original four digests. The independent ordinary command golden remains unchanged. |
+| One storage timeout | The storage overrun at an uncertain save passed in isolation and again with the affected file. Eleven checks across storage and the protected baseline passed. No timeout or storage limit changed. |
+| 17 Linux failures on Windows | One assertion sliced from a retired Windows comment. The four Linux routes match 49db339 byte for byte. Check those routes directly with a separate existing Windows construction check. Both targeted tests passed. Exercise POSIX paths and custody on Ubuntu. Linux package construction still needs its own Linux environment and locked ASAR tooling. |
+| Three suspended HDR assertions and one historical review fixture | HDR producer gates remain closed. The blind benchmark server requires private retained assets absent from this integration checkout. Keep both outside candidate claims and preserve all earlier evidence. |
+| 30 skips | 26 Linux launcher, source descriptor and output custody checks, one historical 9.0.2 subtitle check and three optional retained MP3 or dual-AAC fixture checks. |
+
+These corrections affect checks, CI and the dedicated long recording test harness only. The package stays bound to its exact build commit. No release or owner approval follows.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

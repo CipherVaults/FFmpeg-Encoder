@@ -1,3 +1,7 @@
+# Windows Beta 3 direct update · January 2, 2027
+
+The first Setup sent existing 0.7 users through manual removal. The [replacement installer](Execution%20Summaries/2027-01-02_Windows_Setup_Update.md) supports direct updates from Beta 2 and the original 0.7 Candidate. A clean Windows guest retained all 43 test profile files, launched the updated app from Start and preserved the earlier history record. Retry, Cancel, recovery, repeated Setup, a separate 0.6 installation and removal were checked. Use the new Update file for private review. Beta 2 remains public.
+
 # Windows Beta 3 ready for private review · January 2, 2027
 
 The [tested private pair](Execution%20Summaries/2027-01-02_Windows_Beta_3.md#private-handoff-s) comes from `9cf9b26`. The owner PC stays on Beta 2. The chosen Electron design keeps the active file, size, trim, audio and NVIDIA controls together. Running jobs replace the file picker. The 461-file check selected 164 originals by default. One click added 244 confirmed outputs and 53 likely filename matches. There were no new probes on the fully cached pass and no personal jobs.

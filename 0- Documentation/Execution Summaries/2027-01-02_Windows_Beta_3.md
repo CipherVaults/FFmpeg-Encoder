@@ -1,3 +1,5 @@
+> **January 2, 2027 · [Replacement Setup for existing installations](2027-01-02_Windows_Setup_Update.md).** The new private Update file replaces the installer instructions below for direct upgrades. Keep the existing 0.7 installation in place. The original package hashes and removal workflow below describe the first handoff. The portable ZIP and application are unchanged.
+
 # Windows 0.7 Beta 3 · January 2, 2027
 
 > **Private Windows x64 Beta 3 is ready for review.** [The tested pair and rollback steps](#private-handoff-s) belong to [9cf9b26](https://github.com/CipherVaults/FFmpeg-Encoder/commit/9cf9b2644e6f270eee1ff43c5bda6b7a3bae7653). [Final Windows 0.7 remains open](#decision-before-final-windows-07). Earlier checkpoints below retain their own scope and failures. The latest selection decision checks eligible originals and leaves previous outputs, including likely filename matches, unchecked by default.

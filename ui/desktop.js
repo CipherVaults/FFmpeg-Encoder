@@ -338,6 +338,7 @@
       show('studio-search', reviewing);
       show('studio-delivery', encode);
       if (!reviewing || !encode) {
+        write('show-file-details', t('File details'));
         show('studio-cut', false); show('studio-source', false);
         write('studio-output', ''); write('studio-extension', ''); write('studio-overrides', '');
         byId('studio-output').title = '';
@@ -369,7 +370,12 @@
       byId('studio-status').dataset.state = item.status;
       write('studio-facts', line1);
       write('studio-codecs', line2);
-      const problem = item.status !== 'ready' && entry.reason.textContent;
+      const review = item.encodePreservation;
+      const omitting = Boolean(review?.omissionDecisionIds?.length);
+      write('show-file-details', t(review ? 'Review timecode' : 'File details'));
+      const problem = item.status === 'ready'
+        ? omitting && t('This output will omit the timecode track and editing link. You can still undo this choice.')
+        : entry.reason.textContent;
       write('studio-reason', problem || '');
       show('studio-reason', Boolean(problem));
     }

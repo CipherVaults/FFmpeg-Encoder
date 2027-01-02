@@ -153,6 +153,36 @@ Results and Activity now explain the next action in all eight languages. They di
 
 The initial results checks passed 317 cases. Reviewing real windows exposed a filename wrapping one character at a time beside long advice. The first follow-up compact screen displayed the name correctly but the short label occupied less than the expected 100 pixels. The layout now gives the name the full row at that width. All five reopened profiles passed at three window sizes, including the successful Archive batch and four recovery states. A further 207 renderer, locale and journal cases and 48 overlapping final source and display checks passed. Both hosted checks at 95789f7 passed. These are development-window results.
 
+## Transport stream seeking and timing [Q]
+
+On 45848a9 the regular Windows service prepared and saved nine MP4 copies of the three retained 60-second TS samples. Three rounds rotated which file went first. Each measurement starts at preparation and ends at the terminal result. Only the stream copy child is excluded. The target uses decimal GB. These results include the service, media and disk work on this PC. They do not predict a different PC or drive.
+
+| Input bytes | Median seconds | 3 seconds + 6 seconds per GB | Result |
+| ---: | ---: | ---: | --- |
+| 14,331,992 | 2.522 | 3.086 | Met |
+| 106,187,288 | 4.274 | 3.637 | Missed |
+| 287,544,872 | 5.358 | 4.725 | Missed |
+
+Independent linear decoding compared every picture and presentation time in one output per source with its input (5,400 frames). All 24 input seeks on the saved MP4s reached the expected first decoded picture **and** timestamp. Targets were 0, 0.05, 1.95, 2, 2.05, 29.95, 30 and 59.96 seconds. The earlier misses remain recorded. Ahmed permits candidate review with the misses visible. No performance waiver or wider media claim follows. Private receipts `ts-regular1/timing.json` and `ts-regular1/seek1/first-frame.json` cover the service and the independent decoder. The retained historical matrix is separate.
+
+## Cuts with sound and a timecode decision [Q, R]
+
+The Windows desktop saved a cut of the retained H.264 and stereo FLAC test file with two chapters. The selected boundaries were 0.600001–1.999999 seconds. The actual job used CPU H.265, slow, CRF 25, Keep source and Precision FLAC. Independent decoding compared all 41 frame times to the source, every one of the 67,199 stereo samples to the exact source slice, and both original chapter IDs and titles. The chapters are now 0–0.529999 and 0.859999–1.399998 seconds. Original and output hashes were stable. See the private `special1` command record and `linear.json`.
+
+The first attempt to set the cut with Precision AAC showed a generic refusal and lost the timeline slider. Precision FLAC made the same cut eligible. In the refused state, the focused file now points to the applicable audio option when the settings otherwise match this chapter route. No range or audio change is automatic. The retained controlled 1080p30 HEVC export with linked editing timecode was left out because the historical source catalog no longer matches. Its unavailable state now explains which track would be lost. The typed refusals were checked in actual development windows (`special3` through `special5`). A named choice must be backed by a fresh current policy and, for the packaged app, separate packaged proof. An earlier receipt is insufficient.
+
+## Large folder decisions before improving journal throughput
+
+With H.265 NVIDIA Archive p7 CQ 29 and subfolders selected, all 461 distinct sources were checked in all three runs. This includes 244 confirmed earlier outputs and 53 identified by filename. The controlled Windows app used an isolated profile and folder picker responses. Personal sources were read only. Zero Starts, encodes or output files. In the hot profile, unchecking one file and returning to Standard p5 CQ 25 kept 460 checked and launched no additional probes.
+
+| Seed records | Seconds to the selection | Actual FFprobe launches | New inputs |
+| ---: | ---: | ---: | ---: |
+| 0 | 255.709 | 1,814 | 461 |
+| 408 | 52.220 | 212 | 53 |
+| 461 | 29.680 | 0 | 0 |
+
+The first cold test script counted 468 MKVs including seven in reserved staging folders. Its first readback also expected three sample windows for the 15 short files at or below ten seconds. Both assertions failed and are retained. The corrected independent comparison used the existing source paths, per-file sample policy and previous cache records. All 461 cache records matched byte for byte, all 461 identities and decisions reconciled and no staging file was imported. In a fresh profile, checking diagnostic storage took 112,065 event metadata calls even with every video cached. Journal times overlap between workers and cannot be added to elapsed time. Private evidence `obs-cold1`, `obs-408-1` and `obs-hot1` includes the original timings and independent comparisons. The 416 focused UI, service, timecode, chapter and command cases passed.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

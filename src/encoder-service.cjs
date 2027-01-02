@@ -1424,6 +1424,20 @@ class EncoderService extends EventEmitter {
           ...(encodePreservationSelection ? { preservationSelection: encodePreservationSelection } : {}),
           ...(this.operationQualifications?.orientationQualification?.({ inspection, request: item.operationRequest, runtimeIdentity: this.runtimeIdentity, settings }) || {}) });
       } catch (error) {
+        // Explain the alternative only after the normal path has refused the
+        // request. This never changes an edit or authorizes a track omission.
+        if (error?.code === 'RANGE_DURATION_UNKNOWN' && !chapterCandidate && request?.range
+            && chapterFlac && subtitleProbe.chapters?.length && subtitleProbe.format?.format_name === 'matroska,webm'
+            && this.runtimeIdentity === REGULAR_WINDOWS_PAIR && subtitleProbe.streams[0].codec_type === 'video'
+            && this.operationQualifications?.offersChapterRange?.({ request: { ...request, audioPolicy: 'precision-flac', aacBitrateKbps: null },
+              settings, runtimeIdentity: this.runtimeIdentity, hasFlac: true })) {
+          throw fail('CHAPTER_TRIM_AUDIO', 'To trim this video with chapters, try Precision FLAC under Audio for trims.');
+        }
+        if (error?.code === 'UNSUPPORTED_STREAM' && subtitleProbe.streams.some(stream =>
+          stream.codec_type === 'data' && stream.codec_tag_string === 'tmcd'
+          && error.message.startsWith(`Cannot preserve data stream ${stream.index} (`))) {
+          throw fail('TIMECODE_UNAVAILABLE', 'This conversion cannot keep the timecode track and its editing link. The file was left out.');
+        }
         // Missing orientation on a resize that no measured family admits would
         // otherwise report an orientation detail of a route that cannot run.
         // Faults in the file's own geometry evidence keep their specific code.

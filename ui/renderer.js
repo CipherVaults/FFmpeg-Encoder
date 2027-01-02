@@ -316,6 +316,12 @@
     if (typeof reason !== 'string' || !reason) return '';
     if (status === 'failed' && isRemux() && ['REMUX_NATIVE_AV1C', 'REMUX_MKV_AAC_COPY_UNVERIFIED', 'INVALID_OUTPUT'].includes(code))
       return t('The copy failed verification. The original is unchanged.');
+    if (code === 'CHAPTER_TRIM_AUDIO') return t('To trim this video with chapters, try Precision FLAC under Audio for trims.');
+    if (code === 'TIMECODE_UNAVAILABLE') return t('This conversion cannot keep the timecode track and its editing link. The file was left out.');
+    if (studioEnabled() && code === 'ENCODE_PRESERVATION_SETTINGS' && reason.includes('H264 CPU / slower / CRF24'))
+      return t('Timecode choice requires H.264 CPU, slower, CRF 24, full video, original size and copied audio.');
+    if (studioEnabled() && code === 'ENCODE_PRESERVATION_DECISION_REQUIRED')
+      return t('Encoding removes the timecode track and its editing link. Review this file before continuing.');
     if (code === 'PROVENANCE_CAPACITY') return t('The output record store is full. Processing stopped before the next file. Keep existing records and review storage.');
     if (code === 'RECOVERY_WRITE_FAILED') return t('The recovery copy could not be completed. Keep all existing files and check available space.');
     if (code === 'ARCHIVE_DEVICE_CHANGED') return t('The NVIDIA GPU or driver changed. Restart the app to check it again.');
@@ -717,7 +723,14 @@
     fileDetailsLauncher?.addEventListener('click', () => {
       const id = itemRows.has(focusedFileId) ? focusedFileId
         : [...selectedIds].find(id => itemRows.has(id)) || [...itemRows].find(([, entry]) => !entry.row.hidden)?.[0] || itemRows.keys().next().value;
-      if (id) focusFile(id, true, fileDetailsLauncher);
+      if (!id) return;
+      focusFile(id, true, fileDetailsLauncher);
+      const entry = itemRows.get(id);
+      if (studioReview() && !isRemux() && entry?.item.encodePreservation && fileDialog.open && !entry.remuxDetails.hidden) {
+        entry.remuxDetails.open = true;
+        focusAvailable(entry.remuxDetails.querySelector('summary'));
+        entry.remuxDetails.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+      }
     });
   }
 
@@ -3605,7 +3618,9 @@
           if (advice) entry.reason.textContent = advice;
         }
         entry.status.className = `status status-${savedWarning || retained ? 'conflict' : knownStatus}`;
-        entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? recoveryLabels[outcome]
+        const needsChoice = studioEnabled() && item.status === 'unsupported' &&
+          ['CHAPTER_TRIM_AUDIO', 'ENCODE_PRESERVATION_SETTINGS', 'ENCODE_PRESERVATION_DECISION_REQUIRED'].includes(item.reasonCode);
+        entry.status.textContent = t(needsChoice ? 'Needs attention' : savedWarning ? 'Saved with warning' : retained ? recoveryLabels[outcome]
           : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
         entry.status.title = entry.reason.textContent || entry.status.textContent;
         if (surface) {

@@ -4953,6 +4953,55 @@ test('the regular Windows menus share the offered size list and a remembered cei
 });
 
 
+test('Windows desktop names a chapter trim remedy and protects unavailable timecode before selection', async () => {
+  const { api, items } = autoEncodeFixture();
+  const cases = [
+    ['CHAPTER_TRIM_AUDIO', /Precision FLAC/, 'Needs attention'],
+    ['TIMECODE_UNAVAILABLE', /timecode track.*editing link/, 'Unsupported'],
+    ['ENCODE_PRESERVATION_SETTINGS', /H\.264 CPU.*CRF 24.*copied audio/, 'Needs attention'],
+  ];
+  for (const [i, [reasonCode]] of cases.entries()) {
+    Object.assign(items[i], { status: 'unsupported', reasonCode, reason: i === 2 ? 'Full H264 CPU / slower / CRF24' : 'See details.' });
+  }
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  for (const [i, [, reason, status]] of cases.entries()) {
+    by('studio-search').value = items[i].name;
+    await by('studio-search').emit('input');
+    assert.match(by('studio-reason').textContent, reason);
+    assert.equal(by('studio-status').textContent, status);
+    assert.equal(by('start-batch').disabled, true);
+  }
+  assert.equal(h.calls.some(c => ['setEncodePreservationDecisions','startBatch','reprepareEncodingSettings'].includes(c.name)), false);
+});
+
+test('Windows desktop takes Review timecode to the named decision, and returns without a grant', async () => {
+  const { api, items } = autoEncodeFixture();
+  const track = { streamIndex: 2, label: 'Timed link', reasons: ['Original kept.'] };
+  Object.assign(items[0], {
+    status: 'unsupported', reason: 'Review the timed track.', reasonCode: 'ENCODE_PRESERVATION_DECISION_REQUIRED',
+    encodePreservation: { target: 'matroska', status: 'blocked', notice: 'Only this file.',
+      streams: [{ ...track, action: 'blocked' }], omissionDecisionIds: [],
+      omissionCandidates: [{ ...track, id: 'one', target: 'matroska' }] },
+  });
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  by('studio-search').value = items[0].name;
+  await by('studio-search').emit('input');
+  assert.equal(by('show-file-details').textContent, 'Review timecode');
+  assert.match(by('studio-reason').textContent, /removes the timecode track/);
+  await by('show-file-details').click();
+  const group = by('focused-file-details-slot').querySelector('[data-testid="remux-preservation"]');
+  assert.equal(group.open, true);
+  assert.equal(h.document.activeElement === group.querySelector('summary'), true);
+  assert.match(group.textContent, /Timed link/);
+  await by('close-file-details-header').click();
+  assert.equal(h.document.activeElement === by('show-file-details'), true);
+  assert.equal(h.calls.some(c => ['setEncodePreservationDecisions','startBatch','reprepareEncodingSettings'].includes(c.name)), false);
+});
+
 test('Windows desktop edits one exact cut, keeps checked rows through filtering and blocks a reversed interval', async () => {
   const { api, items, state } = autoEncodeFixture();
   items[0].rangeLimitUs = 2350000;

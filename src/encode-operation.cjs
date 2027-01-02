@@ -18,7 +18,7 @@ const { readFileStamp } = require('./source-identity.cjs');
 const { heldChapterVideoEvidence, isChapterFlacStream, requireChapterRangeBinding, consumeChapterRangeCarrier, requireChapterStageProof } =
   require('./operation-chapter-range.cjs');
 const { requireAacPacketRangeBinding, consumeAacPacketRangeCarrier, requireAacPacketRangeStageProof, AAC_PACKET_RANGE_CLOCK } = require('./operation-aac-range-source.cjs');
-const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
+const { assertOwnedEvidenceReservation } = require('./evidence-store.cjs');
 const PACKET_CLOCK = 'matroska-packet-end-plus-codec-delay';
 const usesPacketClock = value => value === PACKET_CLOCK || isExplicitAacDiscardClock(value);
 // Record 47 Q2b: Matroska stores a copied AAC stream's end plus its own codec

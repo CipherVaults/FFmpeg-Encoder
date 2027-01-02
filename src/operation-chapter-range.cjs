@@ -11,7 +11,7 @@ const { clipChapters } = require('./operation-chapters.cjs');
 const { readMatroskaProbeChapters } = require('./operation-chapter-probe.cjs');
 const { readNativeMetadata } = require('./remux-native-reader.cjs');
 const { readFileStamp, sameStamp } = require('./source-identity.cjs');
-const { assertOwnedEvidenceReservation } = require('./operation-storage.cjs');
+const { assertOwnedEvidenceReservation } = require('./evidence-store.cjs');
 const { describeFreshServiceStage, readSealedStageContent } = require('./outputs.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 

@@ -122,9 +122,10 @@ test('only genuine remux observations batch entry checks, cap eight and drain ev
   const api = require('../src/operation-storage.cjs');
   await exercise(api, false); await exercise(api, true); await exercise(api, true, true);
   for (const kind of ['link', 'alias', 'identity', 'shrink', 'EIO']) await exercise(api, true, false, kind);
-  const filename = require.resolve('../src/operation-storage.cjs'), raw = require('node:fs').readFileSync(filename, 'utf8').replace(/\r\n/g, '\n'), Module = require('node:module');
+  const filename = require.resolve('../src/evidence-store.cjs'), raw = require('node:fs').readFileSync(filename, 'utf8').replace(/\r\n/g, '\n'), Module = require('node:module');
   function variant(before, after) { assert.equal(raw.split(before).length, 2); const m = new Module(filename, module); m.filename = filename;
-    m.paths = Module._nodeModulePaths(path.dirname(filename)); m._compile(raw.replace(before, after), filename); return m.exports; }
+    m.paths = Module._nodeModulePaths(path.dirname(filename)); m._compile(raw.replace(before, after), filename);
+    return m.exports.createStorageFamily(require('../src/remux-operation.cjs').deriveRemuxAssessmentBudget); }
   await assert.rejects(exercise(variant('WALK_BATCH = 8', 'WALK_BATCH = 9'), true), { code: 'ERR_ASSERTION' });
   await assert.rejects(exercise(variant('current = await walk(item.remux);\n        // The ledger', 'current = await walk(true);\n        // The ledger'), false), { code: 'ERR_ASSERTION' });
   await assert.rejects(exercise(variant('Promise.allSettled(batch.map(action))',
@@ -232,6 +233,29 @@ test('only genuine remux allowances enlarge retention; ordinary admissions keep 
   await assert.rejects(store.admit({ forecastBytes: LIMITS.capBytes + 1 }));
   await assert.rejects(h.open({ capBytes: LIMITS.capBytes + 1 }));
 });
+test('storage assembly rejects another planner and keeps Remux budgets out of Encode carriers', async t => {
+  const { createStorageFamily, assertOwnedEvidenceReservation } = require('../src/evidence-store.cjs');
+  const { probe, assessment } = longStorageAssessment();
+  const forecastBytes = deriveRemuxBudget(normalizeProbe(probe), probe.format.size).budget.maxSpoolBytes;
+  const spoof = () => ({ budget: { maxSpoolBytes: forecastBytes } });
+  assert.throws(() => createStorageFamily(), TypeError);
+  const unrelated = createStorageFamily(spoof);
+  const forged = unrelated.createRemuxStorageAllowance({}, '1');
+  const store = await (await fixture(t)).open({ deriveRemuxAssessmentBudget: spoof, remuxAllowances: new WeakMap([[forged, { forecastBytes }]]) });
+  await assert.rejects(store.admit({ forecastBytes, remuxAllowance: forged }), /genuine/);
+  const remuxAllowance = createRemuxStorageAllowance(assessment, probe.format.size);
+  const remux = await store.admit({ forecastBytes, remuxAllowance });
+  assert.equal(await store.assertReservation(remux), true);
+  assert.throws(() => assertOwnedEvidenceReservation(store, remux), { code: 'OPERATION_STORAGE_RESERVATION' });
+  await store.finish(remux, { status: 'completed' });
+  const encode = await store.admit({ forecastBytes: 1 });
+  assert.equal(await assertOwnedEvidenceReservation(store, encode), true);
+  assert.throws(() => assertOwnedEvidenceReservation({ ...store }, encode), { code: 'OPERATION_STORAGE_PATH' });
+  await assert.rejects(assertOwnedEvidenceReservation(store, { ...encode }), { code: 'OPERATION_STORAGE_RESERVATION' });
+  await store.finish(encode, { status: 'completed' });
+  await assert.rejects(assertOwnedEvidenceReservation(store, encode), { code: 'OPERATION_STORAGE_RESERVATION' });
+});
+
 test('remux source-derived allowance retains free-space, growth and cumulative sanity guards', async t => {
   const { probe, assessment } = longStorageAssessment(), costs = deriveRemuxBudget(normalizeProbe(probe), probe.format.size);
   const token = createRemuxStorageAllowance(assessment, probe.format.size);

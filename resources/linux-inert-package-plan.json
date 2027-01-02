@@ -780,8 +780,8 @@
       "source": "linux-blue/product-linux-qualification.cjs",
       "target": "electron/resources/app/linux-blue/product-linux-qualification.cjs",
       "group": "application",
-      "bytes": 49349,
-      "sha256": "b97d09b1c543dc8e367233ccff35a7b20426cd0b9ecaab9c71465f827b88f80f"
+      "bytes": 49483,
+      "sha256": "6ae6909f2c5c8413c30968ee77659712e903cca35710b2edc011ebc30ca13665"
     },
     {
       "root": "source",
@@ -1052,8 +1052,8 @@
       "source": "src/encode-operation.cjs",
       "target": "electron/resources/app/src/encode-operation.cjs",
       "group": "application",
-      "bytes": 79017,
-      "sha256": "e85e1bfcadc891182e9a8145df847b46acb4790737cb1b92c2c59a7ad375d07c"
+      "bytes": 79014,
+      "sha256": "7fd37a67ecdaa58fd3bf14ed2ba6480b7dca6bc3d772c7250d64a1351bf86725"
     },
     {
       "root": "source",
@@ -1110,6 +1110,14 @@
       "group": "application",
       "bytes": 231124,
       "sha256": "7cea73028aaa6678eb7dfb82f6a3265581c7898b7667da564f3815d082f466cc"
+    },
+    {
+      "root": "source",
+      "source": "src/evidence-store.cjs",
+      "target": "electron/resources/app/src/evidence-store.cjs",
+      "group": "application",
+      "bytes": 29915,
+      "sha256": "608d059900a34688318da6d10b2a9ac833cbcc9df911e91e942fe079755db33e"
     },
     {
       "root": "source",
@@ -1396,8 +1404,8 @@
       "source": "src/operation-aac-range-source.cjs",
       "target": "electron/resources/app/src/operation-aac-range-source.cjs",
       "group": "application",
-      "bytes": 23683,
-      "sha256": "02b035bfe047ec99026b8658582d8700ab346e04706f1e6cecb7c6ef05f45f26"
+      "bytes": 23680,
+      "sha256": "223cb133733b1366b507892aac7b844fb8c8e8212a4ddcb57c9f8f62a74b7828"
     },
     {
       "root": "source",
@@ -1420,8 +1428,8 @@
       "source": "src/operation-chapter-range.cjs",
       "target": "electron/resources/app/src/operation-chapter-range.cjs",
       "group": "application",
-      "bytes": 30773,
-      "sha256": "c23063a5965a3a8db6caeed864836a62c0edb7858cbd6627913bb4433401d9ed"
+      "bytes": 30770,
+      "sha256": "c44c71c716c82a4fa7ab2dfb70d5c34c96d4dd6a870587516af8a37604c5d0b9"
     },
     {
       "root": "source",
@@ -1516,8 +1524,8 @@
       "source": "src/operation-storage.cjs",
       "target": "electron/resources/app/src/operation-storage.cjs",
       "group": "application",
-      "bytes": 29159,
-      "sha256": "559710d2ac546e0783b9019a6c4bd4807047a33cce28986008862e33aa210511"
+      "bytes": 613,
+      "sha256": "68177447295b4e0e7a960204c792ba86ab71c4c0b08cd71688a62feecccf264e"
     },
     {
       "root": "source",
@@ -2052,8 +2060,8 @@
       "source": "src/remux-obs-long-preparation.cjs",
       "target": "electron/resources/app/src/remux-obs-long-preparation.cjs",
       "group": "application",
-      "bytes": 9412,
-      "sha256": "912f489e6bb67cff0373d78691280548cfdedc91e5956f6d05fdb72d5aee9ce9"
+      "bytes": 9409,
+      "sha256": "3a70caeadb155b360c248828fdb7e37cf9efb9d2a3548a85d92e0e8c175e90be"
     },
     {
       "root": "source",

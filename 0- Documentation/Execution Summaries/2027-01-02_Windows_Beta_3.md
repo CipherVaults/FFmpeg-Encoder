@@ -208,6 +208,29 @@ Both [source checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs
 
 On a disposable two-file Windows folder, the normal desktop applied an AV1 Archive p7 CQ 30 edit from 0.500001 to 2.500001 s. CQ 31 kept the proposed cut and left that file out. Escape kept CQ 31 and restored focus. Choosing the offered H.265 NVIDIA p5 CQ 25 then made both rows ready with exactly the original interval. No outputs were requested. The first pass exposed generic guidance. The second showed the tested CQ options. See private compare1/2. The first mixed test run passed 329 of 330 checks. Its new fallback assertion ran without the translation layer, so the fixture returned its raw technical message. Enabling the normal language layer passed the same assertion. The affected suite then passed 218 checks, plus seven overlapping inventory, locale and privacy checks.
 
+## Recognizing a scene without slowing down a batch
+
+Private trial `eyes2` used the [desktop at aff2403](https://github.com/CipherVaults/FFmpeg-Encoder/commit/aff2403a66240c0b62fb40af8ac7a687dec9a8e2) with a separate low-priority reader, a temporary in-memory picture and competing CPU and disk work. Four warm-ups, three cancellation runs and 36 saves covered real 1080p60 and 2160p30 synthetic motion, CPU H.264 and RTX 5060 AV1. All workers closed. Each of the four source/profile groups had one set of compressed video and audio hashes. All 1,930 sampled keyboard events reached a render callback within 100 ms and the three stop indicators appeared within 4 ms. These are instrumented timings, separate from speech or physical keyboard checks.
+
+| Median of three matched saves | 1080p CPU | 1080p NVIDIA | 4K CPU | 4K NVIDIA |
+| --- | ---: | ---: | ---: | ---: |
+| No picture, frames/s | 179.955 | 136.648 | 40.091 | 35.495 |
+| Focused thumbnail, frames/s | 180.316 | 137.221 | 40.650 | 35.361 |
+| Current scene, frames/s | 171.062 | 136.700 | 39.688 | 35.448 |
+| Current scene updates shown / dropped | 6 / 2 | 9 / 0 | 4 / 13 | 13 / 0 |
+
+Omit both pictures. Live cost 4.94% on HD CPU against 2% and lost the current position on UHD CPU. The still used 236–478 ms after focus without adding an inspection probe. Median time to Ready varied −4.9% to +16.5% even before that reader started. The 2% intake goal remains uncertain and correct orientation and rapid file changes are unproved. No image, decoder or placeholder ships. The earlier incomplete-color control and pre-launch driver error remain recorded.
+
+## Resolve control before qualification
+
+A private proposed-policy trial at the same source used an eight-second HVC1/AAC test file with linked timecode. It required explicit per-file permission, revoked the first choice and refused stale requests. With new permission it saved with a warning. Independent MP4 parsing confirmed the track link and limited BT.709 color. All 240 frames and 376 AAC packets matched timing within one Matroska tick (worst 0.334 ms rounded up). All 384,000 samples per channel decoded identically. Mean absolute decoded video error was 0.333 code values. This generated control in `resolve-dry1` does not activate the installed policy or qualify other camera or editor formats.
+
+## Separate storage from the Remux planner
+
+The current app import scan found a 34-file cycle. The composition root now binds one planner to a private permit registry. The filesystem, carrier and long-recording modules can validate reservations or read storage limits without importing the planner. The two resulting groups have 13 members each. The separate two-file HDR cycle remains untouched. This is a dependency change, with no speed claim or policy renewal.
+
+The production store rejects permits from a second planner even for the identical forecast. A genuine Remux reservation is valid for its own work but cannot authorize an Encode subtitle, AAC or chapter carrier. The admission, free-space, counter, lease and save logic stayed in the filesystem module. All 250 affected checks passed, including the mutation controls, cancellations, long OBS preparation and disk failures. Seven source inventory, locale and privacy checks passed separately. Local records are `modules-start`, `modules-storage`, `capacity1` and `capacity-inventory`.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

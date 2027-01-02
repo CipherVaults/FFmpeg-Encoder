@@ -5,7 +5,7 @@ const path = require('node:path');
 const { ToolError } = require('./process-runner.cjs');
 const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { sameIdentity } = require('./source-identity.cjs');
-const { LIMITS } = require('./operation-storage.cjs');
+const { LIMITS } = require('./evidence-store.cjs');
 const { MAX_SOURCE_BYTES, MAX_DURATION_MS } = require('./remux-obs-mp4-clock.cjs');
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);

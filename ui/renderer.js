@@ -455,10 +455,11 @@
   function chooseAllEncodeFiles(all) { encodeSelection?.reset(all); }
   function selectedEncodeFiles(items) { return encodeSelection.selected(items); }
 
-  const previousOutput = item => isGenerated(item) || automaticEncode() && item.origin?.kind === 'legacy';
+  const confirmPriorAtStart = () => automaticEncode() || directRemux() && isRemux() && snapshot.backgroundRemux === true;
+  const previousOutput = item => isGenerated(item) || confirmPriorAtStart() && item.origin?.kind === 'legacy';
   function selectedEarlierOutputs() {
     const known = [], possible = [];
-    if (automaticEncode()) for (const item of snapshot.items) {
+    if (confirmPriorAtStart()) for (const item of snapshot.items) {
       if (!selectedIds.has(item.id)) continue;
       if (isGenerated(item)) known.push(item.id);
       else if (item.origin?.kind === 'legacy') possible.push(item.id);
@@ -1228,7 +1229,7 @@
       if (!sameDraft) intakeViews.delete(displayedOperation);
       if (!sameDraft && isRemux() && preparedRemuxTarget() && !(directRemux() && remuxTargetChosen)) byId('remux-target').value = preparedRemuxTarget();
       selectedIds = automaticEncode() ? selectedEncodeFiles(next.items)
-        : continuing && isRemux() ? remuxSelection.selected(next.items) : new Set((next.items || []).filter(item => sameDraft
+        : isRemux() && (continuing || confirmPriorAtStart()) ? remuxSelection.selected(next.items) : new Set((next.items || []).filter(item => sameDraft
         ? selectedIds.has(item.id) && selectableStatuses.has(item.status) : item.status === 'ready').map(item => item.id));
       selectionDraftId = next.operationDraft?.id || null;
       dirty = Boolean(next.encodingSettingsStale || automaticEncode() && updateEncodeSettings);
@@ -1770,7 +1771,7 @@
 
   function syncSelection() {
     syncFilesDrawerPresentation();
-    const readyForStart = snapshot.phase === 'ready' && !dirty && !viewPendingCommands() && !developerSessionClosed;
+    const readyForStart = snapshot.phase === 'ready' && !waitingForRemuxCheck() && !dirty && !viewPendingCommands() && !developerSessionClosed;
     const canSelect = readyForStart || checkingFiles() && snapshot.phase === 'preparing' && !cancelPending && !snapshot.preparation?.updatingSettings;
     const eligible = (snapshot.items || []).filter(item => selectableStatuses.has(item.status));
     const eligibleIds = new Set(eligible.map(item => item.id));
@@ -1803,7 +1804,9 @@
     }
     const { known, possible } = selectedEarlierOutputs();
     visible('included-outputs', known.length + possible.length > 0);
-    putStatusChange('included-outputs', possible.length
+    putStatusChange('included-outputs', isRemux()
+      ? t('Previous outputs selected for copying: {known} confirmed, {possible} by filename only.', { known: known.length, possible: possible.length })
+      : possible.length
       ? t('Previous outputs selected: {known} confirmed, {possible} by filename only. Re-encoding may reduce quality.', { known: known.length, possible: possible.length })
       : known.length ? t('Previous outputs selected: {count}. Re-encoding may reduce quality.', { count: known.length }) : '');
     byId('start-batch').disabled = !readyForStart || automaticEncode() && (updateEncodeSettings || !settingsValid()) || !selectedIds.size || !snapshot.planId || hasOperationEdits() || remuxTargetChanged();
@@ -1857,13 +1860,22 @@
         || (window.innerWidth < 1100 && window.innerHeight < 730
           && ['large','extra-large'].includes(document.documentElement.dataset.interfaceSize))));
   }
+  const compactRemux = () => studioReview() && activeWorkspace === 'remux' && isRemux()
+    && (window.innerWidth < 930 || window.innerHeight < 655
+      || window.innerWidth < 1100 && ['large', 'extra-large'].includes(document.documentElement.dataset.interfaceSize));
   function syncCompactEncode(preferred) {
     const group = byId('encode-switcher');
-    const active = compactEncode();
+    const copying = compactRemux();
+    const active = compactEncode() || copying;
+    const caption = t(copying ? 'Remux' : 'Encode settings');
+    putStatusChange('compact-options', caption);
+    group.setAttribute('aria-label', caption);
+    byId('compact-files').setAttribute('aria-controls', copying ? 'remux-batch-slot' : 'encode-batch-slot');
+    byId('compact-options').setAttribute('aria-controls', copying ? 'remux-setup-panel remux-info' : 'setup-panel');
     const target = document.activeElement;
-    const setting = byId('setup-panel'), places = byId('location-panel');
+    const setting = byId(copying ? 'remux-info' : 'setup-panel'), places = byId('location-panel');
     if (active) {
-      const compactKey = automaticEncode() ? snapshot.operationDraft?.id || snapshot.planId : snapshot.planId;
+      const compactKey = automaticEncode() || copying ? snapshot.operationDraft?.id || snapshot.planId : snapshot.planId;
       if (compactPlan !== compactKey) {
         compactPlan = compactKey;
         compactPane = 'files';
@@ -1880,12 +1892,12 @@
     visible('encode-switcher', active);
     visible('compact-back', active && compactPane === 'places');
     const inspect = byId('compact-inspect');
-    visible('compact-inspect', active && compactPane === 'files' && dirty && !checkingFiles() && !updateEncodeSettings);
+    visible('compact-inspect', active && !copying && compactPane === 'files' && dirty && !checkingFiles() && !updateEncodeSettings);
     inspect.disabled = byId('prepare-batch').disabled;
     if (active) {
       for (const key of compactViews) byId('compact-' + key).setAttribute('aria-pressed', String(key === compactPane));
       const readout = byId('profile-readout');
-      const text = readout.hidden ? '' : readout.textContent;
+      const text = copying ? byId('remux-heading').textContent : readout.hidden ? '' : readout.textContent;
       putStatusChange('compact-readout', text);
       byId('compact-readout').title = text;
     }
@@ -1894,7 +1906,7 @@
     }
   }
   function chooseCompactPane(key) {
-    if (!compactEncode()) return;
+    if (!compactEncode() && !compactRemux()) return;
     closeHelp();
     syncCompactEncode(key);
     byId('workspace-viewport').scrollTop = 0;
@@ -2100,7 +2112,8 @@
 
   function renderFocusedFile() {
     if (studioReview() && !fileDialog.open && (!itemRows.has(focusedFileId) || itemRows.get(focusedFileId).row.hidden)) {
-      focusedFileId = snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden)?.id || null;
+      const pendingAudio = isRemux() && snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden && item.remux?.audioShift && !item.remux.audioShift.approved);
+      focusedFileId = pendingAudio?.id || snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden)?.id || null;
     }
     const previous = itemRows.get(displayedFileId);
     const entry = itemRows.get(focusedFileId);
@@ -2131,7 +2144,7 @@
       byId('focused-file-name').title = item.name;
       put('focused-file-origin', [originLabel(item), generationSummary(item)].filter(Boolean).join(' · '));
       put('focused-file-state', [entry.status.textContent, t(selectedIds.has(item.id) ? 'Selected for this batch' : 'Not selected'), outsideFileListView(item) ? t('Outside current file-list view') : ''].filter(Boolean).join(' · '));
-      const reason = refusalText(item.reason, item.reasonCode, item.status);
+      const reason = item.result && savedFileNotes(item.result) || refusalText(item.reason, item.reasonCode, item.status);
       put('focused-file-summary', reason || sourceMediaSummary(item.summary) || t('Inspection details are unavailable.'));
       byId('focused-file-details-slot').dataset.lead = reason ? 'reason' : 'metadata';
       if (aggregateSnapshot) {
@@ -2160,7 +2173,88 @@
     }
     renderWorkbenchGeometry();
     showStudioFile(entry);
+    if (studioReview() && isRemux()) renderRemuxFile(entry);
   }
+
+  function remuxPresentation(entry) {
+    if (!entry) return { reason: '', note: '', caption: '' };
+    const { item } = entry;
+    const details = item.remux;
+    const ready = item.status === 'ready';
+    const prior = previousOutput(item) ? t(isGenerated(item) ? 'Previously encoded' : 'Possible previous output') : '';
+    let reason = entry.reason.textContent || entry.status.textContent, note = '', caption = reason;
+    const audio = details?.audioShift;
+    const subtitle = details?.streams?.find(stream => stream.codecType === 'subtitle' && stream.action === 'blocked');
+    const omissions = details?.streams?.filter(stream => stream.action === 'explicitly-omitted') || [];
+    const target = ({ matroska: 'MKV', mp4: 'MP4', mov: 'MOV' })[details?.target] || '';
+    if (omissions.length) {
+      const tracks = omissions.map(stream => streamName(stream)).join(', ');
+      reason = t('Tracks left out by request: {tracks}', { tracks: isolate(tracks) });
+      note = ready ? t('Review the track choices in File details.') : entry.reason.textContent;
+      caption = reason;
+    } else if (audio && finite(audio.milliseconds) && audio.milliseconds > 0) {
+      reason = audio.approved ? t('Audio {milliseconds} ms earlier (approved for this file)', audio)
+        : t('{target} would play audio {milliseconds} ms earlier.', { target, milliseconds: audio.milliseconds });
+      note = audio.approved ? ready ? t('This choice applies to this file only.') : entry.reason.textContent
+        : t('Keep this file out or allow the change for this file only. Other files keep their own timing.');
+      caption = audio.approved ? reason : t('Choose audio timing');
+    } else if (subtitle?.codecName === 'subrip' && details.target === 'mp4') {
+      reason = t('MP4 cannot copy the SubRip subtitle as it is.');
+      note = t('Remux keeps the original tracks. Check File details before choosing a different container.');
+      caption = t('SubRip subtitle cannot be copied');
+    } else if (item.reasonCode === mp4AudioClockRefusal && item.summary?.codec === 'av1') {
+      reason = t('This AV1 file’s audio timing cannot be verified in MP4.');
+      note = t('No tracks will be dropped to make it fit.');
+      caption = reason;
+    } else if (ready) {
+      reason = t('All tracks will be copied without re-encoding.');
+      const audioTrack = details?.streams?.some(stream => stream.codecType === 'audio' && stream.action === 'preserve-copy');
+      caption = [t('Ready'), t(audioTrack ? 'Copy audio' : 'Full video'), prior].filter(Boolean).join(' · ');
+    }
+    return { prior, reason, note, caption, audio };
+  }
+
+  let visibleShift = null;
+  function renderRemuxFile(entry) {
+    const info = remuxPresentation(entry);
+    const button = entry?.remuxButtons.find(control => control.dataset.testid === 'remux-audio-shift');
+    const canChoose = Boolean(button && !button.disabled && info.audio && finite(info.audio.milliseconds)
+      && info.audio.milliseconds > 0 && !remuxInspection);
+    visibleShift = canChoose ? { entry, shift: info.audio } : null;
+    surface.remuxFile({ ...info, entry, included: selectedIds.has(entry?.item.id), canChoose });
+  }
+
+  function activeShift() {
+    const shown = visibleShift;
+    if (!shown || !studioReview() || !isRemux() || !directRemux() || viewPendingCommands()
+        || snapshot.phase !== 'ready' || !snapshot.planId || snapshot.operationDraft?.operation !== 'remux'
+        || snapshot.operationDraft.frozen || dirty || remuxTargetChanged()
+        || shown.entry !== itemRows.get(focusedFileId) || shown.entry.item.remux?.audioShift?.id !== shown.shift.id) return null;
+    return shown;
+  }
+  byId('remux-allow').addEventListener('click', async () => {
+    const choice = activeShift();
+    if (!choice) return;
+    const id = choice.entry.item.id;
+    const focus = document.activeElement === byId('remux-allow');
+    await requestAudioShift(id, choice.shift);
+    if (focus && studioReview() && isRemux() && focusedFileId === id && document.activeElement === document.body) {
+      const button = byId('remux-allow');
+      if (!button.disabled && !byId('remux-choice').hidden) button.focus();
+      else itemRows.get(id)?.name.focus();
+    }
+  });
+  byId('remux-leave').addEventListener('click', () => {
+    const choice = activeShift();
+    if (!choice || choice.shift.approved) return;
+    const { item } = choice.entry;
+    changeSelection(item, false);
+    const rows = snapshot.items.filter(row => row.id !== item.id && !itemRows.get(row.id)?.row.hidden);
+    const next = rows.find(row => row.remux?.audioShift && !row.remux.audioShift.approved) || rows.find(row => row.status === 'ready');
+    focusFile(next?.id || item.id);
+    if (compactRemux()) chooseCompactPane('files');
+    itemRows.get(focusedFileId)?.name.focus();
+  });
 
   function renderSelectedReview() {
     const list = byId('selected-review-list');
@@ -2230,7 +2324,11 @@
       target: isolate(byId('remux-target').value),
       saved: appDefaults?.defaults?.remuxTarget ? isolate(appDefaults.defaults.remuxTarget) : t('not yet read'),
     }));
-    putStatusChange('remux-support-notice', directRemux() ? t('Choose files, an output folder and a container. Compatible files appear here automatically.') : t(snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.'));
+    if (studioEnabled()) {
+      const target = ({ matroska: 'MKV', mp4: 'MP4', mov: 'MOV' })[byId('remux-target').value];
+      putStatusChange('remux-heading', target ? t('Remux to {target}', { target }) : t('Remux'));
+    }
+    putStatusChange('remux-support-notice', studioEnabled() ? t('Copy the original tracks without re-encoding.') : directRemux() ? t('Choose files, an output folder and a container. Compatible files appear here automatically.') : t(snapshot.remuxSupport?.notice || 'Each file requires exact current qualification. Unsupported streams, relationships and targets remain blocked; an omission decision may not resolve every refusal.'));
     const changed = remuxTargetChanged();
     const notices = [];
     if (!remuxTargetAvailable()) notices.push(targets.length
@@ -2288,7 +2386,7 @@
     select.value = workbenchResolutionChoice ?? (workbenchResolutions.has(saved) ? saved : 'source');
     const intakeEdit = checkingFiles() && snapshot.phase === 'preparing' && encodeInspection && !cancelPending;
     select.disabled = drainingEncodePreferences || isRemux() || !intakeEdit && (isBusy() || viewPendingCommands() > 0) || cancelPending || developerSessionClosed
-      || Boolean(currentDraft && ((!editableOperationDraft() && !(automaticEncode() && updateEncodeSettings)) || hasOperationEdits() || typeof api.updateBatchOperationDefaults !== 'function'));
+      || Boolean(currentDraft && ((!editableOperationDraft() && !(automaticEncode() && (updateEncodeSettings || waitingForRemuxCheck()))) || hasOperationEdits() || typeof api.updateBatchOperationDefaults !== 'function'));
     visible('workbench-resolution-reset', !isRemux() && typeof api.rememberEncodeResolution === 'function'
       && (rememberedEncodeResolution !== null || defaults?.origins?.resolution === 'batch'));
     byId('workbench-resolution-reset').disabled = select.disabled;
@@ -2355,8 +2453,14 @@
     return Object.fromEntries(Object.keys(defaults.values).filter(key => defaults.origins[key] === 'batch').map(key => [key, defaults.values[key]]));
   }
 
+  // During the other lane's exclusive source check preferences can be
+  // stored, but an existing Encode plan cannot be changed or started.
+  function waitingForRemuxCheck() {
+    return studioEnabled() && !isRemux() && aggregateSnapshot?.workspaces.remux.phase === 'preparing';
+  }
+
   function editableOperationDraft() {
-    return !developerSessionClosed && discardableOperationDraft() && !dirty && !snapshot.encodingSettingsStale;
+    return !developerSessionClosed && !waitingForRemuxCheck() && discardableOperationDraft() && !dirty && !snapshot.encodingSettingsStale;
   }
 
   function discardableOperationDraft() {
@@ -2850,6 +2954,20 @@
     }
   }
 
+  function requestAudioShift(fileId, shift) {
+    return command(async () => {
+      const draft = snapshot.operationDraft;
+      const current = snapshot.items?.find(item => item.id === fileId)?.remux?.audioShift;
+      if (!isRemux() || snapshot.phase !== 'ready' || dirty || remuxTargetChanged() || !draft || draft.frozen
+          || current?.id !== shift.id) throw new Error(t('Review the current prepared file before changing its audio shift choice.'));
+      const ids = new Set((snapshot.items || []).map(item => item.remux?.audioShift)
+        .filter(choice => choice?.approved).map(choice => choice.id));
+      if (current.approved) ids.delete(current.id); else ids.add(current.id);
+      applySnapshot(await api.setRemuxAudioChoices({ planId: snapshot.planId, draftId: draft.id,
+        revision: draft.revision, decisionIds: [...ids] }));
+    });
+  }
+
   function renderRemuxDecisions(entry) {
     const remux = isRemux(), field = remux ? 'remux' : 'encodePreservation';
     const details = entry.item[field];
@@ -2915,17 +3033,7 @@
         button.addEventListener('click', async () => {
           const focused = document.activeElement === button && focusedFileId === fileId;
           const navigation = workspaceNavigationRevision, draftId = snapshot.operationDraft?.id;
-          await command(async () => {
-            const draft = snapshot.operationDraft;
-            const current = snapshot.items?.find(item => item.id === fileId)?.remux?.audioShift;
-            if (!isRemux() || snapshot.phase !== 'ready' || dirty || remuxTargetChanged() || !draft || draft.frozen
-                || current?.id !== shift.id) throw new Error(t('Review the current prepared file before changing its audio shift choice.'));
-            const ids = new Set((snapshot.items || []).map(item => item.remux?.audioShift)
-              .filter(choice => choice?.approved).map(choice => choice.id));
-            if (current.approved) ids.delete(current.id); else ids.add(current.id);
-            applySnapshot(await api.setRemuxAudioChoices({ planId: snapshot.planId, draftId: draft.id,
-              revision: draft.revision, decisionIds: [...ids] }));
-          });
+          await requestAudioShift(fileId, shift);
           if (focused && fileDialog.open && isRemux() && snapshot.phase === 'ready' && snapshot.operationDraft?.id === draftId
               && workspaceNavigationRevision === navigation && focusedFileId === fileId) {
             const active = document.activeElement;
@@ -3282,7 +3390,7 @@
     // The regular Encode list opens the editor in a dialog. Keep each
     // editor and its draft alive off the document until the user opens it.
     // Windows then only has to expose the file rows and the active editor.
-    const dialogOnly = automaticEncode();
+    const dialogOnly = automaticEncode() || studioEnabled() && isRemux();
     details.append(name);
     if (!dialogOnly) details.append(body);
     // Classification and its deliberate action stay visible in compact rows.
@@ -3294,9 +3402,9 @@
       opener.setAttribute('aria-controls', 'file-details-dialog');
       opener.addEventListener('click', event => {
         event.preventDefault();
-        if (opener === name && studioReview() && !isRemux()) {
+        if (opener === name && studioReview()) {
           focusFile(item.id);
-          if (compactEncode()) chooseCompactPane('options');
+          if (compactEncode() || compactRemux()) chooseCompactPane('options');
         } else focusFile(item.id, true, opener);
       });
     }
@@ -3382,7 +3490,7 @@
       const jobStage = snapshot.progress?.fileId === item.id ? snapshot.progress.stage : null;
       const verificationCoverage = remuxVerificationCoverage(item);
       const tryMatroska = item.reasonCode === mp4AudioClockRefusal && canTryMatroska();
-      const key = JSON.stringify([locale?.current(), currentOperation(), item.name, item.outputName, item.status, item.reason, item.reasonCode, item.nativeReasons, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.outputDisposition, item.timing, verificationCoverage, jobStage, tryMatroska]);
+      const key = JSON.stringify([locale?.current(), currentOperation(), studioReview(), item.name, item.outputName, item.status, item.reason, item.reasonCode, item.nativeReasons, item.remux?.audioShift, item.remux?.omissionDecisionIds, item.summary, item.origin, item.reencodeAuthorized, item.outcome, item.result, item.outputDisposition, item.timing, verificationCoverage, jobStage, tryMatroska]);
       if (key !== entry.key) {
         entry.key = key;
         entry.checkbox.setAttribute('aria-label', t('{operation} {name}', { operation: operationName(), name: isolate(item.name) }));
@@ -3438,7 +3546,7 @@
         entry.commandDetails.hidden = !['ready', 'conflict', 'pending', 'running', 'validating', 'success', 'failed', 'cancelled', 'unprocessed'].includes(item.status);
         if (entry.commandDetails.open && !entry.commandDetails.hidden) loadEncodingDetails(entry);
         const knownStatus = Object.hasOwn(statusLabels, item.status) ? item.status : 'pending';
-        const savedWarning = item.outcome === 'saved-with-warning';
+        const savedWarning = item.outcome === 'saved-with-warning' || item.result?.outcome === 'saved-with-warning';
         const retained = ['retained-completed', 'publication-uncertain'].includes(item.outputDisposition?.kind);
         entry.status.className = `status status-${savedWarning || retained ? 'conflict' : knownStatus}`;
         entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? 'Completed stage retained'
@@ -3454,12 +3562,15 @@
           if (terminalPhases.has(snapshot.phase) && item.status === 'success' && item.outputDisposition?.published) {
             entry.name.textContent = item.outputName || item.name;
             entry.name.title = entry.name.textContent;
-            entry.caption.textContent = savedWarning ? entry.reason.textContent || t('Saved with warning') : '';
+            entry.caption.textContent = savedWarning ? (item.result && savedFileNotes(item.result)) || entry.reason.textContent || t('Saved with warning') : '';
+          } else if (isRemux() && item.status === 'unsupported' && terminalPhases.has(snapshot.phase)) {
+            entry.caption.textContent = remuxPresentation(entry).reason;
           }
+          if (studioReview() && isRemux()) entry.caption.textContent = remuxPresentation(entry).caption;
           entry.caption.title = entry.caption.textContent;
-          if (studioReview() && !isRemux()) {
+          if (studioReview()) {
             entry.name.removeAttribute('aria-haspopup');
-            entry.name.setAttribute('aria-controls', 'studio-source');
+            entry.name.setAttribute('aria-controls', isRemux() ? 'remux-info' : 'studio-source');
           } else {
             entry.name.setAttribute('aria-haspopup', 'dialog');
             entry.name.setAttribute('aria-controls', 'file-details-dialog');
@@ -3500,7 +3611,7 @@
       : t('Needs attention: {files}. Expand a filename for its reason and available actions.', { files: problems.join(' · ') });
     putStatusChange('attention-warning', problems.length ? attention : '');
     visible('empty-message', !items.length && !checkingFiles());
-    visible('reencode-toolbar', !automaticEncode() && counts.generated > 0 && snapshot.phase === 'ready' && !dirty);
+    visible('reencode-toolbar', !confirmPriorAtStart() && counts.generated > 0 && snapshot.phase === 'ready' && !dirty);
     const permission = t('Select all eligible includes compatible generated outputs in this batch.');
     const warning = isRemux() ? t('Remux copies qualified streams without a new lossy encoding generation.')
       : t('Re-encoding an already compressed video can introduce additional quality loss.');
@@ -3702,6 +3813,9 @@
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
     const overview = aggregateSnapshot && activeWorkspace === 'jobs';
     visible('peer-operation-bar', Boolean(peer && !overview));
+    const waiting = activeWorkspace === 'encode' && waitingForRemuxCheck();
+    visible('peer-check-note', waiting);
+    if (waiting) putStatusChange('peer-check-note', t('You can save Encode settings now. Batch edits and Start wait until Remux finishes checking files.'));
     if (peer) {
       const view = aggregateSnapshot.workspaces[peer];
       const file = view.items?.find(item => item.id === view.progress?.fileId)?.name || '';
@@ -3823,7 +3937,18 @@
     return [audio ? t(audio) : '', range, file?.outputName?.split('.').pop()?.toUpperCase()].filter(Boolean).join(' · ');
   }
 
-  function updateLiveSurface(item, position, progress, preparing, processing, activeStage) {
+  // Only the decoded presentation pass reports actual frame counts. Other
+  // checks use bytes or process steps and have no reliable overall fraction.
+  function checkedRemuxFrames(progress) {
+    if (!surface || !isRemux() || snapshot.phase !== 'running' ||
+        progress.stage !== 'evidence-collection' || progress.verificationStage !== 'obs-mp4-paged-presentation') return '';
+    const { completed, total } = progress;
+    if (!Number.isSafeInteger(completed) || !Number.isSafeInteger(total) || completed <= 0 || completed > total) return '';
+    const language = locale?.current?.();
+    return t('{count} of {total} frames checked', { count: completed.toLocaleString(language), total: total.toLocaleString(language) });
+  }
+
+  function updateLiveSurface(item, position, progress, preparing, processing, activeStage, checkedFrames) {
     const live = activeWorkspace === currentOperation() && !preparing && ['running', 'cancelling'].includes(snapshot.phase);
     const next = [];
     if (live && position && !cancelPending && snapshot.phase === 'running') {
@@ -3835,7 +3960,7 @@
     const stage = progress.stage === 'publication' ? t('Saving') : activeStage;
     if (live && processing && !cancelPending && snapshot.phase !== 'cancelling') {
       put('progress-label', progress.stage === 'publication' ? t('Saving the verified file') : activeStage);
-      put('progress-note', t('Time estimates pause during checks and saving.'));
+      put('progress-note', checkedFrames || t('Time estimates pause during checks and saving.'));
     }
     surface.monitor({ live, snapshot, stage, position, next, path: outputFolder?.path,
       media: live ? monitorMedia(draftFiles.get(item?.id)?.request, item, false) : '', post: Boolean(processing) });
@@ -3868,12 +3993,13 @@
     else byId('encode-progress').removeAttribute('value');
     if (hasPercent) byId('active-job-progress').value = Math.min(100, Math.max(0, progress.percent));
     else byId('active-job-progress').removeAttribute('value');
-    const activeStage = t(currentJobLabel());
+    const checkedFrames = checkedRemuxFrames(progress);
+    const activeStage = checkedFrames ? t('Checking video timing') : t(currentJobLabel());
     for (const progressId of ['encode-progress', 'active-job-progress']) {
       byId(progressId).setAttribute('aria-label', t('{stage} progress', { stage: activeStage }));
-      byId(progressId).setAttribute('aria-valuetext', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : t('{stage}; progress is indeterminate', { stage: activeStage }));
+      byId(progressId).setAttribute('aria-valuetext', checkedFrames || (hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : t('{stage}; progress is indeterminate', { stage: activeStage })));
     }
-    put('active-job-summary', [activeStage, item?.name ? isolate(item.name) : '', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : '',
+    put('active-job-summary', [activeStage, checkedFrames, item?.name ? isolate(item.name) : '', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : '',
       preparing && preparation.total ? t('{resolved} of {total} files inspected · {reused} reused', { resolved: preparation.resolved, total: preparation.total, reused: preparation.reused || 0 }) : ''].filter(Boolean).join(' · '));
     put('percent', hasPercent ? `${Math.min(100, Math.max(0, progress.percent)).toFixed(1)}%` : processing ? t('Processing') : t('In progress'));
     put('progress-label', snapshot.phase === 'preparing' ? t('Inspecting media') : snapshot.phase === 'checking' ? t('Checking encoders') : processing ? activeStage : isRemux() ? t('Remux progress') : t('Encoding progress'));
@@ -3897,7 +4023,7 @@
     put('output-size', aggregateSnapshot ? readings.size : processing ? '—' : bytes(progress.bytes));
     put('estimated-output-size', aggregateSnapshot ? readings.estimate : processing ? '—' : bytes(estimatedOutputBytes(progress)));
     put('eta', aggregateSnapshot ? readings.eta : processing ? '—' : duration(progress.etaSeconds));
-    if (surface) updateLiveSurface(item, position, progress, preparing, processing, activeStage);
+    if (surface) updateLiveSurface(item, position, progress, preparing, processing, activeStage, checkedFrames);
     renderElapsed();
   }
 
@@ -3968,7 +4094,7 @@
     const saved = showResults && phase === 'completed'
       ? (snapshot.items || []).filter(item => item.status === 'success' && item.outputDisposition?.published === true).length : 0;
     const allPublished = saved > 0 && saved === snapshot.items.length && !(snapshot.items || []).some(file =>
-      file.outcome === 'saved-with-warning' || file.evidenceWarning || file.outputAccessWarning || file.bookkeepingPending);
+      file.outcome === 'saved-with-warning' || file.result?.outcome === 'saved-with-warning' || file.evidenceWarning || file.outputAccessWarning || file.bookkeepingPending);
     const previous = byId('previous-job-result');
     const recentResult = Boolean(aggregateSnapshot && activeWorkspace === 'jobs' && allPublished
       && !error && !snapshot.diagnosticWarning && !cancelPending && !cancelSettlementFailure);
@@ -4670,7 +4796,7 @@
       return;
     }
     const defaults = currentDraft ? snapshot.operationDraft.batchDefaults : null;
-    const request = defaults ? operationRequest() : null;
+    const request = defaults && !automaticEncode() ? operationRequest() : null;
     workbenchResolutionChoice = resolution;
     const background = automaticEncode() && (currentDraft || encodeInspection);
     if (background) {
@@ -4908,7 +5034,7 @@
   function queueEncodeSettings() {
     clearTimeout(encodeSettingsTimer);
     encodeSettingsTimer = null;
-    const canUpdate = () => updateEncodeSettings && canLoadEncodeFiles() && !drainingEncodePreferences
+    const canUpdate = () => updateEncodeSettings && !waitingForRemuxCheck() && canLoadEncodeFiles() && !drainingEncodePreferences
       && !encodeInspection && !viewPendingCommands() && !hasOperationEdits() && !cancelPending
       && keepsEncodeDraft(snapshot, preparedFolderPair, encodeFolders());
     if (!canUpdate()) return;
@@ -5078,9 +5204,9 @@
   }));
   byId('select-ready').addEventListener('click', () => {
     if (byId('select-ready').disabled) return;
-    if (automaticEncode()) {
-      chooseAllEncodeFiles(true);
-      selectedIds = selectedEncodeFiles(snapshot.items);
+    if (confirmPriorAtStart()) {
+      manualSelection().reset(true);
+      selectedIds = manualSelection().selected(snapshot.items);
       syncSelection();
       return;
     }

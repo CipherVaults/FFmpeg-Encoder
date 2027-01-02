@@ -52,6 +52,32 @@ async function harness(t, { target = 'matroska', count = 1, explicitAudio = fals
   return { service, input, output, a, b };
 }
 
+test('automatic Remux inspects prior outputs once and binds each origin set only at Start', async t => {
+  class PriorOutputs extends EncoderService {
+    constructor(opts) { super({ ...opts, backgroundRemux: true }); }
+  }
+  const sourceOutputId = randomUUID();
+  const { service, output } = await harness(t, { target: 'mp4', Service: PriorOutputs, change: value => {
+    value.streams.pop();
+    value.format.nb_streams = 1;
+    Object.assign(value.format.tags, { [MARKER_KEY]: '1', [OUTPUT_ID_KEY]: sourceOutputId });
+  } });
+  const { items: [file], planId, backgroundRemux } = service.snapshot();
+  assert.equal(backgroundRemux, true);
+  assert.equal(file.status, 'ready', file.reason);
+  assert.equal(file.origin.kind, 'generated');
+  assert.equal(file.reencodeAuthorized, false);
+  assert.equal(service.plan.reencodeAuthorizations.size, 0);
+  const request = { planId, fileIds: [file.id] };
+  for (const patch of [{}, { possibleOutputFileIds: [file.id] }, { reencodeFileIds: [randomUUID()] },
+    { reencodeFileIds: [file.id, file.id] }]) {
+    assert.throws(() => service.startBatch({ ...request, ...patch }), { code: 'GENERATED_SOURCE' });
+    assert.equal(service.plan.reencodeAuthorizations.size, 0);
+    assert.equal(service.snapshot().phase, 'ready');
+  }
+  assert.deepEqual(await fs.readdir(output), []);
+});
+
 test('one generated-source request retains protected collisions during MKV to MP4 preparation', async t => {
   const sourceOutputId = randomUUID();
   const { service, input, output, a, b } = await harness(t, { target: 'mp4', count: 2, change: value => {

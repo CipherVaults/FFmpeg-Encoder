@@ -109,6 +109,18 @@ A real AV1 NVIDIA Archive batch at p7 CQ 30 in the development window saved thre
 
 A fresh process reopened a disposable copy of the resulting profile. All three output names, original sizes, published sizes and file times agreed with the journal and the actual files. AV1, Archive, p7 and CQ 30 returned. This did not exercise shell dispatch from a packaged app. Local source checks passed in overlapping runs of 307 service, result and workbench cases, 229 UI, locale and result cases, and six source inventory checks. The updated Ubuntu source inventory does not confer package qualification.
 
+## Remux in the Windows workbench
+
+The second workspace checks earlier conversions in the background. Start still has to present the two exact groups of confirmed and possible previous outputs. File identity, origin and target are checked again. Neither a folder choice nor Select all grants an omission or a timing change. The smaller window keeps the target and audio choices legible. Results distinguish warnings from failures and do not present the input's old encoder settings as the current job.
+
+In the development app a four-file folder initially selected one file. Approving the displayed 64 ms change added the second. Undo restored one. With the change explicitly chosen again, the app saved both MP4s. Independent packet and decode checks matched all 40 pictures per file and 76,800 and 74,657 stereo sample frames respectively. A restart showed both saved names and the earlier audio warning. An incompatible SubRip track and an AV1 file without measured MP4 timing remained blocked.
+
+A separately held 36-minute HEVC recording saved in about 127 seconds including checks. Independent readback matched 129,832 video and 101,432 audio packet payloads, with unchanged video presentation times. The MP4 default track warning remained visible. During Remux preparation the idle Encode resolution saved while edits were unavailable. Once running, an individual 720p edit left the remembered 1080p choice intact after restart. The monitor can now report the decoded frames checked without presenting an overall time estimate.
+
+The paired runs cancelled Encode while a short copy succeeded, then cancelled a long copy during timing verification while CPU Encode succeeded. Both stopped jobs reported zero saves. The unpublished stages remain separate from the successful outputs. Cancelling Remux preparation left the prepared Encode draft ready, with neither output created. All were isolated development processes.
+
+The 372-check run had one failure. The existing one-second close preference test timed out under concurrent load. Its unchanged isolated rerun passed in 223 ms. The original failure remains recorded. Six source inventory and language checks passed. A frozen run and the packaged close and restart checks are still required.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

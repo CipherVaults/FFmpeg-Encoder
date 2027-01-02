@@ -52,6 +52,7 @@ function createWindowsWorkspace({ runtime, stateDir, outputAccess }) {
   const batchResults = encode.batchResults;
   const remux = new EncoderService({ ...common, ...createOperationControls({ runtime, stateDir, run: remuxRun }), run: remuxRun, operationStorage: sharedEvidence,
     preferences: encode.preferences, rememberFolders: false, appSettings: encode.appSettings, diagnostics: encode.diagnostics, batchResults,
+    backgroundRemux: process.platform === 'win32',
     provenanceJournal: encode.provenanceJournal, inspectionCacheOwner: async signal => {
       await encode.initializeInspectionCache(signal);
       return { cache: encode.inspectionCache, warning: encode.cacheWarning };

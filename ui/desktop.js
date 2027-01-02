@@ -329,7 +329,8 @@
         selector.insertBefore(byId('studio-selection'), selector.firstChild);
         mounted = true;
       }
-      attach(encode ? byId('studio-details') : byId('studio-tools'), byId('show-file-details'));
+      attach(byId(encode ? 'studio-details' : 'remux-detail-slot'), byId('show-file-details'));
+      show('remux-info', !encode && reviewing);
       attach(byId('studio-footer'), byId('preview-actions'));
       show('studio-settings', menu);
       show('studio-footer', reviewing && ready);
@@ -427,7 +428,30 @@
       write('new-batch', t('New batch'));
       write('result-open-output', t('Open output folder'));
     }
-    return Object.freeze({ arrange, describe, queue, facts, monitor, results });
+    function remuxFile({ entry, prior, reason, note, audio, included, canChoose }) {
+      const item = entry?.item;
+      const ready = item?.status === 'ready';
+      byId('remux-info').dataset.state = ready ? 'ready' : audio ? 'choice' : 'blocked';
+      write('remux-name', item?.name || t('No files match this filter.'));
+      byId('remux-name').title = item?.name || '';
+      write('remux-prior', prior || '');
+      const summary = item?.summary;
+      const streams = item?.remux?.streams || [];
+      const labels = new Set(streams.map(s => displayCodec(s.codecName)).filter(Boolean));
+      write('remux-meta', join([summary && outputDimensions(summary), summary && isolate(duration(summary.durationSeconds)),
+        ...labels, numeric(summary?.sizeBytes) && isolate(resultBytes(summary.sizeBytes))]));
+      write('remux-reason', reason);
+      write('remux-consequence', note);
+      write('remux-membership', item ? t(included ? 'Selected for this batch' : 'Not selected') : '');
+      write('remux-output', ready && item.outputName ? t('Output: {name}', { name: isolate(item.outputName) }) : '');
+      show('remux-choice', audio);
+      show('remux-leave', audio && !audio.approved);
+      show('remux-tools', Boolean(item));
+      byId('remux-allow').disabled = byId('remux-leave').disabled = !canChoose;
+      write('remux-allow', audio ? audio.approved ? t('Remove audio shift choice') :
+        t('Allow {milliseconds} ms earlier', { milliseconds: audio.milliseconds }) : '');
+    }
+    return Object.freeze({ arrange, describe, queue, facts, monitor, results, remuxFile });
   }
 
   window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection, cutEditor, setupSurface });

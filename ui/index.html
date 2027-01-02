@@ -243,6 +243,18 @@
         <p class="hint">Encode and Remux keep their own input and output selections. Frozen jobs retain their operation and settings. Only files marked Ready can start.</p>
       </section>
       <div id="remux-batch-slot"></div>
+      <section id="remux-info" aria-labelledby="remux-name" hidden>
+        <div class="remux-identity"><h3 id="remux-name" dir="auto"></h3><span id="remux-prior"></span></div>
+        <p id="remux-meta"></p>
+        <strong id="remux-reason"></strong>
+        <p id="remux-consequence"></p>
+        <p id="remux-output" dir="auto"></p>
+        <div id="remux-choice" hidden>
+          <button id="remux-leave" class="subtle" type="button">Leave out</button>
+          <button id="remux-allow" class="subtle" type="button" aria-describedby="remux-name remux-reason remux-consequence"></button>
+        </div>
+        <div id="remux-tools"><div id="remux-detail-slot"></div><span id="remux-membership"></span></div>
+      </section>
     </div>
 
     <div id="workspace-jobs" class="workspace" role="tabpanel" aria-labelledby="tab-jobs" tabindex="0" hidden>
@@ -445,7 +457,7 @@
     <div id="studio-result-dock" hidden></div>
     <footer id="workbench-footer" class="workbench-footer" hidden><span id="workbench-footer-status"></span><button id="workbench-open-activity" type="button">Activity</button></footer>
     <div id="peer-operation-bar" class="peer-operation-bar" aria-label="Other active operation" hidden>
-       <div><p id="peer-operation-name"></p><p id="peer-operation-metrics" class="hint"></p></div>
+       <div><p id="peer-operation-name"></p><p id="peer-operation-metrics" class="hint"></p><p id="peer-check-note" role="status" class="hint" hidden></p></div>
        <div class="action-row"><button id="view-peer-operation" class="subtle" type="button">View operation</button><button id="cancel-peer-operation" class="danger" type="button">Cancel operation</button></div>
      </div>
      <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><dl id="monitor-time" hidden></dl><p id="monitor-saved" hidden></p><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>

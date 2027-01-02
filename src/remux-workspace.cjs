@@ -210,7 +210,10 @@ async function prepareRemuxItem(item, { file, destination, probe, identity, mark
   const duration = mp3Source ? mp3Source.sampleFrames / mp3Source.rate : Number(source.format.duration);
   const inspection = { probe: source, duration,
     summary: { durationSeconds: duration, codec: mp3Source ? 'mp3' : video?.codec_name, width: video?.width, height: video?.height,
-      pixelFormat: video?.pix_fmt, bitDepth: mp3Source ? null : 8, frameRate: null,
+      pixelFormat: video?.pix_fmt,
+      bitDepth: mp3Source ? null : ['yuv420p', 'yuvj420p'].includes(video?.pix_fmt) ? 8
+        : video?.pix_fmt === 'yuv420p10le' ? 10 : video?.pix_fmt === 'yuv420p12le' ? 12 : null,
+      frameRate: null,
       streamCounts: Object.fromEntries(['video', 'audio', 'subtitle', 'attachment', 'data'].map(type => [type, source.streams.filter(value => value.codec_type === type).length])) } };
   item.summary = inspection.summary;
   if (assessment.blockers.length) {

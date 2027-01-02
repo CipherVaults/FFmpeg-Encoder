@@ -792,6 +792,8 @@
     #result-method { order: 9; }
     #result-method summary { width: fit-content; font-size: .9rem; color: var(--muted); }
     #result-files #batch-panel {
+      /* The input's former recipe is available in file details. It did not produce this save. */
+      .previous-generation { display: none; }
       background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius);
       padding: 0; margin: 0; box-shadow: none; overflow: hidden;
       #batch-viewport { max-block-size: clamp(9em,calc(100dvh - 27rem),65vh); margin: 0; border: 0; box-shadow: none; }
@@ -870,5 +872,115 @@
     #results-panel #result-time { font-size: .91rem; }
     #results-panel #result-size-summary .result-size-metrics { gap: .32rem .9rem; }
     #results-panel #result-size-summary .result-size-metrics :is(dt,dd) { font-size: .92rem; }
+  }
+}
+
+/* Remux uses the shared source list. Timing decisions sit beside their
+   source, separate from selecting rows and changing the target. */
+:root[data-studio="true"][data-workspace="remux"] {
+  #remux-setup-panel {
+    .eyebrow, .scope-label, > p:last-child, #remux-preparation-details { display: none; }
+    #remux-heading { font-size: 1.53rem; }
+    #remux-support-notice { font-size: 1.02rem; color: var(--muted); }
+  }
+  &[data-review="true"] #workspace-viewport #workspace-remux {
+    --panel-gap: clamp(.58rem,1.8vw,1.66rem);
+    grid-template-areas: "header header" "list editor";
+    grid-template-columns: minmax(0,1.4fr) minmax(20rem,1fr); grid-template-rows: auto minmax(0,1fr);
+    padding: var(--panel-gap) var(--pad); gap: var(--panel-gap);
+    #remux-setup-panel {
+      grid-area: header; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(13rem,auto);
+      align-items: center; gap: .25rem 1.2rem; overflow: visible; background: transparent;
+      .section-heading, .remux-target-field, #remux-support-notice { margin: 0; }
+      .section-heading { display: block; }
+      .remux-target-field { grid-column: 2; grid-row: 1/3; }
+      #remux-support-notice { grid-column: 1; }
+      #remux-target-notice, .prepare-actions { grid-column: 1/-1; }
+      .prepare-actions:not(:has(button:not([hidden]))) { display: none; }
+    }
+    #remux-batch-slot, #remux-info { background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius); }
+    #remux-batch-slot {
+      #batch-panel { padding-block: .69rem; }
+      #batch-panel .file-tools { margin-block: .18rem .33rem; padding-block-end: .35rem; }
+      #batch-panel #batch-viewport td { padding-block: .56rem; }
+      #batch-panel #batch-viewport .studio-caption { margin-block-start: .26rem; }
+      #batch-panel #batch-viewport .studio-caption[data-state="ready"] { color: var(--check); }
+      #reencode-toolbar { margin: 0 var(--pad); }
+    }
+    #remux-info {
+      grid-area: editor; min-inline-size: 0; padding: clamp(.8rem,1.7vw,1.66rem); color: var(--text);
+      display: flex; flex-direction: column; align-items: stretch; overflow: auto; gap: .85rem;
+      h3, p, strong, span { font-family: var(--desk-font); overflow-wrap: anywhere; line-height: 1.4; margin: 0; }
+      h3 { font-size: clamp(1.12rem,1.67vw,1.56rem); }
+      p { color: var(--muted); font-size: 1.02rem; }
+      p:empty, span:empty { display: none; }
+      #remux-meta { font-size: .97rem; }
+      #remux-reason { font-size: 1.03rem; color: var(--orange); }
+      &[data-state="ready"] #remux-reason { color: var(--check); }
+      #remux-prior, #remux-membership { font-size: .9rem; color: var(--muted); }
+      #remux-output { font-size: .98rem; }
+      #remux-choice, #remux-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+      #remux-choice { margin-block-start: .2rem; }
+      #remux-allow { font-weight: 600; }
+      #remux-tools { margin-block-start: auto; padding-block-start: .79rem; border-top: var(--line); justify-content: space-between; }
+      #remux-tools button { padding: .33rem .8rem; min-height: 2.1rem; }
+    }
+  }
+}
+@media(max-width: 960px), (max-height: 640px) {
+  :root[data-studio="true"][data-review="true"] #workspace-viewport #workspace-remux {
+    --pad: .73rem; --panel-gap: .5rem;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.1fr);
+    #remux-setup-panel {
+      .remux-target-field { display: flex; align-items: center; gap: .5rem; }
+      .remux-target-field label { margin: 0; width: min-content; font-size: .87rem; }
+      #remux-support-notice { display: none; }
+      #remux-heading { font-size: 1.16rem; }
+      #remux-target { min-height: 2rem; padding-block: .13rem; width: auto; max-width: 14rem; }
+    }
+    #remux-batch-slot #batch-panel {
+      .section-heading { display: flex; }
+      #batch-heading, #studio-search { font-size: .9rem; }
+      #studio-counts { font-size: .84rem; }
+      #library-filters { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+      #library-filters button { white-space: nowrap; }
+      #batch-viewport .file-name { font-size: .98rem; }
+    }
+    #remux-info {
+      padding: .65rem; gap: .53rem;
+      #remux-reason, #remux-meta, p, #remux-consequence, button { font-size: .91rem; }
+      button { min-height: 1.95rem; padding: .32rem .59rem; }
+      #remux-choice, #remux-tools { gap: .36rem; }
+    }
+  }
+}
+
+:root[data-studio="true"][data-workspace="remux"][data-review="true"] {
+  #workspace-viewport #workspace-remux #remux-setup-panel .prepare-actions:not(:has(#retry-remux-inspection:not([hidden]))) { display: none; }
+  &:is([data-compact-pane="files"],[data-compact-pane="places"],[data-compact-pane="options"]) {
+    #workspace-viewport #workspace-remux { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr);
+      grid-template-areas: "header" "content"; padding-block: .3rem; gap: .35rem;
+      #remux-setup-panel {
+        grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .19rem;
+        #remux-heading { font-size: 1.1rem; }
+        #remux-support-notice { display: none; }
+        .remux-target-field { display: flex; align-items: center; gap: .56rem; }
+        .remux-target-field label { width: auto; font-size: .87rem; margin: 0; }
+        #remux-target { min-height: 1.94rem; width: 12rem; max-width: 40vw; padding-block: .14rem; font-size: .92rem; }
+      }
+      #remux-info, #remux-batch-slot { grid-area: content; }
+      #batch-panel { padding-block: .18rem; .section-heading { margin-block: 0; } }
+      #batch-panel #batch-items tr { padding-block: .2rem; margin-block-end: .1rem; }
+      #batch-panel #studio-counts { display: none; }
+      #batch-panel #library-filters { margin-block-start: .12rem; flex-wrap: nowrap; overflow-x: auto; }
+      #batch-panel .file-tools { margin-block: .13rem; padding: 0; }
+      #remux-info { gap: .35rem; padding: .56rem .75rem; }
+      #remux-info #remux-tools { padding-block-start: .35rem; }
+    }
+    &[data-compact-pane="files"] #workspace-viewport #workspace-remux #remux-info,
+    &[data-compact-pane="options"] #workspace-viewport #workspace-remux #remux-batch-slot,
+    &[data-compact-pane="places"] #workspace-viewport #workspace-remux { display: none; }
+    #studio-footer { padding: .45rem .83rem; }
+    #studio-footer #preview-actions button { min-height: 2.1rem; padding: .27rem .72rem; font-size: .9rem; }
   }
 }

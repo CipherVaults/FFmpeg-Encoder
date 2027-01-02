@@ -247,4 +247,4 @@ class BatchResultHistory {
   }
 }
 
-module.exports = { BatchResultHistory, EVENTS };
+module.exports = { BatchResultHistory, EVENTS, resultFacts };

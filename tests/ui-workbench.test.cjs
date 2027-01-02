@@ -5031,3 +5031,29 @@ test('Windows monitor keeps the frozen queue, counts only published files and cl
   assert.equal(by('studio-output').textContent, '');
   assert.equal(by('batch-panel').hidden, true);
 });
+
+test('Remux verification reports checked frames without inventing a job percent, ETA or process count', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  const h = await harness(api), by = h.byId;
+  const encode = state(1, 'idle').workspaces.encode;
+  const file = { ...items[0], status: 'validating' };
+  const update = (revision, progress, phase = 'running') => {
+    const remux = { operation: 'remux', revision, batchId: 'copy', phase, backgroundRemux: true,
+      items: [file], queuedFileIds: [file.id], counts: {}, progress: { fileId: file.id, stage: 'evidence-collection',
+        verificationStage: 'obs-mp4-paged-presentation', percent: 12, completed: 520, total: 900, ...progress } };
+    h.update({ ...remux, workspaces: { encode, remux }, activeOperations: ['remux'] });
+  };
+  update(3);
+  await by('tab-remux').click();
+  assert.equal(by('monitor-heading').textContent, 'Checking video timing');
+  assert.equal(by('progress-note').textContent, '520 of 900 frames checked');
+  assert.equal(by('encode-progress').getAttribute('aria-valuetext'), '520 of 900 frames checked');
+  assert.equal(by('eta').textContent, '—');
+  assert.doesNotMatch(by('percent').textContent, /%/);
+  update(4, { completed: 901 });
+  assert.doesNotMatch(by('progress-note').textContent, /frames/);
+  update(5, { verificationStage: 'obs-mp4-complete-picture-clock', completed: 2, total: 9 });
+  assert.doesNotMatch(by('progress-note').textContent, /frames/);
+  update(6, {}, 'cancelling');
+  assert.doesNotMatch(by('progress-note').textContent, /frames/);
+});

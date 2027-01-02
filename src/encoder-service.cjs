@@ -34,7 +34,7 @@ const { checkCapabilities } = require('./capabilities.cjs');
 const { projectVendorCapabilities, failedVendorCapabilities } = require('./vendor-capabilities.cjs');
 const { exists, createStage, sealStage, markStageValidated, retainSealedStage, readSealedStageContent, copyStageWithReplacedTail, cleanupStage, publishOutput, readPublishedOutputIdentity } = require('./outputs.cjs');
 const { createOutputId, classifyMarker, historicalSuffix, ProvenanceJournal, generationDescriptionOf } = require('./provenance.cjs');
-const { BatchResultHistory } = require('./batch-result-history.cjs');
+const { BatchResultHistory, resultFacts } = require('./batch-result-history.cjs');
 const { readFileStamp, readSourceIdentity, sameStamp, sameIdentity, assertIdentityMatches, assessCompletedSource } = require('./source-identity.cjs');
 const { StorageEligibility } = require('./storage-eligibility.cjs');
 const { InspectionCache } = require('./inspection-cache.cjs');
@@ -249,7 +249,7 @@ class EncoderService extends EventEmitter {
     operationQualifications = null, operationEvidenceBudget = null, operationEnvironment = null, operationDeadlineMs = 120000,
     operationRuntime = null, operationStorage = null, operationTelemetry = false, usesProportionalEncodeBudget = null,
     remuxOperations = null, hdrOperations = null, encodePreservationOperations = null,
-    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null, workspaceStorage = null, rememberFolders = true, backgroundEncode = false }) {
+    nativeFiles = null, allowInjectedNativeFiles = false, vendorAdapters, ordinaryJobGuard = null, workspaceStorage = null, rememberFolders = true, backgroundEncode = false, backgroundRemux = false }) {
     super();
     if (![1, 2].includes(inspectionWorkers)) throw new TypeError('Inspection workers must be one or two.');
     // Main composes native file controls once (record 37). Only tests may pass
@@ -265,6 +265,7 @@ class EncoderService extends EventEmitter {
     this.workspaceStorage = workspaceStorage;
     this.rememberFolders = rememberFolders;
     this.backgroundEncode = backgroundEncode === true;
+    this.backgroundRemux = backgroundRemux === true;
     this.vendorAdapters = vendorAdapters;
     this.inspectionWorkers = inspectionWorkers;
     this.folders = new Map();
@@ -485,16 +486,23 @@ class EncoderService extends EventEmitter {
     const items = this.state.items.map(item => {
       const snapshotItem = vendor ? vendorPublicItem(item) : item;
       const entry = this.plan?.entries?.get(item.id);
-      const visible = withPreparedSourceSize(snapshotItem, entry);
+      let visible = withPreparedSourceSize(snapshotItem, entry);
+      // Report the same bounded, typed notices on screen now and in
+      // History after a restart. Never expose an operation's raw paths.
+      if (visible.status === 'success' && visible.outputDisposition?.published === true
+          && (this.backgroundEncode || this.backgroundRemux)) {
+        visible = { ...visible, result: resultFacts(visible, true) };
+      }
       // Keep raw probe metadata private. Only describe a single track as
       // stereo/mono if its own measured channel count says so.
-      if (!this.backgroundEncode || vendor || visible.summary?.streamCounts?.audio !== 1) return visible;
+      if (!(this.backgroundEncode || this.backgroundRemux) || vendor || visible.summary?.streamCounts?.audio !== 1) return visible;
       const audio = entry?.inspection?.probe?.streams?.find(stream => stream.codec_type === 'audio');
       if (!audio || !/^[a-z0-9_]{1,40}$/.test(audio.codec_name || '')) return visible;
       const channels = Number.isInteger(audio.channels) && audio.channels > 0 && audio.channels <= 64 ? audio.channels : null;
       return { ...visible, summary: { ...visible.summary, audioCodec: audio.codec_name, audioChannels: channels } };
     });
-    return clone({ ...this.state, ...(this.backgroundEncode ? { backgroundEncode: true } : {}), items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
+    return clone({ ...this.state, ...(this.backgroundEncode ? { backgroundEncode: true } : {}),
+      ...(this.backgroundRemux ? { backgroundRemux: true } : {}), items, counts, elapsedSeconds: this.startedAt ? ((this.finishedAt || Date.now()) - this.startedAt) / 1000 : 0 });
   }
   emitState() {
     this.state.revision++;
@@ -1251,7 +1259,7 @@ class EncoderService extends EventEmitter {
         item.reencodeAuthorized = kind === 'generated' && Boolean(authorized && sameIdentity(authorized, identity));
         // A known output can be evaluated with the rest of the folder.
         // Only the exact Start selection can authorize its use as a source.
-        if (!item.reencodeAuthorized && !(kind === 'generated' && preparedPlan.encodeFacts)) {
+        if (!item.reencodeAuthorized && !(kind === 'generated' && preparedPlan.confirmPriorAtStart)) {
           item.status = kind === 'suspicious' ? 'provenance-issue' : 'generated';
           item.reason = item.origin.reason;
           if (kind === 'generated') this.plan.generated.set(item.id, { file, fingerprint: identity, outputId: marker.outputId || indexed.outputId });
@@ -1262,9 +1270,9 @@ class EncoderService extends EventEmitter {
           ? 'Historical filename evidence only; exact generation details are unknown.' : 'No application-generated provenance was detected.' };
         item.reencodeAuthorized = false;
       }
-      // Windows Encode can select an unmarked file under its real, uncertain
+      // Either Windows workspace may keep a filename under its real, uncertain
       // origin. It never needs a false assertion that this is an original.
-      if (item.origin.kind === 'legacy' && !preparedPlan.encodeFacts) {
+      if (item.origin.kind === 'legacy' && !preparedPlan.confirmPriorAtStart) {
         const override = this.plan.overrides.get(item.id);
         if (!override || !sameIdentity(override, identity)) {
           item.status = 'ambiguous';
@@ -1668,6 +1676,9 @@ class EncoderService extends EventEmitter {
       remuxAudioOffers: new Map(), remuxAudioChoices: new Map(), id: randomUUID(), input: input.path, output: output.path, settings, sameFolder, draft, entries: new Map(),
       baseline: new Map(), reservedPaths: new Set(), reservedIdentities: new Set(), overrides: new Map(), ambiguities: new Map(),
       generated: new Map(), reencodeAuthorizations: new Map() };
+    // Earlier output detection is independent of Encode's draft fact cache.
+    // Inspecting a file never authorizes it. Start binds both exact sets.
+    this.plan.confirmPriorAtStart = remux ? this.backgroundRemux : this.backgroundEncode && operation === 'encode';
     if (remux || this.backgroundEncode && operation === 'encode') {
       this.plan.intakeInput = input;
       this.plan.recursive = recursive;
@@ -2219,7 +2230,7 @@ class EncoderService extends EventEmitter {
   }
 
   startBatch(request) {
-    const optional = this.plan?.encodeFacts
+    const optional = this.plan?.confirmPriorAtStart
       ? ['reencodeFileIds', 'possibleOutputFileIds'].filter(key => Object.hasOwn(request || {}, key)) : [];
     objectKeys(request, ['planId', 'fileIds', ...optional]);
     this.requireIdle();
@@ -2233,10 +2244,10 @@ class EncoderService extends EventEmitter {
       const item = this.state.items.find(entry => entry.id === fileId);
       if (!item || !['ready', 'conflict'].includes(item.status)) throw fail('INVALID_SELECTION', 'A selected input is not ready.');
       const entry = this.plan.entries.get(fileId);
-      if (this.plan.encodeFacts && item.origin?.kind === 'generated') {
+      if (this.plan.confirmPriorAtStart && item.origin?.kind === 'generated') {
         if (!entry?.sourceOutputId || !entry.fingerprint) throw fail('GENERATED_SOURCE', 'The previous output could not be verified.');
         previous.set(fileId, { item, entry });
-      } else if (this.plan.encodeFacts && item.origin?.kind === 'legacy') {
+      } else if (this.plan.confirmPriorAtStart && item.origin?.kind === 'legacy') {
         if (!entry?.fingerprint || entry.sourceOutputId || entry.overridden || !historicalSuffix(item.name)) {
           throw fail('GENERATED_SOURCE', 'The possible previous output changed. Review the selected files.');
         }
@@ -2521,7 +2532,7 @@ class EncoderService extends EventEmitter {
           const generated = currentMarker.kind === 'generated' || Boolean(currentIndexed);
           if (entry.reencodeAuthorized) {
             // Never let evidence switch groups between selection and execution.
-            const nameOnly = this.plan.encodeFacts && item.origin?.kind === 'legacy';
+            const nameOnly = this.plan.confirmPriorAtStart && item.origin?.kind === 'legacy';
             const stillMatches = nameOnly
               ? currentMarker.kind === 'unmarked' && !currentIndexed && !entry.sourceOutputId && historicalSuffix(item.name)
               : currentMarker.kind !== 'suspicious' && generated && (currentMarker.outputId || currentIndexed?.outputId) === entry.sourceOutputId;

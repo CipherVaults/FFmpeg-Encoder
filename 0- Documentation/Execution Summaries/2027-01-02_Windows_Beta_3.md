@@ -283,6 +283,12 @@ Local proof `resolve-maintenance.json` (SHA-256 `90d70678393b16150c023e0a55d7ea5
 
 The first mixed run passed 240 of 242 tests. Two historical AV1 fixtures expected live activation on newer source. They now use isolated fixture manifests and independently verify suspension of the actual application. The first interface check exposed a DOM fixture incompatibility. The corrected interface, history and language run passed 220 tests. The policy and service run passed 79. The first inventory check still expected an older desktop allowlist. All seven passed after checking both previous and new identities. The Windows package reader is outside the inert Linux file list.
 
+## Windows packaged Resolve binding
+
+[The shared source checks passed at bf64436](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53261122753). A clean private staging build verified all 163 ASAR members, the actual packager transformation of the manifest, the regular 9.1 pair, Electron 44.7.0 and the independent projection reader. A read inside the real app confirmed zero prior packaged rows. The reader accepted the exact proposed member set and refused a missing record, a changed reader and the raw manifest in place of the packaged one.
+
+The controlled prospective service used the exact extracted modules and packaged engine with a test-supplied policy. It denied a revoked decision, matched the shown command and preserved all 240 video frames by timing, all 376 AAC packets and decoded audio. The original and both warnings survived. Local report `resolve-packaged-proof.json` SHA-256 `a37b473c463746f033a4987e7fa726ee3fafd5893db009c7f63ba15bc95b2372` binds these checks. The only app edit here is the independently measured package record. The production reader still verifies the exact source set, sanitized manifest, reader and runtime before offering the narrow file choice. The 25 affected checks and seven inventory checks passed. The rebuilt package still needs a normal end-to-end save and restart.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

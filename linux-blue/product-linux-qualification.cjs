@@ -137,8 +137,8 @@ const SOURCE_PINS = {
     "sha256": "7fd37a67ecdaa58fd3bf14ed2ba6480b7dca6bc3d772c7250d64a1351bf86725"
   },
   "src/encode-preservation-catalog.cjs": {
-    "bytes": 20013,
-    "sha256": "2f6a0098aac9c6b4be2e86fd9f62c819836d462fe4d5fa31c9a46a8249f63a23"
+    "bytes": 20813,
+    "sha256": "d60e7590f2f9a6a6abffc3272edf39f5692fc0d5212db4543097c0c8dedeb172"
   },
   "src/encode-preservation-producers.cjs": {
     "bytes": 1106,

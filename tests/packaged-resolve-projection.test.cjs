@@ -131,8 +131,24 @@ test('tampered and de-sanitized package metadata are independently refused', asy
   }
 });
 
-test('the reviewed loose Beta 3 policy leaves the previous policy and the package gate closed', () => {
-  assert.match(productionCatalog, /const RESOLVE_PACKAGED_APPROVAL = null;/);
+test('the reviewed loose Beta 3 policy and its separately bound package leave previous producers closed', async () => {
+  const declaration = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\((\{[\s\S]*?\n\})\);\r?$/m.exec(productionCatalog);
+  assert(declaration);
+  const proof = JSON.parse(declaration[1]);
+  assert.equal(proof.packagedEvidenceSha256, 'a37b473c463746f033a4987e7fa726ee3fafd5893db009c7f63ba15bc95b2372');
+  assert.equal(proof.runtimeIdentity, REGULAR_WINDOWS_PAIR);
+  assert.equal(proof.policyIdentity, currentPolicy);
+  assert.equal(proof.electronVersion, require('../src/packaged-resolve-projection.cjs').ELECTRON_VERSION);
+  const members = projectResolveMembers(productionPins, name => fs.readFileSync(path.join(regularSource, name)));
+  assert.equal(members.sourcePinsSha256, proof.sourcePinsSha256);
+  assert.equal(members.packagedReaderSha256, proof.packagedReaderSha256);
+  assert.notEqual(members.packagedManifestSha256, proof.packagedManifestSha256);
+  const packager = await import(pathToFileURL(require.resolve('@electron/packager')).href);
+  const packaged = projectResolveMembers(productionPins, name => {
+    const bytes = fs.readFileSync(path.join(regularSource, name));
+    return name === 'package.json' ? expectedPackagedManifest(bytes, packager.defaultSanitizePackageJson) : bytes;
+  });
+  for (const [key, value] of Object.entries(packaged)) assert.equal(value, proof[key], key);
   assert(!productionCatalog.includes('process.env'));
   assert.equal(verifySourceCatalogSeals(previousPins, regularSource), false);
   assert.equal(verifySourceCatalogSeals(productionPins, regularSource), true);
@@ -216,7 +232,7 @@ test('read-only inspector independently checks the portable report and every rea
 });
 
 
-function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtualFs, fixtureSource, host = {}, missingReader = false }) {
+function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtualFs, fixtureSource, host = {}, missingReader = false, stockApproval = false }) {
   const vm = require('node:vm');
   const requireFromCatalog = createRequire(candidateCatalog);
   const realReader = require('../src/packaged-resolve-projection.cjs');
@@ -227,9 +243,9 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
       'const RESOLVE_PRODUCERS = Object.freeze(' + JSON.stringify(fixtureSource.pins) + ');');
     assert.notEqual(source, productionCatalog);
   }
-  const slot = /^const RESOLVE_PACKAGED_APPROVAL = (?:null|Object\.freeze\(\{[^\n]*\}\));\r?$/m;
+  const slot = /^const RESOLVE_PACKAGED_APPROVAL = Object\.freeze\(\{[\s\S]*?\n\}\);\r?$/m;
   assert.match(source, slot);
-  source = source.replace(slot, 'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval ?? null) + ';');
+  if (!stockApproval) source = source.replace(slot, 'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval ?? null) + ';');
   const processSnapshot = { type:'browser', platform:'win32', arch:'x64',
     resourcesPath:path.dirname(archive), versions:{ electron:'44.7.0' }, ...host };
   vm.compileFunction(source, ['require','module','exports','process'], { filename:candidateCatalog })(
@@ -251,6 +267,8 @@ test('stock loader binds 110 fixture producers and requires separate ASAR approv
   const f = await fixture(t, () => {}, true);
   assert.equal(Object.keys(f.args.sourcePins).length,110);
   assert.equal(catalogInPackagedMain(f).length,0);
+  assert.equal(catalogInPackagedMain({ ...f, fixtureSource: null, stockApproval: true }).length, 0,
+    'The reviewed producer map cannot enable synthetic ASAR members.');
   const approved = { ...f, approval:f.args.approval };
   const rows = catalogInPackagedMain(approved);
   assert.equal(rows.length,1);

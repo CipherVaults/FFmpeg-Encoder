@@ -3866,7 +3866,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   assert.equal(h.byId('saved-batch-output').textContent, '35 MB');
   assert.equal(h.byId('saved-batch-change').textContent, '3 MB larger · 9.4% growth');
   assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*00:12.*Audio moved 64 ms earlier/);
-  assert.match(h.byId('saved-batch-basis').textContent, /2 saved.*1 skipped.*0 cancelled.*2 comparable full files/);
+  assert.match(h.byId('saved-batch-basis').textContent, /2 saved.*1 skipped.*2 comparable full files/);
   assert.match(h.byId('saved-batch-files').textContent, /First\.mp4.*First\.mkv.*10 MB original.*Second\.mp4.*Second\.mkv/);
   assert.equal(h.byId('saved-batch-files').querySelector('button'), null);
   assert.match(h.byId('saved-batch-output-notice').textContent, /verified file access/);
@@ -5073,4 +5073,33 @@ test('A finished queue cannot claim a successful save when verification failed',
   assert.equal(by('count-failed').textContent, '1');
   assert.equal(by('count-blocked').textContent, '1');
   assert.match(by('current-job-announcement').textContent, /No files verified and saved/);
+});
+
+test('Recovery keeps an uncertain name out of Open and takes the user to the exact affected batch', async () => {
+  const { api, state, items } = autoEncodeFixture();
+  const outcome = { outcome:'publication-uncertain', retained:true, notices:['cleanup'], workFolder:'.ffmpeg-encoder-Ab34fG' };
+  const counts = { success:0, failed:1, blocked:0, skipped:0, cancelled:0, unprocessed:0 };
+  const stored = { operation:'encode', batchId:'batch', at:1_710_000_000_000, selectedCount:1, counts, phase:'completed',
+    rows:[{...outcome, name:'Trip.mp4', outputName:'Trip.mkv', status:'failed', scope:'full', elapsedMs:700}] };
+  const h = await harness({...api,
+    getBatchResultHistory:async()=>({records:[stored],status:{available:true}}),
+    getBatchResult:async request=>{assert.equal(request.batchId,stored.batchId);return {result:stored}},
+    openCompletedOutput:async()=>assert.fail('unconfirmed saves are never opened'),
+  });
+  const by=h.byId, job={ ...items[0], name:'Trip.mp4', outputName:'Trip.mkv' };
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  h.update(state(6,'running',{items:[{...job,status:'running'}],queuedFileIds:[job.id]}));
+  h.update(state(7,'completed',{items:[{...job,status:'failed',result:outcome,outputDisposition:{kind:outcome.outcome,published:null}}],
+    queuedFileIds:[job.id],counts}));
+  assert.equal(by('result-open-output').hidden,true);
+  assert.match(by('result-recovery-title').textContent,/Save unconfirmed.*Trip.mkv/);
+  assert.match(by('result-recovery-work').textContent,/ffmpeg-encoder-Ab34fG/);
+  assert.equal(by('result-recovery-history').hidden,false);
+  await by('result-recovery-history').click();
+  await settle();
+  assert.match(by('saved-batch-files').textContent,/Trip.mp4.*Save unconfirmed.*Check the output folder.*ffmpeg-encoder-Ab34fG.*Trip.mkv/);
+  assert.equal(by('saved-batch-files').querySelector('button'),null);
+  assert.equal(by('saved-batch-output-notice').textContent,'');
+  assert.equal(by('saved-batch-metrics').dataset.sizes,'false');
 });

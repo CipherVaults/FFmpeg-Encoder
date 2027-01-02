@@ -265,6 +265,53 @@
     return isRemux() && !remuxPreviewBlocked() && remuxTargetAvailable('matroska');
   }
 
+  const recoveryLabels = {
+    'publication-uncertain': 'Save unconfirmed',
+    'retained-completed': 'Working copy kept',
+    'retained-changed-stage': 'Working copy changed',
+    'retained-unverified': 'Unverified file kept',
+  };
+  const nextSteps = {
+    source: 'The source changed after inspection. Choose the file again.',
+    space: 'The destination ran out of space. Free up space or choose another folder.',
+    exists: 'A file with this name already exists. Choose another folder to keep both.',
+    worker: 'The media engine stopped. Check the file details before retrying.',
+    verification: 'The output failed verification. Keep the original.',
+  };
+  function recoveryAdvice(facts) {
+    if (facts?.outcome === 'publication-uncertain')
+      return t('The final file could not be confirmed. Check the output folder before retrying.');
+    if (facts && Object.hasOwn(nextSteps, facts.next)) return t(nextSteps[facts.next]);
+    if (facts?.outcome === 'retained-completed')
+      return t('The working copy passed verification. Check the destination before retrying.');
+    if (['retained-changed-stage', 'retained-unverified'].includes(facts?.outcome))
+      return t('Keep the original. Do not use the temporary file as a finished video.');
+    return '';
+  }
+  function workingNote(facts) {
+    return facts?.workFolder ? t('Working folder in the destination · {folder}', { folder: isolate(facts.workFolder) }) : '';
+  }
+  function primaryRecovery(items) {
+    return items.find(file => file.result?.outcome === 'publication-uncertain')
+      || items.find(file => file.result?.retained || file.result?.next === 'space')
+      || items.find(file => file.status === 'failed' && file.result?.next)
+      || items.find(file => file.status === 'skipped' && file.result?.next);
+  }
+  function renderRecovery(file) {
+    const facts = file?.result;
+    const advice = recoveryAdvice(facts);
+    visible('result-recovery', Boolean(advice));
+    if (!advice) return;
+    const name = facts.outcome === 'publication-uncertain' && file.outputName ? file.outputName : file.name;
+    const title = Object.hasOwn(recoveryLabels, facts.outcome) ? recoveryLabels[facts.outcome] : 'Check before retrying';
+    put('result-recovery-title', [t(title), isolate(name)].join(' · '));
+    put('result-recovery-advice', advice);
+    const note = workingNote(facts);
+    visible('result-recovery-work', Boolean(note));
+    put('result-recovery-work', note);
+    visible('result-recovery-history', Boolean(snapshot.batchId && typeof api.getBatchResult === 'function'));
+  }
+
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
     if (status === 'failed' && isRemux() && ['REMUX_NATIVE_AV1C', 'REMUX_MKV_AAC_COPY_UNVERIFIED', 'INVALID_OUTPUT'].includes(code))
@@ -3551,9 +3598,14 @@
         if (entry.commandDetails.open && !entry.commandDetails.hidden) loadEncodingDetails(entry);
         const knownStatus = Object.hasOwn(statusLabels, item.status) ? item.status : 'pending';
         const savedWarning = item.outcome === 'saved-with-warning' || item.result?.outcome === 'saved-with-warning';
-        const retained = ['retained-completed', 'publication-uncertain'].includes(item.outputDisposition?.kind);
+        const outcome = item.result?.outcome || item.outputDisposition?.kind;
+        const retained = Object.hasOwn(recoveryLabels, outcome);
+        if (terminalPhases.has(snapshot.phase) && item.result && item.status !== 'success') {
+          const advice = recoveryAdvice(item.result);
+          if (advice) entry.reason.textContent = advice;
+        }
         entry.status.className = `status status-${savedWarning || retained ? 'conflict' : knownStatus}`;
-        entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? 'Completed stage retained'
+        entry.status.textContent = t(savedWarning ? 'Saved with warning' : retained ? recoveryLabels[outcome]
           : knownStatus === 'validating' ? jobStageLabels[jobStage] || statusLabels.validating : knownStatus === 'running' && isRemux() ? 'Remuxing' : statusLabels[knownStatus]);
         entry.status.title = entry.reason.textContent || entry.status.textContent;
         if (surface) {
@@ -3563,6 +3615,9 @@
           entry.caption.textContent = item.status === 'ready'
             ? [entry.length.textContent, meta?.height ? meta.height + 'p' : '', entry.size.textContent, prior].filter(Boolean).join('  ·  ')
             : entry.reason.textContent || entry.status.textContent;
+          if (terminalPhases.has(snapshot.phase) && snapshot.items.length === 1 && recoveryAdvice(item.result)) {
+            entry.caption.textContent = '';
+          }
           if (terminalPhases.has(snapshot.phase) && item.status === 'success' && item.outputDisposition?.published) {
             entry.name.textContent = item.outputName || item.name;
             entry.name.title = entry.name.textContent;
@@ -3640,6 +3695,7 @@
 
   function completedHeading(counts) {
     if (counts?.failed > 0) return counts.success > 0 ? t('Some files failed') : t('No files verified and saved');
+    if (counts?.skipped && !counts.success) return t('All selected files skipped');
     return t('Batch complete');
   }
 
@@ -3884,6 +3940,16 @@
         measuredPercent ? Math.min(100, Math.max(0, progress.percent)).toFixed(1) + '%' : '',
         position ? t('File {index} of {total}', position) : '',
       ].filter(Boolean).join(' · ');
+      if (studioEnabled() && !active && view.phase === 'idle') {
+        card.status.textContent = t(lane === 'encode' ? 'Compress, trim or downscale a video.' : 'Change containers without re-encoding.');
+      } else if (studioEnabled() && terminalPhases.has(view.phase) && view.counts) {
+        const confirmed = view.items.filter(item => item.status === 'success' && item.outputDisposition?.published === true).length;
+        const failures = view.items.filter(item => item.status === 'failed').length;
+        card.status.textContent = [
+          t('{n} saved', { n: confirmed }), failures ? t('{n} failed', { n: failures }) : '',
+          view.phase === 'cancelled' ? t('Cancelled') : '', finite(view.elapsedSeconds) ? duration(view.elapsedSeconds) : '',
+        ].filter(Boolean).join(' · ');
+      }
       card.facts.hidden = view.phase !== 'running';
       card.progress.hidden = !active;
       card.progress.setAttribute('aria-label', card.status.textContent);
@@ -4067,7 +4133,13 @@
     const returningToEncodeSetup = foreground && regularEncode && terminal && editing;
     const focusEncodeResults = foreground && regularEncode && showResults
       && ['monitor-panel', 'cancel-bar'].some(id => byId(id).contains(document.activeElement));
-    const error = uiError || (!editing ? snapshot.error : '') || '';
+    const recoveryFile = showResults && aggregateSnapshot ? primaryRecovery(snapshot.items || []) : null;
+    const recoveryMessage = recoveryAdvice(recoveryFile?.result);
+    const recoveryError = recoveryMessage && snapshot.error && (snapshot.error === recoveryFile?.reason
+      || recoveryFile?.reason?.startsWith(snapshot.error + ' ') || (phase === 'failed' && recoveryFile?.result?.next === 'space'
+      && !/cleanup|guard closure|reservation/i.test(snapshot.error)));
+    const error = uiError || (!editing && (recoveryError ? recoveryMessage : snapshot.error)) || '';
+    byId('error-banner').dataset.guided = String(Boolean(error && error === recoveryMessage));
     visible('error-banner', Boolean(error));
     if (byId('error-banner').textContent !== error) put('error-banner', error);
     put('phase-badge', t(returningToEncodeSetup && !cancelPending ? 'Ready' : currentJobLabel()));
@@ -4092,7 +4164,12 @@
     else if (viewPendingCommands()) activity = t('Working…');
     else activity = ready ? readyActivity : setupActivity;
     put('activity-message', developerPreview ? `${developerSessionClosed ? (ordinaryRecovery ? 'This session is closed. New ordinary session discards this batch and output access after cleanup; close and relaunch if cleanup fails.' : developerSessionChoices?.replaceClosed ? 'This session is closed. Choose an explicit session below after cleanup; no work is replayed.' : developerPreview.relaunchNotice) : developerPreview.notice} ${activity}` : activity);
-    visible('diagnostic-warning', Boolean(snapshot.diagnosticWarning)); put('diagnostic-warning', snapshot.diagnosticWarning || '');
+    const interrupted = snapshot.diagnosticWarning?.startsWith('A previous session was interrupted.');
+    const reviewHistory = Boolean(interrupted && aggregateSnapshot && activeWorkspace !== 'history');
+    visible('diagnostic-warning', Boolean(snapshot.diagnosticWarning) && (!interrupted || reviewHistory || !aggregateSnapshot));
+    put('diagnostic-warning', interrupted && aggregateSnapshot
+      ? t('Your previous session stopped unexpectedly. Check Saved activity before retrying.')
+      : snapshot.diagnosticWarning || '');
     const hideSetup = foreground && (busy && !intake || showResults);
     visible('setup-panel', !hideSetup);
     visible('remux-setup-panel', !hideSetup);
@@ -4399,9 +4476,13 @@
     }
     const recovery = snapshot.provenanceRecovery;
     if (byId('provenance-notice')) {
-      const show = recovery && (recovery.matching || recovery.absent || recovery.unrelated || recovery.uncertain || recovery.warnings?.length);
+      const show = recovery && (recovery.unrelated || recovery.uncertain || recovery.warnings?.length
+        || (!aggregateSnapshot || activeWorkspace === 'history' && !interrupted) && (recovery.matching || recovery.absent));
       visible('provenance-notice', Boolean(show));
-      const bookkeeping = show ? t('Previous output bookkeeping: {matching} matching · {absent} absent · {unrelated} unrelated · {uncertain} uncertain. No files were changed.', recovery) : '';
+      byId('provenance-notice').dataset.routine = String(!recovery?.unrelated && !recovery?.uncertain && !recovery?.warnings?.length);
+      const bookkeeping = !show ? '' : aggregateSnapshot
+        ? t('Earlier outputs · {matching} found · {absent} missing · {unrelated} replaced · {uncertain} unconfirmed. Files are unchanged.', recovery)
+        : t('Previous output bookkeeping: {matching} matching · {absent} absent · {unrelated} unrelated · {uncertain} uncertain. No files were changed.', recovery);
       put('provenance-notice', show ? [bookkeeping, t(recovery.warnings?.[0] || '')].filter(Boolean).join(' ') : '');
     }
     // Main already freezes whole-operation wall time at settlement. Do not
@@ -4413,6 +4494,7 @@
       : t('Wall-clock time until this operation stopped and cleanup finished. May include preparation if stopped before Start; not encode-only time.')) : '');
     const counts = showResults ? resultCounts() : null;
     renderSettledSizes(showResults);
+    renderRecovery(recoveryFile);
     if (showResults) {
       const allSaved = inlineResults && allPublished;
       byId('results-panel').dataset.allSaved = String(allSaved);
@@ -4426,7 +4508,7 @@
       }
       put('result-phase', phase === 'completed' && counts.failed > 0 ? completedHeading(counts) : t(phaseLabels[phase]));
       byId('results-panel').dataset.completed = String(phase === 'completed');
-      put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
+      put('result-message', recoveryMessage && phase === 'failed' && error === recoveryMessage ? '' : phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
     renderJobAnnouncement(error, ready && !snapshot.encodingSettingsStale ? readyActivity : setupActivity, counts);
     if (focusEncodeResults) byId('results-heading').focus();
@@ -4454,11 +4536,10 @@
     if (counts.success > 0 && ['failed','blocked','skipped','cancelled','unprocessed'].every(k => counts[k] === 0)) {
       return t('{n} saved', { n: counts.success });
     }
-    return [
-      t('{n} saved', { n: counts.success }), t('{n} failed', { n: counts.failed }),
-      t('{n} blocked', { n: counts.blocked }), t('{n} skipped', { n: counts.skipped }),
-      t('{n} cancelled', { n: counts.cancelled }), t('{n} unprocessed', { n: counts.unprocessed }),
-    ].join(' · ');
+    const labels = { success:'{n} saved', failed:'{n} failed', blocked:'{n} blocked',
+      skipped:'{n} skipped', cancelled:'{n} cancelled', unprocessed:'{n} unprocessed' };
+    return Object.entries(labels).filter(([key]) => key === 'success' || counts[key] > 0)
+      .map(([key, label]) => t(label, { n: counts[key] })).join(' · ');
   }
 
   async function loadSavedBatches() {
@@ -4482,16 +4563,19 @@
         const detail = document.createElement('span');
         const title = document.createElement('strong');
         title.textContent = [laneName(batch.operation), batchResultTitle(batch)].join(' · ');
+        row.dataset.review = String(Boolean(batch.reviewCount || batch.counts?.failed || ['failed','interrupted','incomplete'].includes(batch.phase)));
         const context = document.createElement('span');
         context.className = 'saved-batch-info';
         context.textContent = [
           Number.isSafeInteger(batch.counts?.success) ? t('{n} saved', { n: batch.counts.success }) : '',
-          batch.reviewCount ? t('{n} to review', { n: batch.reviewCount }) : '',
+          batch.reviewCount ? t('{n} to review', { n: batch.reviewCount }) : batch.counts?.failed ? t('{n} failed', { n: batch.counts.failed }) : '',
+          !batch.counts && batch.firstName ? isolate(batch.firstName) : '',
           finite(batch.elapsedSeconds) ? duration(batch.elapsedSeconds) : '', batchResultDate(batch.at),
         ].filter(Boolean).join(' · ');
         detail.append(title, context);
         const open = document.createElement('button');
         open.type = 'button'; open.className = 'subtle'; open.textContent = t('View batch result');
+        open.setAttribute('aria-label', [open.textContent, title.textContent, context.textContent].join(' · '));
         open.addEventListener('click', () => openSavedBatch(batch.batchId, open));
         row.append(detail, open);
         byId('saved-batches-list').append(row);
@@ -4512,6 +4596,7 @@
     visible('saved-batches-list', false);
     visible('saved-batch-detail', true);
     visible('saved-batch-metrics', false);
+    visible('saved-batch-recovery', false);
     visible('saved-batch-new', false);
     byId('saved-batch-files').replaceChildren();
     for (const id of ['saved-batch-basis', 'saved-batch-output-notice', 'saved-batch-action-status']) put(id, '');
@@ -4554,12 +4639,14 @@
     };
     const notes = new Set();
     if (file.outcome === 'unknown') notes.add(t('This older record has no warning details.'));
-    if (file.outcome === 'publication-uncertain') notes.add(t('Check the output folder before retrying.'));
-    if (file.retained) notes.add(t('Temporary work retained for review.'));
+    const advice = recoveryAdvice(file);
+    if (advice) notes.add(advice);
+    if (file.retained && !file.workFolder) notes.add(t('Temporary work retained for review.'));
+    if (file.workFolder) notes.add(workingNote(file));
     for (const notice of file.notices || []) {
       if (notice === 'audio-shift') notes.add(file.earlierMs
         ? t('Audio moved {ms} ms earlier', { ms: file.earlierMs }) : t('Audio timing changed'));
-      else if (labels[notice]) notes.add(t(labels[notice]));
+      else if (labels[notice] && !(notice === 'cleanup' && file.workFolder)) notes.add(t(labels[notice]));
     }
     return [...notes].join(' · ');
   }
@@ -4573,6 +4660,10 @@
     visible('saved-batch-new', true);
     renderSavedBatchNewAction();
     if (!Array.isArray(result.rows)) {
+      visible('saved-batch-recovery', true);
+      put('saved-recovery-title', result.firstName
+        ? [t('First selected file'), isolate(result.firstName)].join(' · ') : t('Check before retrying'));
+      put('saved-recovery-advice', t('Check the output folder. Keep your originals and leave temporary files untouched. Nothing restarts automatically.'));
       put('saved-batch-basis', t(result.phase === 'interrupted'
         ? 'The earlier app session ended during this batch. Final results could not be confirmed.'
         : 'This batch ended without a complete saved result.'));
@@ -4583,13 +4674,17 @@
     const before = comparable.reduce((total, row) => total + row.originalBytes, 0);
     const after = comparable.reduce((total, row) => total + row.outputBytes, 0);
     visible('saved-batch-metrics', true);
+    byId('saved-batch-metrics').dataset.sizes = String(Boolean(comparable.length));
+    byId('saved-batch-detail').dataset.review = String(Boolean(result.reviewCount || result.counts.failed));
     put('saved-batch-time', duration(result.elapsedSeconds));
     put('saved-batch-original', hasSize(before) ? resultBytes(before) : '—');
     put('saved-batch-output', hasSize(after) ? resultBytes(after) : '—');
     put('saved-batch-change', hasSize(before) && hasSize(after) ? measuredChange(before, after).label : '—');
     put('saved-batch-basis', [batchResultCounts(result.counts),
-      t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: comparable.length })].join(' · '));
-    put('saved-batch-output-notice', result.rows.some(row => row.outputName && !row.outputAccess)
+      comparable.length && comparable.length !== result.rows.length
+        ? t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: comparable.length })
+        : ''].filter(Boolean).join(' · '));
+    put('saved-batch-output-notice', result.rows.some(row => row.status === 'success' && row.outputName && !row.outputAccess)
       ? t('Open output is available only while this app session holds the verified file access.') : '');
     const states = { success: 'Saved', failed: 'Failed', blocked: 'Blocked before Start', skipped: 'Skipped',
       cancelled: 'Cancelled', unprocessed: 'Unprocessed' };
@@ -4600,13 +4695,20 @@
       source.textContent = file.name;
       const status = document.createElement('p');
       status.className = 'hint';
-      const verdict = file.outcome === 'publication-uncertain' ? 'Publication could not be confirmed'
-        : file.outcome === 'retained-completed' ? 'Completed stage retained; not saved'
+      const verdict = Object.hasOwn(recoveryLabels, file.outcome) ? recoveryLabels[file.outcome]
         : file.outcome === 'saved-with-warning' ? 'Saved with warning' : states[file.status] || 'Unprocessed';
       const notes = savedFileNotes(file);
-      status.textContent = [t(verdict), fileWallTime(file), file.scope === 'trim' ? t('Trimmed') : '', notes].filter(Boolean).join(' · ');
+      status.textContent = [t(verdict), fileWallTime(file), file.scope === 'trim' ? t('Trimmed') : ''].filter(Boolean).join(' · ');
+      row.dataset.state = file.status;
+      row.dataset.review = String(Boolean(notes));
       if (notes) status.className += ' status-conflict';
       detail.append(source, status);
+      if (notes) {
+        const note = document.createElement('p');
+        note.className = 'result-advice';
+        note.textContent = notes;
+        detail.append(note);
+      }
       if (file.outputName) {
         const name = document.createElement('p'), output = document.createElement('bdi');
         name.className = 'hint';
@@ -4642,6 +4744,13 @@
       ? t('{operation} is running', { operation: laneName(lane) }) : t('Choose files for another batch');
   }
 
+  byId('result-recovery-history').addEventListener('click', () => {
+    const batchId = snapshot.batchId;
+    if (!batchId || !terminalPhases.has(snapshot.phase)) return;
+    savedBatchResult = null;
+    activateWorkspace('history');
+    void openSavedBatch(batchId, byId('saved-batches-refresh'));
+  });
   byId('saved-batches-refresh').addEventListener('click', loadSavedBatches);
   byId('saved-batch-back').addEventListener('click', () => {
     savedBatchRequest++;

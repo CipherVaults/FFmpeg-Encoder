@@ -143,6 +143,16 @@ The third development-window pass automatically selected and saved all three pre
 
 A completed loop with failed jobs previously showed “Batch complete.” Results, History and spoken status now distinguish failures. The initial 440-check run had five failures. These covered the old source inventory, a test mistaking an unrelated valid AV1 flag for a color change, two old spoken labels and a fixture missing the running transition. The corrected checks preserve that valid flag. All 228 affected follow-up checks and ten overlapping inventory and header checks passed. The prior long-file change passed both hosted source jobs. Packaged tests remain separate.
 
+## Recovery in the app and after restart
+
+In a series of isolated development windows on Windows, replacing an input after inspection stopped its encode. A destination created by another process after inspection remained byte-for-byte intact. The harness held the return from a successful hard link while Cancel was clicked in Saving. The finished file stayed in place with the same hash and the cancelled batch counted one save. This is evidence about the result of that race, not a measurement of how easy it is to click. An injected out-of-space response retained a verified copy. Substitution of the just-created name retained both the other file and the working copy and marked the save unconfirmed. An exited encoder left no confirmed file.
+
+A first crash attempt refused to terminate a different launcher PID. The job finished normally and the window was closed. The corrected check bound the exact main process, its parent and its disposable profile. Abrupt exit at 14% and 68.6% left no final output. In the latter case the partial file held 5 MiB and the owned encoder was gone by the first check 105 ms later. Timing is specific to this PC. No installed profile was touched.
+
+Results and Activity now explain the next action in all eight languages. They distinguish a retained verified copy, unverified work and an uncertain final name. The private journal keeps a bounded working folder name and action category where available. An interrupted batch may name its first selected source. It does not assume which file finished or grant access on restart.
+
+The initial results checks passed 317 cases. Reviewing real windows exposed a filename wrapping one character at a time beside long advice. The first follow-up compact screen displayed the name correctly but the short label occupied less than the expected 100 pixels. The layout now gives the name the full row at that width. All five reopened profiles passed at three window sizes, including the successful Archive batch and four recovery states. A further 207 renderer, locale and journal cases and 48 overlapping final source and display checks passed. Both hosted checks at 95789f7 passed. These are development-window results.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

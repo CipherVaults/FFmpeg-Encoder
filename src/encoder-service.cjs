@@ -489,9 +489,11 @@ class EncoderService extends EventEmitter {
       let visible = withPreparedSourceSize(snapshotItem, entry);
       // Report the same bounded, typed notices on screen now and in
       // History after a restart. Never expose an operation's raw paths.
-      if (visible.status === 'success' && visible.outputDisposition?.published === true
-          && (this.backgroundEncode || this.backgroundRemux)) {
-        visible = { ...visible, result: resultFacts(visible, true) };
+      if ((this.backgroundEncode || this.backgroundRemux) && (
+        visible.status === 'success' && visible.outputDisposition?.published === true ||
+        ['failed', 'skipped', 'cancelled'].includes(visible.status) && ['failed', 'cancelled', 'completed'].includes(this.state.phase)
+      )) {
+        visible = { ...visible, result: resultFacts(visible, visible.status === 'success') };
       }
       // Keep raw probe metadata private. Only describe a single track as
       // stereo/mono if its own measured channel count says so.
@@ -2308,7 +2310,8 @@ class EncoderService extends EventEmitter {
     let resultStarted = false;
     if (this.batchResults) {
       try {
-        resultStarted = await this.batchResults.started(record, { batchId, operation, selectedCount: selected.size });
+        resultStarted = await this.batchResults.started(record, { batchId, operation, selectedCount: selected.size,
+          firstName: this.state.items.find(item => selected.has(item.id))?.name });
       } catch {
         this.state.diagnosticWarning = 'The batch result could not be saved to Activity.';
       }

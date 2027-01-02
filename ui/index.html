@@ -294,6 +294,14 @@
       <dl class="result-counts"><div><dt>Succeeded</dt><dd id="count-success">0</dd></div><div><dt>Failed</dt><dd id="count-failed">0</dd></div><div><dt>Blocked before Start</dt><dd id="count-blocked">0</dd></div><div><dt>Skipped</dt><dd id="count-skipped">0</dd></div><div><dt>Cancelled</dt><dd id="count-cancelled">0</dd></div><div><dt>Unprocessed</dt><dd id="count-unprocessed">0</dd></div></dl>
       <p id="result-time" class="hint"><span id="result-elapsed-label">Elapsed time</span>: <strong id="result-elapsed">—</strong></p>
       <p id="result-message" class="hint"></p>
+      <section id="result-recovery" class="recovery-strip" aria-labelledby="result-recovery-title" hidden>
+        <div>
+          <h3 id="result-recovery-title"></h3>
+          <p id="result-recovery-advice"></p>
+          <p class="hint" id="result-recovery-work" hidden></p>
+        </div>
+        <button type="button" id="result-recovery-history" class="subtle">Recovery details</button>
+      </section>
       <div id="result-size-summary" hidden>
         <dl class="result-size-metrics">
           <div><dt>Original size</dt><dd id="result-original-size"></dd></div>
@@ -327,6 +335,9 @@
             <div><dt>Size change</dt><dd id="saved-batch-change"></dd></div>
           </dl>
           <p id="saved-batch-basis" class="hint"></p>
+          <div id="saved-batch-recovery" class="recovery-strip" hidden>
+            <div><h3 id="saved-recovery-title"></h3><p id="saved-recovery-advice"></p></div>
+          </div>
           <p id="saved-batch-output-notice" class="hint"></p>
           <ul id="saved-batch-files" class="saved-batches-list"></ul>
           <p id="saved-batch-action-status" class="hint" role="status"></p>

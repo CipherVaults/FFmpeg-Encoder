@@ -27,6 +27,28 @@ const NOTICES = new Set([...WARNING_KINDS.values(), 'validation', 'open', 'index
 const RETAINED = new Set(['retained-completed', 'retained-changed-stage', 'retained-unverified']);
 const needsReview = row => row.retained || row.outcome === 'saved-with-warning' || row.outcome === 'publication-uncertain';
 
+// Save a small action category only. Do not trust journal strings as paths,
+// commands, output access, proof of a live file, or proof of validation.
+const NEXT = new Map([
+  ['INPUT_CHANGED', 'source'], ['UNSAFE_SOURCE', 'source'],
+  ['ENOSPC', 'space'], ['EDQUOT', 'space'], ['EEXIST', 'exists'],
+  ['TOOL_FAILED', 'worker'], ['TOOL_TIMEOUT', 'worker'], ['INVALID_OUTPUT', 'verification'],
+  ['REMUX_NATIVE_AV1C', 'verification'], ['REMUX_MKV_AAC_COPY_UNVERIFIED', 'verification'],
+]);
+const GUIDANCE = new Set(NEXT.values());
+const workFolder = name => typeof name === 'string' && /^\.ffmpeg-encoder-[a-zA-Z0-9]{6}$/.test(name);
+const plainName = name => typeof name === 'string' && name.length > 0 && !/[\\/:]/.test(name)
+  && !['.', '..'].includes(name) && displayName(name) === name;
+function recoveryFacts(item) {
+  const next = NEXT.get(item.reasonCode) || (item.status === 'skipped'
+    && ['Output appeared since preview.', 'Output already exists.'].includes(item.reason) ? 'exists' : null);
+  const disposition = item.outputDisposition;
+  const stage = disposition?.kind === 'publication-uncertain' ? disposition.stage : disposition;
+  const kept = RETAINED.has(stage?.kind) ? stage : item.cleanup?.retained ? item.cleanup : null;
+  const leaf = typeof kept?.directory === 'string' ? path.win32.basename(kept.directory) : '';
+  return { ...(next ? { next } : {}), ...(workFolder(leaf) ? { workFolder: leaf } : {}) };
+}
+
 // Keep only typed facts, never diagnostic text, full paths, or file authority.
 function resultFacts(item, published) {
   const notices = new Set();
@@ -45,8 +67,8 @@ function resultFacts(item, published) {
   const retained = RETAINED.has(kind) || notices.has('cleanup');
   const outcome = published ? notices.size ? 'saved-with-warning' : 'saved'
     : kind === 'publication-uncertain' || item.reasonCode === 'PUBLICATION_UNCERTAIN' ? 'publication-uncertain'
-    : RETAINED.has(kind) ? kind : 'unsaved';
-  return { outcome, retained, notices: [...notices], earlierMs };
+    : RETAINED.has(kind) ? kind : item.cleanup?.retained ? 'retained-unverified' : 'unsaved';
+  return { outcome, retained, notices: [...notices], earlierMs, ...(!published ? recoveryFacts(item) : {}) };
 }
 
 function displayName(name) {
@@ -88,6 +110,8 @@ function validFacts(row) {
   if (typeof row.retained !== 'boolean' || !Array.isArray(row.notices) || row.notices.length > NOTICES.size
       || row.notices.some(tag => !NOTICES.has(tag)) || new Set(row.notices).size !== row.notices.length
       || !(row.earlierMs === null || Number.isFinite(row.earlierMs) && row.earlierMs > 0 && row.notices.includes('audio-shift'))) return false;
+  if (row.next !== undefined && (row.status === 'success' || !GUIDANCE.has(row.next))) return false;
+  if (row.workFolder !== undefined && (!row.retained || !workFolder(row.workFolder))) return false;
   if (row.status === 'success') return row.outcome === (row.notices.length ? 'saved-with-warning' : 'saved');
   return (RETAINED.has(row.outcome) && row.retained) || ['publication-uncertain', 'unsaved'].includes(row.outcome);
 }
@@ -133,7 +157,8 @@ function summaryOf(batchId, events, sessions) {
     const disposition = sessions.get(started.sessionId);
     if (!disposition) return null;
     return { ...base, at: started.at, phase: disposition === 'session-interrupted' ? 'interrupted' : 'incomplete',
-      elapsedSeconds: null, counts: null, rows: null };
+      elapsedSeconds: null, counts: null, rows: null,
+      ...(plainName(start.firstName) ? { firstName: start.firstName } : {}) };
   }
   const finish = finished.context;
   if (!PHASES.includes(finish.phase) || !natural(finish.fileCount) || !natural(finish.chunkCount)
@@ -171,6 +196,8 @@ function detailsOf(summary, events) {
       const { outcome, retained, notices, earlierMs } = row;
       rows.push({ id, name, outputName, status, selected, scope, originalBytes, outputBytes,
         ...(summary.detailVersion === 2 && natural(row.elapsedMs) ? { elapsedMs: row.elapsedMs } : {}),
+        ...(summary.detailVersion === 2 && row.next ? { next: row.next } : {}),
+        ...(summary.detailVersion === 2 && row.workFolder ? { workFolder: row.workFolder } : {}),
         ...(summary.detailVersion === 2 ? { outcome, retained, notices, earlierMs }
           : { outcome: 'unknown', retained: null, notices: [], earlierMs: null }) });
     }
@@ -187,8 +214,12 @@ class BatchResultHistory {
 
   constructor(journal) { this.journal = journal; }
 
-  async started(record, { batchId, operation, selectedCount }) {
-    const result = await record({ batchId, stage: 'session', reason: EVENTS.start, context: { schema: 1, operation, selectedCount } });
+  async started(record, { batchId, operation, selectedCount, firstName }) {
+    // A crash can precede the first disposition. Retain one recognizable
+    // basename for orientation, never a conclusion about where work stopped.
+    const name = typeof firstName === 'string' ? displayName(path.win32.basename(firstName)) : '';
+    const result = await record({ batchId, stage: 'session', reason: EVENTS.start,
+      context: { schema: 1, operation, selectedCount, ...(plainName(name) ? { firstName: name } : {}) } });
     return result.persisted === true;
   }
 

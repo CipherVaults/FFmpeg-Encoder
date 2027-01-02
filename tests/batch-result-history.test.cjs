@@ -148,3 +148,33 @@ test('a truncated or contradictory terminal record cannot manufacture historical
   await record({ batchId, stage: 'session', reason: EVENTS.files, context: corrupt });
   assert.equal((await history.read({ batchId })).result, null);
 });
+
+test('Recovery hints are bounded descriptive facts and cannot restore paths or grant access', async () => {
+  const sessionId = randomUUID(), batchId = randomUUID(), fileId = randomUUID(), events = [];
+  const record = async event => { events.push({ ...event, sessionId, at:100 }); return {persisted:true}; };
+  const journal = { batchResultEvents:async () => ({events,status:{}}) };
+  const read = async () => (await new BatchResultHistory(journal).read({batchId})).result;
+  const h = new BatchResultHistory(journal);
+  await h.started(record, {batchId,operation:'encode',selectedCount:1,firstName:'C:\\Media\\Reel.mov'});
+  events.push({ type:'session-interrupted',sessionId });
+  const crash = await read();
+  assert.equal(crash.firstName,'Reel.mov');
+  assert.equal(crash.phase,'interrupted');
+  assert.equal(crash.rows,null);
+  events[0].context.firstName='../local-settings.json';
+  assert.equal((await read()).firstName,undefined);
+  events.pop();
+  await h.finished(record,{batchId,operation:'encode',phase:'failed',elapsedSeconds:1,selected:new Set([fileId]),
+    items:[{ id:fileId, name:'Reel.mov', status:'failed', reasonCode:'ENOSPC', reason:'C:\\Private',
+      outputDisposition:{ kind:'retained-completed', directory:'C:\\Exports\\.ffmpeg-encoder-6eTupV' } }]});
+  const result=await read();
+  assert.equal(result.rows[0].next,'space');
+  assert.equal(result.rows[0].workFolder,'.ffmpeg-encoder-6eTupV');
+  assert.doesNotMatch(JSON.stringify(result),/Private|Exports|outputId|local-settings/);
+  const stored = events.find(event=>event.reason===EVENTS.files).context.rows[0];
+  stored.workFolder='..\\private';
+  assert.equal(await read(),null);
+  delete stored.workFolder;
+  stored.next='launch';
+  assert.equal(await read(),null);
+});

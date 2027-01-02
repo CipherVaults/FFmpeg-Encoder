@@ -69,6 +69,7 @@ function fileRow(item, selected, ranges, operation) {
     name: displayName(item.name),
     outputName: published || facts.outcome === 'publication-uncertain' ? displayName(item.outputName) : '',
     ...facts,
+    ...(selected.has(item.id) && natural(item.elapsedMs) ? { elapsedMs: item.elapsedMs } : {}),
     status,
     selected: selected.has(item.id),
     scope: operation === 'remux' || range === null ? 'full' : range && typeof range === 'object' ? 'trim' : 'unknown',
@@ -93,7 +94,8 @@ function validFacts(row) {
 
 function validRow(row, schema) {
   return row && uuid(row.id) && typeof row.name === 'string' && row.name === displayName(row.name)
-    && (schema === 1 || validFacts(row))
+    && (schema === 1 || (validFacts(row)
+      && (row.elapsedMs === undefined || row.selected && natural(row.elapsedMs))))
     && typeof row.outputName === 'string' && row.outputName === displayName(row.outputName)
     && COUNTS.includes(row.status) && typeof row.selected === 'boolean' && ['full', 'trim', 'unknown'].includes(row.scope)
     && (row.originalBytes === null || positive(row.originalBytes))
@@ -168,6 +170,7 @@ function detailsOf(summary, events) {
       const { id, name, outputName, status, selected, scope, originalBytes, outputBytes } = row;
       const { outcome, retained, notices, earlierMs } = row;
       rows.push({ id, name, outputName, status, selected, scope, originalBytes, outputBytes,
+        ...(summary.detailVersion === 2 && natural(row.elapsedMs) ? { elapsedMs: row.elapsedMs } : {}),
         ...(summary.detailVersion === 2 ? { outcome, retained, notices, earlierMs }
           : { outcome: 'unknown', retained: null, notices: [], earlierMs: null }) });
     }

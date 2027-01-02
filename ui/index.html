@@ -197,7 +197,7 @@
         <div id="library-filters" class="library-filters" role="group" aria-label="Batch files" hidden><button type="button" class="subtle" id="library-filter-all" aria-pressed="false">All</button><button type="button" class="subtle" id="library-filter-ready" aria-pressed="false">Ready</button><button type="button" class="subtle" id="library-filter-attention" aria-pressed="false">Needs attention</button><button type="button" class="subtle" id="library-filter-skipped" aria-pressed="false">Skipped</button><button type="button" class="subtle" id="library-filter-generated" aria-pressed="false">Generated outputs</button></div>
         <div class="action-row selection-actions" id="studio-selection"><button id="select-ready" class="subtle" type="button" aria-describedby="location-source-permission reencode-warning">Select all eligible</button><button id="clear-selection" class="subtle" type="button">Clear selection</button></div>
       </div>
-      <div id="preview-list"><div id="batch-viewport" class="table-scroll" tabindex="0" role="region" aria-label="Batch files"><table><caption class="sr-only">Batch membership and status. Focus a filename to inspect its details separately from queue selection.</caption><thead><tr><th scope="col" class="selection-cell"><span class="sr-only">Use</span><svg class="selection-mark" aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10l4 4 8-9" stroke="currentColor" fill="none" stroke-width="2"></path></svg></th><th scope="col">File / inspection</th><th scope="col" class="library-geometry">Resolution</th><th scope="col" class="library-duration">Duration</th><th scope="col" class="library-size">File size</th><th scope="col" class="library-result">Saved size</th><th scope="col" class="status-cell">Status</th></tr></thead><tbody id="batch-items"></tbody></table></div><p id="filter-empty" class="hint" hidden>No files match this filter.</p></div>
+      <div id="preview-list"><div id="batch-viewport" class="table-scroll" tabindex="0" role="region" aria-label="Batch files"><table><caption class="sr-only">Batch membership and status. Focus a filename to inspect its details separately from queue selection.</caption><thead><tr><th scope="col" class="selection-cell"><span class="sr-only">Use</span><svg class="selection-mark" aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10l4 4 8-9" stroke="currentColor" fill="none" stroke-width="2"></path></svg></th><th scope="col">File / inspection</th><th scope="col" class="library-geometry">Resolution</th><th scope="col" class="library-duration">Duration</th><th scope="col" class="library-size">File size</th><th scope="col" class="library-result">Saved size</th><th scope="col" class="result-info">Change</th><th scope="col" class="result-info">Time</th><th scope="col" class="status-cell">Status</th></tr></thead><tbody id="batch-items"></tbody></table></div><p id="filter-empty" class="hint" hidden>No files match this filter.</p></div>
       <div class="file-tweaks" id="studio-tools">
       <button type="button" class="subtle" id="open-batch-options" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-options-dialog" hidden>Batch options</button>
       <details id="batch-operation-editor" class="operation-editor" hidden><summary aria-label="Processing defaults for this batch">Batch options</summary>
@@ -257,22 +257,28 @@
     <div id="jobs-run-slot" class="operation-run-slot"></div>
     <section id="jobs-empty" class="panel" aria-labelledby="jobs-heading"><h2 id="jobs-heading">Current jobs</h2><p id="jobs-empty-message" class="hint">No batch is running. Choose folders and review a batch in Encode.</p><button id="jobs-open-encode" class="subtle" type="button">Go to Encode</button><p class="hint">This workspace follows the current batch. Saved session records are available in History.</p></section>
     <section id="monitor-panel" class="panel" aria-labelledby="monitor-heading" hidden>
-      <div class="section-heading"><h2 id="monitor-heading" tabindex="-1">Current operation</h2><span id="monitor-count" class="muted"></span></div>
+      <div class="section-heading"><h2 id="monitor-heading" tabindex="-1">Current operation</h2><span id="monitor-count" class="muted"></span><span id="monitor-folder" dir="auto" hidden></span></div>
       <div class="monitor-sheet">
       <p id="current-file" class="current-file">Preparing the batch…</p>
       <p id="monitor-source" class="monitor-source" hidden></p>
-      <div class="monitor-output"><p id="monitor-settings" class="effective-settings"></p><span id="monitor-dimensions" hidden></span></div>
+      <div id="studio-job-file">
+        <div class="monitor-output"><p id="monitor-settings" class="effective-settings"></p><span id="monitor-dimensions" hidden></span><span id="monitor-audio" hidden></span></div>
+      </div>
       <div class="progress-heading"><label for="encode-progress" id="progress-label">Encoding progress</label><span id="percent">—</span></div>
       <progress id="encode-progress" max="100" aria-describedby="progress-note"></progress>
       <p id="progress-note" class="hint">A file is complete after the encoded output has been verified and saved.</p>
       <div id="inspection-details" hidden><p id="inspection-stage" class="hint"></p><p class="hint">Inspection elapsed: <span id="inspection-elapsed">00:00</span></p><p id="inspection-notice" class="hint" hidden></p><details><summary>Why inspect recordings?</summary><p class="hint">Inspection checks duration, video properties, streams to preserve, encoder compatibility and sampled SDR/HDR metadata. Unchanged completed recordings can reuse validated inspection. Finish recording before preparing a batch.</p></details></div>
-      <dl id="encoding-telemetry" class="telemetry"><div><dt id="encoded-time-label">Encoded</dt><dd id="encoded-time">—</dd></div><div><dt>Speed</dt><dd id="speed">—</dd></div><div><dt>FPS</dt><dd id="fps">—</dd></div><div><dt>Size so far</dt><dd id="output-size">—</dd></div><div><dt>Estimated final size</dt><dd id="estimated-output-size">—</dd></div><div><dt>Time remaining</dt><dd id="eta">—</dd></div><div><dt>Batch elapsed</dt><dd id="elapsed">00:00</dd></div></dl>
+      <dl id="encoding-telemetry" class="telemetry"><div><dt id="encoded-time-label">Encoded</dt><dd id="encoded-time">—</dd></div><div><dt>Speed</dt><dd id="speed">—</dd></div><div><dt>FPS</dt><dd id="fps">—</dd></div><div><dt>Size so far</dt><dd id="output-size">—</dd></div><div><dt>Estimated final size</dt><dd id="estimated-output-size">—</dd></div><div><dt>Time remaining</dt><dd id="eta">—</dd></div><div id="elapsed-meter"><dt>Batch elapsed</dt><dd id="elapsed">00:00</dd></div></dl>
+      <div id="next-files" hidden>
+        <p id="next-first"><span>Up next</span><bdi></bdi><span></span></p>
+        <p id="next-second"><span>Then</span><bdi></bdi><span></span></p>
+      </div>
       </div>
     </section>
     <div id="jobs-batch-slot"></div>
 
     <section id="results-panel" class="panel" aria-labelledby="results-heading" hidden>
-      <div class="section-heading"><h2 id="results-heading" tabindex="-1">Batch results</h2><span id="result-phase" class="muted"></span></div>
+      <div class="section-heading"><h2 id="results-heading" tabindex="-1">Batch results</h2><span id="result-phase" class="muted"></span><span id="result-folder" hidden dir="auto"></span></div>
       <dl class="result-counts"><div><dt>Succeeded</dt><dd id="count-success">0</dd></div><div><dt>Failed</dt><dd id="count-failed">0</dd></div><div><dt>Blocked before Start</dt><dd id="count-blocked">0</dd></div><div><dt>Skipped</dt><dd id="count-skipped">0</dd></div><div><dt>Cancelled</dt><dd id="count-cancelled">0</dd></div><div><dt>Unprocessed</dt><dd id="count-unprocessed">0</dd></div></dl>
       <p id="result-time" class="hint"><span id="result-elapsed-label">Elapsed time</span>: <strong id="result-elapsed">—</strong></p>
       <p id="result-message" class="hint"></p>
@@ -288,7 +294,9 @@
         <p id="result-size-basis" class="hint"></p>
       </details>
       <div id="result-files"></div>
-      <div class="action-row"><button id="new-batch" class="primary" type="button">Choose files for another batch</button><button id="result-open-output" class="subtle" type="button" hidden>Open output</button></div>
+      <p id="result-scope" class="hint" hidden></p>
+      <p id="result-action-note" class="hint" role="status" hidden></p>
+      <div class="action-row" id="result-commands"><div id="result-recipe" hidden><strong id="result-configuration"></strong><span id="result-repeat"></span></div><button id="new-batch" class="primary" type="button">Choose files for another batch</button><button id="result-open-output" class="subtle" type="button" hidden>Open output</button></div>
     </section>
     </div>
 
@@ -434,12 +442,13 @@
      </div>
     </div>
     <div id="studio-footer" hidden></div>
+    <div id="studio-result-dock" hidden></div>
     <footer id="workbench-footer" class="workbench-footer" hidden><span id="workbench-footer-status"></span><button id="workbench-open-activity" type="button">Activity</button></footer>
     <div id="peer-operation-bar" class="peer-operation-bar" aria-label="Other active operation" hidden>
        <div><p id="peer-operation-name"></p><p id="peer-operation-metrics" class="hint"></p></div>
        <div class="action-row"><button id="view-peer-operation" class="subtle" type="button">View operation</button><button id="cancel-peer-operation" class="danger" type="button">Cancel operation</button></div>
      </div>
-     <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
+     <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><dl id="monitor-time" hidden></dl><p id="monitor-saved" hidden></p><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
     <dialog id="replace-sources" class="workbench-dialog" aria-labelledby="replace-heading" aria-describedby="replace-warning">
       <h2 id="replace-heading">Replace this list?</h2>
       <p id="replace-warning">Choosing a new folder clears the current selection, cuts and file settings. To keep them, use Add files.</p>

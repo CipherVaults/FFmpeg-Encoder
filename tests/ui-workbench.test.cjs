@@ -3832,7 +3832,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
     counts: { success: 2, failed: 0, blocked: 0, skipped: 1, cancelled: 0, unprocessed: 0 },
     rows: [
       { id: 'one', name: 'First.mp4', outputName: 'First.mkv', status: 'success', scope: 'full', originalBytes: 10_000_000, outputBytes: 11_000_000 },
-      { id: 'two', name: 'Second.mp4', outputName: 'Second.mkv', status: 'success', scope: 'full', originalBytes: 22_000_000, outputBytes: 24_000_000,
+      { id: 'two', name: 'Second.mp4', outputName: 'Second.mkv', status: 'success', elapsedMs: 12123, scope: 'full', originalBytes: 22_000_000, outputBytes: 24_000_000,
         outcome: 'saved-with-warning', notices: ['audio-shift'], earlierMs: 64 },
       { id: 'skip', name: 'Skipped.mp4', outputName: '', status: 'skipped', scope: 'full' },
     ],
@@ -3865,7 +3865,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   assert.equal(h.byId('saved-batch-original').textContent, '32 MB');
   assert.equal(h.byId('saved-batch-output').textContent, '35 MB');
   assert.equal(h.byId('saved-batch-change').textContent, '3 MB larger · 9.4% growth');
-  assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*Audio moved 64 ms earlier/);
+  assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*00:12.*Audio moved 64 ms earlier/);
   assert.match(h.byId('saved-batch-basis').textContent, /2 saved.*1 skipped.*0 cancelled.*2 comparable full files/);
   assert.match(h.byId('saved-batch-files').textContent, /First\.mp4.*First\.mkv.*10 MB original.*Second\.mp4.*Second\.mkv/);
   assert.equal(h.byId('saved-batch-files').querySelector('button'), null);
@@ -4996,4 +4996,38 @@ test('Windows desktop edits one exact cut, keeps checked rows through filtering 
   assert.deepEqual(plain(update.args[0].overrides), { range: { startUs: 100000, endUs: 2345678 } });
   assert.deepEqual(plain(update.args[0].fileIds), [items[0].id]);
   assert.equal(h.calls.filter(call => call.name === 'prepareBatch').length, 1);
+});
+
+test('Windows monitor keeps the frozen queue, counts only published files and clears the last output on New batch', async () => {
+  const { api, state, items } = autoEncodeFixture();
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  const [first, second] = items.slice(0, 2).map(row => ({ ...row, summary: { sizeBytes: 2000, durationSeconds: 36 } }));
+  const queuedFileIds = [first.id, second.id];
+  const progress = { fileId: first.id, stage: 'encoding', bytes: 1568, duration: 36, seconds: 2 };
+  h.update(state(7, 'running', { queuedFileIds, progress, items: [{ ...first, status: 'running' }, { ...second, status: 'pending' }] }));
+  assert.equal(by('monitor-count').textContent, 'File 1 of 2');
+  assert.equal(by('monitor-saved').textContent, '0 of 2 saved');
+  assert.equal(by('next-first').children[1].textContent, second.name);
+  assert.equal(by('next-second').hidden, true);
+  assert.equal(by('elapsed-meter').parentElement, by('monitor-time'));
+  assert.equal(by('batch-panel').hidden, true);
+  const published = { ...first, status: 'success', elapsedMs: 3304, outputDisposition: { published: true, bytes: 1000 } };
+  h.update(state(8, 'running', { queuedFileIds, progress: { stage: 'publication', fileId: second.id },
+    items: [published, { ...second, status: 'validating' }] }));
+  assert.equal(by('monitor-saved').textContent, '1 of 2 saved');
+  assert.equal(by('monitor-heading').textContent, 'Saving');
+  assert.equal(by('next-files').hidden, true);
+  assert.equal(by('eta').textContent, '—');
+  h.update(state(9, 'completed', { queuedFileIds, counts: { success: 1, failed: 1 }, elapsedSeconds: 5,
+    items: [published, { ...second, status: 'failed', elapsedMs: 950, outputDisposition: { published: false, bytes: 1200 } }] }));
+  assert.equal(by('result-output-size').textContent, '1 KB');
+  assert.match(by('batch-items').textContent, /00:03/);
+  assert.match(by('batch-items').textContent, /<1 s/);
+  assert.equal(by('studio-result-dock').hidden, false);
+  await by('new-batch').click();
+  assert.equal(by('studio-result-dock').hidden, true);
+  assert.equal(by('studio-output').textContent, '');
+  assert.equal(by('batch-panel').hidden, true);
 });

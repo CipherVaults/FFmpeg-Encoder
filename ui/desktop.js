@@ -338,6 +338,8 @@
       show('studio-delivery', encode);
       if (!reviewing || !encode) {
         show('studio-cut', false); show('studio-source', false);
+        write('studio-output', ''); write('studio-extension', ''); write('studio-overrides', '');
+        byId('studio-output').title = '';
       }
     }
 
@@ -382,7 +384,50 @@
       write('studio-plan', join([target, leaf(output), needs === 1 ? t('1 needs review') : needs > 0 && t('{count} need review', { count: needs })]));
       byId('studio-plan').title = output || '';
     }
-    return Object.freeze({ arrange, describe, queue, facts });
+    // Draw the executing plan. Neither the idle editor nor another lane's
+    // focused row is authoritative for an active job.
+    function monitor({ live, snapshot, stage, position, path, next, media, post }) {
+      attach(byId(live ? 'monitor-time' : 'encoding-telemetry'), byId('elapsed-meter'));
+      show('monitor-time', live);
+      show('monitor-saved', live);
+      show('view-jobs', !live);
+      show('monitor-folder', live && path);
+      show('next-files', live && next.length);
+      show('monitor-audio', live && media);
+      byId('cancel-bar').dataset.monitor = String(live);
+      byId('monitor-panel').dataset.processing = String(post);
+      if (!live) return;
+      write('monitor-heading', stage);
+      write('monitor-folder', leaf(path));
+      byId('monitor-folder').title = path || '';
+      write('monitor-audio', media);
+      const count = snapshot.items.filter(file => file.status === 'success' && file.outputDisposition?.published === true).length;
+      const total = position?.total || snapshot.queuedFileIds?.length;
+      write('monitor-saved', total ? t('{count} of {total} saved', { count, total }) : '');
+      for (const [i, id] of ['next-first', 'next-second'].entries()) {
+        const row = byId(id), queued = next[i];
+        row.hidden = !queued;
+        if (!queued) continue;
+        row.children[1].textContent = queued.name;
+        row.children[1].title = queued.name;
+        row.children[2].textContent = queued.info;
+      }
+    }
+
+    function results({ foreground, settings, path, hasResults, encode }) {
+      attach(byId(foreground ? 'studio-result-dock' : 'results-panel'), byId('result-commands'));
+      show('studio-result-dock', foreground);
+      show('result-recipe', foreground);
+      show('result-folder', foreground && hasResults && path);
+      if (!foreground) return;
+      write('result-folder', leaf(path));
+      byId('result-folder').title = path || '';
+      write('result-configuration', settings || '');
+      write('result-repeat', t(encode ? 'Encoder settings carry over. File choices reset.' : 'Choose the next files to remux.'));
+      write('new-batch', t('New batch'));
+      write('result-open-output', t('Open output folder'));
+    }
+    return Object.freeze({ arrange, describe, queue, facts, monitor, results });
   }
 
   window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection, cutEditor, setupSurface });

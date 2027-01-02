@@ -5,6 +5,18 @@
   // separately, so file names, FFmpeg arguments and diagnostics keep their bytes.
   const codes = Object.freeze(['en', 'ar', 'es', 'fr', 'de', 'pt-BR', 'zh-CN', 'ja']);
   const rows = [
+    ["Saving the verified file","جارٍ حفظ الملف بعد التحقق منه","Guardando el archivo verificado","Enregistrement du fichier vérifié","Geprüfte Datei wird gespeichert","Salvando o arquivo verificado","正在保存已验证的文件","検証済みのファイルを保存中"],
+    ["Time estimates pause during checks and saving.","يتوقف تقدير الوقت مؤقتًا أثناء التحقق والحفظ.","La estimación de tiempo se pausa al verificar y guardar.","L’estimation du temps est suspendue pendant la vérification et l’enregistrement.","Beim Prüfen und Speichern wird die Zeitschätzung angehalten.","A estimativa de tempo é pausada durante a verificação e o salvamento.","检查和保存时暂停预估剩余时间。","確認中と保存中は残り時間の予測を停止します。"],
+    ["Up next","التالي","A continuación","À suivre","Als Nächstes","A seguir","接下来","次の動画"],
+    ["Then","ثم","Después","Puis","Danach","Depois","随后","その次"],
+    ["Time","الوقت","Tiempo","Temps","Zeit","Tempo","用时","所要時間"],
+    ["Saving","جارٍ الحفظ","Guardando","Enregistrement","Speichern","Salvando","正在保存","保存中"],
+    ["{count} of {total} saved","تم حفظ {count} من {total}","{count} de {total} guardados","{count} sur {total} enregistrés","{count} von {total} gespeichert","{count} de {total} salvos","已保存 {count}/{total}","{total} 件中 {count} 件を保存済み"],
+    ["New batch","دفعة جديدة","Nuevo lote","Nouveau lot","Neuer Stapel","Novo lote","新建批次","新しいバッチ"],
+    ["Open output folder","فتح مجلد الإخراج","Abrir carpeta de destino","Ouvrir le dossier de sortie","Zielordner öffnen","Abrir pasta de saída","打开输出文件夹","出力フォルダーを開く"],
+    ["Encoder settings carry over. File choices reset.","تبقى إعدادات الترميز ويُمسح تحديد الملفات.","Se mantienen los ajustes. Elige archivos de nuevo.","Les réglages sont conservés. Sélectionnez de nouveaux fichiers.","Kodierung bleibt erhalten. Dateien neu wählen.","Os ajustes são mantidos. Selecione os arquivos de novo.","保留编码设置，重新选择文件。","エンコード設定を保持し、ファイル選択を解除します。"],
+    ["Choose the next files to remux.","اختر الملفات التالية لتغيير الحاوية.","Elige otros archivos para remultiplexar.","Sélectionnez les prochains fichiers à remuxer.","Weitere Dateien zum Remuxen wählen.","Escolha os próximos arquivos para remultiplexar.","选择下一批要重新封装的文件。","次に再多重化するファイルを選びます。"],
+    ["The output folder could not be opened. Check the file details.","تعذّر فتح مجلد الإخراج. راجع تفاصيل الملف.","No se pudo abrir la carpeta de destino. Consulta los detalles del archivo.","Impossible d’ouvrir le dossier de sortie. Vérifiez les détails du fichier.","Zielordner konnte nicht geöffnet werden. Dateidetails prüfen.","Não foi possível abrir a pasta de saída. Veja os detalhes do arquivo.","无法打开输出文件夹。请查看文件详情。","出力フォルダーを開けません。ファイルの詳細を確認してください。"],
     ["Encoder","المُرمّز","Codificador","Encodeur","Encoder","Codificador","编码器","エンコーダー"],
     ["Audio · full","صوت كامل","Audio · todo","Audio · entier","Ton · ganz","Áudio · todo","完整音频","音声・全体"],
     ["Audio · trim","صوت المقطع","Audio · corte","Audio · extrait","Ton · Schnitt","Áudio · corte","裁剪音频","音声・区間"],

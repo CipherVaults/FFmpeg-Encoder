@@ -3317,10 +3317,12 @@
     statusCell.append(status, untested);
     const dimensions = document.createElement('td'), length = document.createElement('td'), size = document.createElement('td');
     dimensions.className = 'library-geometry'; length.className = 'library-duration'; size.className = 'library-size';
-    const savedSize = document.createElement('td');
+    const savedSize = document.createElement('td'), delta = document.createElement('td'), wall = document.createElement('td');
     savedSize.className = 'library-result';
-    row.append(useCell, fileCell, dimensions, length, size, savedSize, statusCell);
-    return { row, checkbox, details, body, dialogOnly, caption, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
+    delta.className = 'result-info library-change';
+    wall.className = 'result-info library-time';
+    row.append(useCell, fileCell, dimensions, length, size, savedSize, delta, wall, statusCell);
+    return { row, delta, wall, checkbox, details, body, dialogOnly, caption, inspect, name, dimensions, length, size, savedSize, output, measuredOutput, summary, reason, refusal, timing, aacRangeDetail, chapterRangeDetail, subtitleDetails, subtitleLabel, subtitleList,
       verificationCoverage, metadata, sampling, samplingBlock, action, status, untested, item, key: '', origin, previous, ...operation,
       outputControls, outputNotice, outputAccessId: undefined, outputRequest: 0, outputPending: false, outputResult: '', outputFailed: false,
       previousDetails, previousInfo, previousArgs, reencodeBox, reencodeChoice, reencode, remuxDetails, remuxBody, remuxKey: null, remuxButtons: [],
@@ -3361,6 +3363,13 @@
       renderRemuxDecisions(entry);
       renderOutputAccess(entry);
       const sizes = measuredFileSizes(item);
+      if (surface && terminalPhases.has(snapshot.phase)) {
+        const change = sizes && isComparableFullFile(item) ? sizes.output - sizes.original : null;
+        entry.delta.textContent = change === null ? sizes ? t('Trimmed') : '—'
+          : isolate((change > 0 ? '+' : change < 0 ? '−' : '') + resultBytes(Math.abs(change)));
+        entry.delta.dataset.direction = change === null || !change ? '' : change < 0 ? 'saved' : 'grew';
+        entry.wall.textContent = fileWallTime(item) || '—';
+      }
       entry.measuredOutput.hidden = !sizes;
       entry.savedSize.textContent = sizes ? resultBytes(sizes.output) : '—';
       if (sizes) {
@@ -3442,6 +3451,11 @@
           entry.caption.textContent = item.status === 'ready'
             ? [entry.length.textContent, meta?.height ? meta.height + 'p' : '', entry.size.textContent, prior].filter(Boolean).join('  ·  ')
             : entry.reason.textContent || entry.status.textContent;
+          if (terminalPhases.has(snapshot.phase) && item.status === 'success' && item.outputDisposition?.published) {
+            entry.name.textContent = item.outputName || item.name;
+            entry.name.title = entry.name.textContent;
+            entry.caption.textContent = savedWarning ? entry.reason.textContent || t('Saved with warning') : '';
+          }
           entry.caption.title = entry.caption.textContent;
           if (studioReview() && !isRemux()) {
             entry.name.removeAttribute('aria-haspopup');
@@ -3511,7 +3525,7 @@
 
   function filePosition(view, item) {
     if (!item) return null;
-    const ids = view.phase === 'running' && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
+    const ids = ['running', 'cancelling'].includes(view.phase) && view.queuedFileIds?.length ? view.queuedFileIds : (view.items || []).map(row => row.id);
     const index = ids.indexOf(item.id);
     return index >= 0 ? { index: index + 1, total: ids.length } : null;
   }
@@ -3594,7 +3608,7 @@
   }
 
   function isComparableFullFile(item) {
-    return isRemux() || snapshot.operationDraft?.files?.find(file => file.fileId === item.id)?.request?.range === null;
+    return isRemux() || draftFiles.get(item.id)?.request?.range === null;
   }
 
   function measuredChange(original, output) {
@@ -3605,12 +3619,27 @@
         : { kind: 'grew', label: t('{size} larger · {percent} growth', { size: isolate(resultBytes(-delta)), percent: isolate(percentage) }) };
   }
 
+  function fileWallTime(file) {
+    return Number.isSafeInteger(file.elapsedMs) && file.elapsedMs >= 0
+      ? file.elapsedMs < 1000 ? t('<1 s') : duration(file.elapsedMs / 1000) : '';
+  }
+
   function renderSettledSizes(terminal) {
+    visible('result-scope', false);
+    if (!terminal) {
+      visible('result-size-summary', false);
+      visible('result-size-basis', false);
+      return;
+    }
     const records = (snapshot.items || []).filter(isComparableFullFile).map(measuredFileSizes).filter(Boolean);
     const original = records.reduce((sum, row) => sum + row.original, 0), output = records.reduce((sum, row) => sum + row.output, 0);
     const available = terminal && hasSize(original) && hasSize(output);
     visible('result-size-summary', available);
     visible('result-size-basis', available);
+    if (surface && records.length !== snapshot.items.length && records.length !== (snapshot.items || []).filter(item => item.status === 'success').length) {
+      visible('result-scope', true);
+      put('result-scope', t('{n} comparable full files. Trimmed, skipped, failed, cancelled and unmeasured files are excluded from size totals.', { n: records.length }));
+    }
     if (!available) return;
     put('result-original-size', resultBytes(original));
     put('result-output-size', resultBytes(output));
@@ -3752,18 +3781,18 @@
   // pixels comes from this file's frozen plan, including individual overrides.
   let monitorGeometry = null;
   function renderMonitorFile(item, preparing) {
-    const show = aggregateSnapshot && activeWorkspace === 'encode' && !isRemux()
+    const show = aggregateSnapshot && (studioEnabled() ? activeWorkspace === currentOperation() : activeWorkspace === 'encode' && !isRemux())
       && !preparing && ['running', 'cancelling'].includes(snapshot.phase);
     const summary = show && item?.summary;
-    const source = summary && typeof summary === 'object' ? [
+    const source = summary && surface ? surface.facts(summary).filter(Boolean).join('\n') : summary && typeof summary === 'object' ? [
       typeof summary.codec === 'string' && /^[a-z0-9_.-]{1,28}$/i.test(summary.codec) && summary.codec !== 'unknown'
         ? isolate(summary.codec.toUpperCase()) : '',
       mediaSummary(summary),
       hasSize(summary.sizeBytes) ? isolate(resultBytes(summary.sizeBytes)) : '',
     ].filter(Boolean).join(' · ') : '';
     visible('monitor-source', Boolean(source));
-    putStatusChange('monitor-source', source ? t('Source {metadata}', { metadata: source }) : '');
-    const key = show && snapshot.planId && item?.id && typeof api.getEncodingDetails === 'function'
+    putStatusChange('monitor-source', source && !surface ? t('Source {metadata}', { metadata: source }) : source);
+    const key = show && !isRemux() && snapshot.planId && item?.id && typeof api.getEncodingDetails === 'function'
       ? [snapshot.planId, snapshot.batchId, item.id].join('/') : null;
     if (key && monitorGeometry?.key === key) return;
     visible('monitor-dimensions', false);
@@ -3781,6 +3810,35 @@
         visible('monitor-dimensions', true);
       }
     }, () => { /* A stale or absent plan never supplies a guessed output size. */ });
+  }
+
+  function monitorMedia(request, file, queued) {
+    const cut = request?.range;
+    const range = cut ? t('{start} → {end} seconds', {
+      start: secondsText(cut.startUs) || t('beginning'), end: secondsText(cut.endUs) || t('end'),
+    }) : '';
+    if (queued) return range || [t('Full video'), duration(file.summary?.durationSeconds)].filter(Boolean).join(' · ');
+    if (isRemux()) return '';
+    const audio = file?.summary?.streamCounts?.audio && operationAudioLabels[request?.audioPolicy];
+    return [audio ? t(audio) : '', range, file?.outputName?.split('.').pop()?.toUpperCase()].filter(Boolean).join(' · ');
+  }
+
+  function updateLiveSurface(item, position, progress, preparing, processing, activeStage) {
+    const live = activeWorkspace === currentOperation() && !preparing && ['running', 'cancelling'].includes(snapshot.phase);
+    const next = [];
+    if (live && position && !cancelPending && snapshot.phase === 'running') {
+      for (const id of snapshot.queuedFileIds?.slice(position.index, position.index + 2) || []) {
+        const queued = snapshot.items.find(row => row.id === id);
+        if (queued?.status === 'pending') next.push({ name: queued.name, info: monitorMedia(draftFiles.get(id)?.request, queued, true) });
+      }
+    }
+    const stage = progress.stage === 'publication' ? t('Saving') : activeStage;
+    if (live && processing && !cancelPending && snapshot.phase !== 'cancelling') {
+      put('progress-label', progress.stage === 'publication' ? t('Saving the verified file') : activeStage);
+      put('progress-note', t('Time estimates pause during checks and saving.'));
+    }
+    surface.monitor({ live, snapshot, stage, position, next, path: outputFolder?.path,
+      media: live ? monitorMedia(draftFiles.get(item?.id)?.request, item, false) : '', post: Boolean(processing) });
   }
 
   function renderTelemetry() {
@@ -3834,10 +3892,12 @@
     put('encoded-time-label', isRemux() ? t('Copied media') : t('Encoded'));
     const readings = liveMeasurements(snapshot, currentOperation(), progress, processing);
     put('speed', aggregateSnapshot ? readings.speed : !processing && finite(progress.speed) ? `${progress.speed.toFixed(2)}×` : '—');
-    put('fps', !processing && finite(progress.fps) ? progress.fps.toFixed(1) : '—');
+    put('fps', !processing && finite(progress.fps) && (!surface || progress.fps > 0)
+      ? progress.fps.toFixed(1) : !processing && surface && !isRemux() ? t('Calculating…') : '—');
     put('output-size', aggregateSnapshot ? readings.size : processing ? '—' : bytes(progress.bytes));
     put('estimated-output-size', aggregateSnapshot ? readings.estimate : processing ? '—' : bytes(estimatedOutputBytes(progress)));
     put('eta', aggregateSnapshot ? readings.eta : processing ? '—' : duration(progress.etaSeconds));
+    if (surface) updateLiveSurface(item, position, progress, preparing, processing, activeStage);
     renderElapsed();
   }
 
@@ -3907,7 +3967,8 @@
     // Interruptions, warnings and partial batches stay in plain sight.
     const saved = showResults && phase === 'completed'
       ? (snapshot.items || []).filter(item => item.status === 'success' && item.outputDisposition?.published === true).length : 0;
-    const allPublished = saved > 0 && saved === snapshot.items.length;
+    const allPublished = saved > 0 && saved === snapshot.items.length && !(snapshot.items || []).some(file =>
+      file.outcome === 'saved-with-warning' || file.evidenceWarning || file.outputAccessWarning || file.bookkeepingPending);
     const previous = byId('previous-job-result');
     const recentResult = Boolean(aggregateSnapshot && activeWorkspace === 'jobs' && allPublished
       && !error && !snapshot.diagnosticWarning && !cancelPending && !cancelSettlementFailure);
@@ -4131,6 +4192,7 @@
     byId('new-batch').disabled = locked || !terminal;
     put('new-batch', t(regularEncode ? 'Set up a new batch' : 'Choose files for another batch'));
     const accessibleOutputs = (snapshot.items || []).filter(completedOutputId);
+    if (!showResults) visible('result-action-note', false);
     visible('result-open-output', showResults && accessibleOutputs.length > 0);
     put('result-open-output', accessibleOutputs.length === 1 ? t('Open output') : t('View verified outputs'));
     const sourceFiles = inputFolder?.kind === 'files';
@@ -4167,7 +4229,7 @@
     renderPreferencesNotice();
     const settingsSummary = isRemux() ? t('Full stream copy · {target} · No transcoding', { target: preparedRemuxTarget() || t('Target pending inspection') }) : describeSettings(snapshot.settings);
     put('effective-settings', settingsSummary ? t('Effective settings: {settings}', { settings: settingsSummary }) : '');
-    putStatusChange('monitor-settings', regularEncode && settingsSummary
+    putStatusChange('monitor-settings', regularEncode && !surface && settingsSummary
       ? t('Output settings · {settings}', { settings: settingsSummary }) : settingsSummary);
     const hasEligible = (snapshot.items || []).some(item => selectableStatuses.has(item.status));
     // An earlier output is only a candidate until main has checked it.
@@ -4185,7 +4247,13 @@
         : t(isRemux()
           ? 'Select files to remux. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'
           : 'Select files to encode. Existing outputs stay unchanged. For conflicting output names, select one input per destination.'));
-    renderItems(); renderTelemetry();
+    // The picker is hidden while processing. Its editors must not run
+    // hundreds of selection and layout updates on every progress tick.
+    draftFiles = new Map((snapshot.operationDraft?.files || []).map(file => [file.fileId, file]));
+    if (!surface || !(liveEncode || liveRemux)) renderItems();
+    renderTelemetry();
+    surface?.results({ foreground: foreground && showResults, settings: settingsSummary,
+      path: outputFolder?.path, hasResults: saved > 0, encode: regularEncode });
     syncCompactEncode();
     // A focused details body may live in the inspector, outside the table.
     // Lock identity-bound actions by their retained references, never subtree.
@@ -4220,6 +4288,7 @@
         byId(`count-${key}`).parentElement.hidden = regularWorkspace && key !== 'success' && !counts[key];
       }
       put('result-phase', t(phaseLabels[phase]));
+      byId('results-panel').dataset.completed = String(phase === 'completed');
       put('result-message', phase === 'completed' ? t('Review individual results in the file list. Skipped and unsupported files are listed with their reasons.') : phase === 'cancelled' ? t('The operation was cancelled. Completed outputs are preserved. Remaining files were not processed.') : snapshot.error || t('The batch stopped. Review the file results before preparing a new batch.'));
     }
     renderJobAnnouncement(error, ready && !snapshot.encodingSettingsStale ? readyActivity : setupActivity, counts);
@@ -4397,7 +4466,7 @@
         : file.outcome === 'retained-completed' ? 'Completed stage retained; not saved'
         : file.outcome === 'saved-with-warning' ? 'Saved with warning' : states[file.status] || 'Unprocessed';
       const notes = savedFileNotes(file);
-      status.textContent = [t(verdict), file.scope === 'trim' ? t('Trimmed') : '', notes].filter(Boolean).join(' · ');
+      status.textContent = [t(verdict), fileWallTime(file), file.scope === 'trim' ? t('Trimmed') : '', notes].filter(Boolean).join(' · ');
       if (notes) status.className += ' status-conflict';
       detail.append(source, status);
       if (file.outputName) {
@@ -5059,8 +5128,19 @@
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
     if (peer) return cancelFromWorkbench(peer);
   });
-  byId('result-open-output').addEventListener('click', () => {
+  byId('result-open-output').addEventListener('click', async () => {
     const outputs = [...itemRows.values()].filter(entry => completedOutputId(entry.item));
+    if (surface && !byId('studio-result-dock').hidden && outputs.length) {
+      const entry = outputs[0];
+      if (entry.outputPending) return;
+      const id = snapshot.batchId;
+      await dispatchOutputAction(entry, 'reveal');
+      if (id === snapshot.batchId && itemRows.get(entry.item.id) === entry) {
+        put('result-action-note', entry.outputFailed ? t('The output folder could not be opened. Check the file details.') : '');
+        visible('result-action-note', entry.outputFailed);
+      }
+      return;
+    }
     if (outputs.length === 1) return dispatchOutputAction(outputs[0], 'open');
     if (outputs.length > 1) {
       batchFilter = 'all';

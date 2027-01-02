@@ -101,6 +101,14 @@ Local application evidence on generated clips included a trim from 0.5 through j
 
 The six English sizes included 1280 × 800 and 640 × 480. The eight language checks included Arabic right-to-left, three themes across the set, long labels and large type. The last 700 × 530 extra-large check kept the default settings view within the panel. A long file list still scrolls. This is development-window evidence with controlled file picker answers. Real folder dialogs, installed accessibility, active output, recovery and distribution each need their own checks. The source and live scene trials remain separate.
 
+## Active jobs and saved results
+
+The regular Windows window uses the running plan for the filename, settings, measured geometry, requested sound and range. It keeps queued files separate from selections and skips editor updates while a job owns the view. Elapsed time and Cancel stay in the bottom bar. Unavailable estimates remain blank or show that the calculation is in progress. Source checks, validation and saving clear stale speed and ETA. Each attempted file has a measured wall time excluding queue wait. Older events remain readable without an invented time.
+
+A real AV1 NVIDIA Archive batch at p7 CQ 30 in the development window saved three generated clips and refused a fourth with two video tracks. The repeated check showed 23.10 MB in, 21.60 MB out, 1.50 MB saved and 6.5% smaller in seven displayed seconds. The progress captures show a changing rate, the next two names and a separate saving state. New batch initially left the previous output name in the setup area. Correcting the reset and cutting repeated result text let all four rows fit at the design size. Small windows retain a scrollable list and fixed actions.
+
+A fresh process reopened a disposable copy of the resulting profile. All three output names, original sizes, published sizes and file times agreed with the journal and the actual files. AV1, Archive, p7 and CQ 30 returned. This did not exercise shell dispatch from a packaged app. Local source checks passed in overlapping runs of 307 service, result and workbench cases, 229 UI, locale and result cases, and six source inventory checks. The updated Ubuntu source inventory does not confer package qualification.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

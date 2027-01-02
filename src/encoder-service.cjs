@@ -2306,8 +2306,10 @@ class EncoderService extends EventEmitter {
       for (const item of this.state.items.filter(entry => selected.has(entry.id))) {
         if (signal.aborted) break;
         const entry = this.plan.entries.get(item.id);
+        const began = performance.now();
         if (entry.native) {
           const outcome = await executeNativeJob.call(this, item, entry, signal);
+          item.elapsedMs = Math.max(0, Math.round(performance.now() - began));
           if (outcome === 'stop') { stoppedByFailure = true; break; }
           if (outcome === 'cancelled') break;
           continue;
@@ -3130,6 +3132,9 @@ class EncoderService extends EventEmitter {
             try { await workspaceGuard.close(); }
             catch (error) { stoppedByFailure = true; this.state.error = error.message; }
           }
+          // A per-file measurement ends after publication and cleanup. It
+          // excludes queue wait and does not replace the whole-batch clock.
+          item.elapsedMs = Math.max(0, Math.round(performance.now() - began));
           if (entry.vendor && ['failed', 'cancelled'].includes(item.status)) item.reason = vendorRefusal({ code: item.reasonCode }).reason;
           await this.recordIncident({ stage: 'publication', reason: 'JOB_DISPOSITION', fileId: item.id, context: {
             name: item.name, outputName: item.outputName, settings: this.plan.settings,

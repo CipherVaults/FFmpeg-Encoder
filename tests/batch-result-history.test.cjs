@@ -18,7 +18,7 @@ test('restart keeps warnings, uncertain saves and retained work separate from or
   const history = new BatchResultHistory(journal), record = event => journal.append(event), batchId = randomUUID();
   const outputAccess = { outputId: randomUUID() };
   const items = [
-    { status: 'success', outcome: 'saved', outputDisposition: { published: true, bytes: 75 } },
+    { status: 'success', outcome: 'saved', elapsedMs: 1234, outputDisposition: { published: true, bytes: 75 } },
     { status: 'success', outcome: 'saved-with-warning', warnings: [{ code: 'REMUX_AAC_SHIFT_VERIFIED', earlierMs: 64,
       message: 'Every audio sample was preserved. Audio moved 64 ms earlier.' }], outputDisposition: { published: true, bytes: 105 } },
     { status: 'failed', outputDisposition: { kind: 'publication-uncertain', published: null, bytes: 50 }, cleanup: { retained: true, file: directory } },
@@ -35,6 +35,8 @@ test('restart keeps warnings, uncertain saves and retained work separate from or
   const { result } = await reopened.read({ batchId });
   assert.deepEqual(result.rows.map(row => row.outcome), ['saved', 'saved-with-warning', 'publication-uncertain', 'retained-completed', 'retained-unverified']);
   assert.deepEqual(result.rows[1].notices, ['audio-shift']);
+  assert.equal(result.rows[0].elapsedMs, 1234);
+  assert.equal(Object.hasOwn(result.rows[1], 'elapsedMs'), false);
   assert.equal(result.rows[1].earlierMs, 64);
   assert.equal(result.rows[2].retained, true);
   assert.equal(result.rows[2].outputName, '2.mp4');

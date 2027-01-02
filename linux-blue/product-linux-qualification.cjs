@@ -113,8 +113,8 @@ const SOURCE_PINS = {
     "sha256": "22b8a83730d303bd5f8159b27ecc8f6be2cbee3df86128fdc749d8119c0c9139"
   },
   "src/batch-result-history.cjs": {
-    "bytes": 15765,
-    "sha256": "5599326b4c7b9dfa78583360d022da0f6ee4ee45eaa690ca10aa9b35ed0ad1e3"
+    "bytes": 17081,
+    "sha256": "70b59e79ddd853346199bd17849bcdc6edbbc8670980a8b6dd861c76808f8ed6"
   },
   "src/candidate-runtime.cjs": {
     "bytes": 11835,
@@ -129,8 +129,8 @@ const SOURCE_PINS = {
     "sha256": "6c85d82a507d83cb379ca85cd07454f6614c5277807f73cf1326e45681ad51e9"
   },
   "src/diagnostics.cjs": {
-    "bytes": 54471,
-    "sha256": "94fa02c1f7a0afeb3731dc99f9d3fa1d8c0bf58fffaac7ddaf8776dc6303126a"
+    "bytes": 54489,
+    "sha256": "95dcc138e4420d9b6443da7a62682eed66f7ef630485a3bad45925b16932c8e0"
   },
   "src/encode-operation.cjs": {
     "bytes": 79014,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 75947,
-    "sha256": "b010ae41ba366d4d67770cc19ae2d3e8886bbdf5bd274a9c323b727cfdcc3dac"
+    "bytes": 75998,
+    "sha256": "e3293cf3cc3540dedff9a9a387c094962b18f4762700136491abb777b71a5e77"
   },
   "ui/locale-catalog.js": {
-    "bytes": 639656,
-    "sha256": "26c4e2c042440efa59094e4a31d40a650a56b6884e794fe7f87d7e051c4bf8ba"
+    "bytes": 641539,
+    "sha256": "2dbc3d2afc8ab362000fdf684ae935ec871a64705299798eff3d216c22ecf7f9"
   },
   "ui/locale.js": {
-    "bytes": 6723,
-    "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
+    "bytes": 7060,
+    "sha256": "c07b00e265aacd00c715bf0444e935d8b097f0d2df382ae795a41379dd3ec84d"
   },
   "ui/renderer.js": {
-    "bytes": 366592,
-    "sha256": "af3ddef3ebfc508e0aa19cf8055daadf2612c35c6fb529befed4ead153fc375c"
+    "bytes": 368958,
+    "sha256": "0854ee903152e3e0352209d7ed0a99a38a0bcc8606a6624632fc8d9e826bba5e"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -833,8 +833,8 @@ const SOURCE_PINS = {
     "sha256": "6a92379c87f059d14a94aedfc7eae1901b80cd3d18736e0f6517de74ce77f75d"
   },
   "ui/desktop.css": {
-    "bytes": 80699,
-    "sha256": "940a5a55f60ba7e48cb7985b4cfcdf3e4759f6603622ae794c5c53cc589a32c9"
+    "bytes": 82424,
+    "sha256": "d892ca5560db39bb75a9899b6fe87a18661dab9b3bf34feb949bec6d07676235"
   },
   "ui/desktop.js": {
     "bytes": 34627,

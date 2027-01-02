@@ -7,7 +7,7 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { DiagnosticJournal } = require('../src/diagnostics.cjs');
-const { BatchResultHistory, EVENTS } = require('../src/batch-result-history.cjs');
+const { BatchResultHistory, EVENTS, recentBatchResults } = require('../src/batch-result-history.cjs');
 const { OutputAccess } = require('../src/output-access.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
 
@@ -43,7 +43,12 @@ test('restart keeps warnings, uncertain saves and retained work separate from or
   assert.deepEqual(result.rows.map(row => row.outputBytes), [75, 105, null, null, null]);
   assert.equal(result.rows.some(row => row.outputAccess), false);
   assert.equal(JSON.stringify(result).includes(directory), false);
-  assert.equal((await reopened.list()).records[0].reviewCount, 4);
+  const summary = (await reopened.list()).records[0];
+  assert.equal(summary.reviewCount, 4);
+  assert.deepEqual(summary.comparison, { count: 2, original: 200, output: 180 });
+  assert.equal(summary.firstName, '0.mkv');
+  assert.equal(summary.rows, undefined);
+  assert.equal(JSON.stringify(summary).includes('outputAccess'), false);
 });
 
 test('earlier rows cannot claim known warning details or carry a forged file grant', async () => {
@@ -61,6 +66,10 @@ test('earlier rows cannot claim known warning details or carry a forged file gra
   assert.equal(result.rows[0].outcome, 'unknown');
   assert.equal(result.rows[0].outputAccess, undefined);
   assert.equal(result.reviewCount, null);
+  const [summary] = recentBatchResults(events);
+  assert.equal(summary.comparison, undefined);
+  assert.equal(summary.rows, undefined);
+  assert.equal(summary.outputAccess, undefined);
 });
 
 test('typed batches stay grouped after restart without restoring file or process authority', async () => {
@@ -121,7 +130,13 @@ test('typed batches stay grouped after restart without restoring file or process
   assert.ok(!JSON.stringify(result).includes(directory));
   assert.equal((await reopened.read({ batchId: interruptedId })).result.phase, 'interrupted');
   assert.equal((await reopened.read({ batchId: interruptedId })).result.rows, null);
-  assert.equal((await reopened.list()).records.length, 2);
+  const recent = (await reopened.list()).records;
+  assert.equal(recent.length, 2);
+  const summary = recent.find(r => r.batchId === batchId);
+  assert.deepEqual(summary.comparison, { count: 1, original: 1_200_000, output: 800_000 });
+  assert.equal(summary.firstName, 'Source.mkv');
+  assert.equal(recent.find(r => r.batchId === interruptedId).comparison, undefined);
+  assert.equal(JSON.stringify(recent).includes(directory), false);
   assert.equal((await reopened.read({ batchId: legacyId })).result, null);
   const diagnostics = await reopenedJournal.list({ limit: 100 });
   assert.ok(diagnostics.events.some(event => event.reason === 'BATCH_FINISHED'));
@@ -147,6 +162,10 @@ test('a truncated or contradictory terminal record cannot manufacture historical
   }] };
   await record({ batchId, stage: 'session', reason: EVENTS.files, context: corrupt });
   assert.equal((await history.read({ batchId })).result, null);
+  const [summary] = (await history.list()).records;
+  assert.equal(summary.detailsUnavailable, true);
+  assert.equal(summary.comparison, undefined);
+  assert.equal(summary.firstName, undefined);
 });
 
 test('Recovery hints are bounded descriptive facts and cannot restore paths or grant access', async () => {
@@ -177,4 +196,30 @@ test('Recovery hints are bounded descriptive facts and cannot restore paths or g
   delete stored.workFolder;
   stored.next='launch';
   assert.equal(await read(),null);
+});
+
+test('the Activity list bounds old sessions and projects neither unsafe sums nor journal fields', async () => {
+  const batches = [];
+  const h = new BatchResultHistory({});
+  const sessionId = randomUUID();
+  for (let at = 0; at < 51; at++) {
+    const record = async event => { batches.push({ ...event, sessionId, at }); return { persisted: true }; };
+    const items = [1, 2].map(index => ({ id: randomUUID(), status: 'success', name: 'private\\Take ' + index + '.mp4',
+      summary: { sizeBytes: at === 50 ? Number.MAX_SAFE_INTEGER : 120 },
+      outputDisposition: { published: true, bytes: 70 } }));
+    const batchId = randomUUID();
+    await h.started(record, { batchId, operation: 'remux', selectedCount: 2 });
+    await h.finished(record, { batchId, operation: 'remux', selected: new Set(items.map(i => i.id)),
+      phase: 'completed', elapsedSeconds: 140, items });
+    batches.at(-1).context.counts.extra = 'private contents';
+  }
+  const recent = recentBatchResults(batches);
+  assert.equal(recent.length, 50);
+  assert.equal(recent.at(-1).at, 1);
+  assert.equal(recent[0].comparison, undefined);
+  assert.equal(recent[0].firstName, 'Take 1.mp4');
+  assert.deepEqual(recent[1].comparison, { count: 2, original: 240, output: 140 });
+  assert.equal(JSON.stringify(recent).includes('private'), false);
+  recent[0].counts.success = 0;
+  assert.equal(batches.at(-1).context.counts.success, 2);
 });

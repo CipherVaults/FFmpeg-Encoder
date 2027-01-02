@@ -169,7 +169,8 @@ function summaryOf(batchId, events, sessions) {
   if (finish.detailVersion !== undefined && (finish.detailVersion !== 2 || !natural(finish.reviewCount) || finish.reviewCount > finish.fileCount)) return null;
   return { ...base, at: finished.at, phase: finish.phase, elapsedSeconds: finish.elapsedSeconds,
     detailVersion: finish.detailVersion ?? 1, reviewCount: finish.reviewCount ?? null,
-    counts: finish.counts, fileCount: finish.fileCount, chunkCount: finish.chunkCount };
+    counts: Object.fromEntries(COUNTS.map(key => [key, finish.counts[key]])),
+    fileCount: finish.fileCount, chunkCount: finish.chunkCount };
 }
 
 function detailsOf(summary, events) {
@@ -207,6 +208,35 @@ function detailsOf(summary, events) {
   if (rows.filter(row => row.selected).length !== summary.selectedCount
       || COUNTS.some(key => counts[key] !== summary.counts?.[key])) return null;
   return { ...summary, counts, rows };
+}
+
+// The journal has already loaded these records. Reduce the latest batches
+// here without copying the whole journal to the renderer, opening each file
+// or storing duplicate totals. Opening one result still rereads its events.
+function recentBatchResults(events) {
+  const { sessions, batches } = groupsOf(events);
+  return [...batches].map(([batchId, batch]) => summaryOf(batchId, batch, sessions))
+    .filter(Boolean).sort((a, b) => b.at - a.at || a.batchId.localeCompare(b.batchId))
+    .slice(0, RECENT_BATCH_LIMIT).map(summary => {
+      if (summary.rows === null) return summary;
+      const details = detailsOf(summary, batches.get(summary.batchId));
+      if (!details) return { ...summary, detailsUnavailable: true };
+      const first = details.rows.find(row => row.selected);
+      const name = first && path.win32.basename(first.name);
+      if (plainName(name)) summary.firstName = name;
+      // Unknown outcomes on older records, cuts and incomplete measurements
+      // do not establish a change in size for a complete video.
+      let count = 0, original = 0, output = 0;
+      for (const row of details.rows) {
+        if (!row.selected || row.status !== 'success' || row.outcome === 'unknown' || row.scope !== 'full'
+            || !positive(row.originalBytes) || !positive(row.outputBytes)) continue;
+        count++;
+        original += row.originalBytes;
+        output += row.outputBytes;
+      }
+      if (count && positive(original) && positive(output)) summary.comparison = { count, original, output };
+      return summary;
+    });
 }
 
 class BatchResultHistory {
@@ -249,11 +279,7 @@ class BatchResultHistory {
   }
 
   async list() {
-    const { events, status } = await this.journal.batchResultEvents({ summaries: true });
-    const { sessions, batches } = groupsOf(events);
-    const records = [...batches].map(([batchId, batch]) => summaryOf(batchId, batch, sessions))
-      .filter(Boolean).sort((a, b) => b.at - a.at || a.batchId.localeCompare(b.batchId)).slice(0, RECENT_BATCH_LIMIT);
-    return { records, status };
+    return this.journal.batchResultEvents({ summaries: true });
   }
 
   async read(request) {
@@ -278,4 +304,4 @@ class BatchResultHistory {
   }
 }
 
-module.exports = { BatchResultHistory, EVENTS, resultFacts };
+module.exports = { BatchResultHistory, EVENTS, resultFacts, recentBatchResults };

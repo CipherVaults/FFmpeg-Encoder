@@ -263,6 +263,14 @@ The mixed Windows test run `file-owner1` stays failed. The same 30 Linux guards 
 
 The first affected run passed 874 of 877 checks. Three tests looked for guard expressions in the old file. They now require one mutation site across the collector and reader and inject a modified reader only into the collector being tested. All 64 packet checks passed, including the three original failures. Seven separate inventory tests passed. These are source checks. The new collector still needs the final Windows media checks. Local records are `reader-split-check`, `reader-affected1`, `reader-packet2` and `readers-final`.
 
+## Recognize a batch before opening it
+
+[Windows and Ubuntu passed the reader checkpoint](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53258315429). Saved activity now lists the first selected filename, the number of additional selections, saved and excluded files, review count, elapsed time and full-file size comparison. The newest 50 batches use the existing in-memory journal. No media probes, stored paths or new access grants are needed. The detail view still rereads the chosen result. Missing or contradictory chunks remove the comparison and explain when details are unavailable. Cuts, unknown outcomes, failed saves and unsafe sums cannot inflate savings.
+
+An isolated Windows restart compared three batches. The Encode batch showed 23.1 MB to 21.6 MB, three saves and one blocked file. Remux reported a size increase and the 64 ms audio change. The unconfirmed save kept its recovery instructions and offered no Open action. Keyboard focus returned to the batch after viewing it. The repeat covered 18 states across eight languages, three themes and compact widths, with no horizontal clipping in the sampled controls. Decimal commas now apply to measurements in Spanish, French, German and Brazilian Portuguese. Engine arguments, filenames and timecodes remain unchanged.
+
+The initial list controls failed as expected. The first affected run then passed 262 checks. Fourteen of 413 in a wider run still expected decimal points for comma locales. The updated exact language checks and their related workbench and history tests passed 218 cases. Seven inventory checks passed separately. Local receipts include `history-list-control`, `results-panel1`, `history-final2`, `history-locales3`, `history-pins`, `recover-view1` and both `history-layout` walks.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

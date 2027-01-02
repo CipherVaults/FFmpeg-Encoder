@@ -3744,8 +3744,9 @@ test('Encode progress and new-batch setup use the same workflow in every interfa
     assert.equal(h.byId('monitor-panel').hidden, false, language);
     assert.equal(h.document.activeElement, h.byId('monitor-heading'), language);
     assert.equal(h.byId('current-file').textContent, file.name, language);
-    assert.equal(h.byId('output-size').textContent, '10.49 MB', language);
-    assert.equal(h.byId('speed').textContent, '1.25×', language);
+    const comma = ['es','fr','de','pt-BR'].includes(language);
+    assert.equal(h.byId('output-size').textContent, comma ? '10,49 MB' : '10.49 MB', language);
+    assert.equal(h.byId('speed').textContent, comma ? '1,25×' : '1.25×', language);
 
     const phase = language === 'ar' ? 'cancelled' : language === 'fr' ? 'failed' : 'completed';
     const item = { ...file, status: phase === 'completed' ? 'success' : phase };
@@ -3846,7 +3847,8 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   const idleRemux = { revision: 0, operation: 'remux', phase: 'idle', items: [], counts: {} };
   const h = await harness({
     getSnapshot: async () => ({ ...currentEncode, workspaces: { encode: currentEncode, remux: idleRemux }, activeOperations: ['encode'] }),
-    getBatchResultHistory: async () => ({ records: [archived], status: { available: true } }),
+    getBatchResultHistory: async () => ({ records: [{ ...archived, rows: undefined, firstName: 'First.mp4',
+      comparison: { count: 2, original: 32_000_000, output: 35_000_000 }, reviewCount: 1 }], status: { available: true } }),
     getBatchResult: async request => {
       assert.deepEqual(plain(request), { batchId: archived.batchId });
       return { result: archived, status: { available: true } };
@@ -3861,7 +3863,13 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   await h.byId('tab-history').click();
   await settle();
   assert.equal(h.byId('saved-batches').hidden, false);
-  const open = h.byId('saved-batches-list').querySelector('button');
+  const list = h.byId('saved-batches-list');
+  assert.match(list.textContent, /First\.mp4/);
+  assert.match(list.textContent, /2 saved.*1 skipped.*1 to review/);
+  assert.match(list.textContent, /3 MB larger · 9.4% growth/);
+  assert.match(list.textContent, /32 MB.*35 MB/);
+  const open = list.querySelector('button');
+  assert.match(open.getAttribute('aria-label'), /First\.mp4/);
   assert.equal(open.textContent, 'View batch result');
   await open.click();
   assert.equal(h.byId('saved-batch-heading').textContent, 'Batch complete');
@@ -4020,9 +4028,10 @@ test('eight live interface language switches preserve a committed job and raw ar
     monitorLabels.push(heading.textContent);
     assert.equal(h.byId('current-file').textContent, rawName);
     assert.equal(h.byId('current-file').dir, 'auto');
-    assert.equal(h.byId('output-size').textContent, '1.61 GB');
+    const comma = ['es','fr','de','pt-BR'].includes(code);
+    assert.equal(h.byId('output-size').textContent, comma ? '1,61 GB' : '1.61 GB');
     assert.equal(h.byId('monitor-count').textContent, messages['File {index} of {total}'].replace('{index}','1').replace('{total}','1'));
-    assert.match(h.byId('peer-operation-metrics').textContent, /9\.90×/);
+    assert.match(h.byId('peer-operation-metrics').textContent, comma ? /9,90×/ : /9\.90×/);
     assert.equal(h.byId('language-status').textContent, code === 'ja'
       ? messages['A saved language preference could not be confirmed.']
       : messages['The application language is saved on this device.']);
@@ -4468,17 +4477,21 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert(h.byId('monitor-settings').textContent.includes(messages['{profile} · preset {preset} · {mode} {quality}'].split('{profile}')[1].split('{preset}')[0]));
     assert.equal(h.byId('current-file').textContent, rawName);
     assert.equal(h.byId('current-file').dir, 'auto');
-    for (const [id, text] of Object.entries({ 'output-size': '1.61 GB', 'estimated-output-size': '≈3.74 GB',
-      speed: '0.97×', fps: '58.2', elapsed: '08:11', eta: '10:49' })) assert.equal(h.byId(id).textContent,text,id);
+    const comma = ['es','fr','de','pt-BR'].includes(code);
+    const measured = comma
+      ? { 'output-size': '1,61 GB', 'estimated-output-size': '≈3,74 GB', speed: '0,97×', fps: '58,2' }
+      : { 'output-size': '1.61 GB', 'estimated-output-size': '≈3.74 GB', speed: '0.97×', fps: '58.2' };
+    for (const [id, text] of Object.entries({ ...measured, elapsed: '08:11', eta: '10:49' }))
+      assert.equal(h.byId(id).textContent, text, id);
 
     await h.byId('tab-remux').click();
     get('monitor-heading','Remux monitor');
     get('encoded-time-label','Copied media');
     assert.equal(h.byId('current-file').textContent, peerName);
-    assert.equal(h.byId('speed').textContent, '9.90×');
+    assert.equal(h.byId('speed').textContent, comma ? '9,90×' : '9.90×');
     get('eta','<1 s');
     get('estimated-output-size','Unavailable');
-    assert(h.byId('peer-operation-metrics').textContent.includes('0.97×'));
+    assert(h.byId('peer-operation-metrics').textContent.includes(measured.speed));
 
     const processing = { ...remuxRun, revision: 4, elapsedSeconds: 5,
       progress: { ...remuxRun.progress, stage: 'source-check' } };
@@ -4487,7 +4500,7 @@ for (const [code, messages] of Object.entries(sourceMatrixCatalog)) {
     assert.equal(h.byId('elapsed').textContent,'00:05');
     for (const id of ['speed','eta','output-size','estimated-output-size']) assert.equal(h.byId(id).textContent,'—',id);
     assert(h.byId('active-job-progress').getAttribute('aria-valuetext').includes(messages['Checking source']));
-    assert(h.byId('peer-operation-metrics').textContent.includes('0.97×'), 'Remux source check does not erase concurrent Encode progress');
+    assert(h.byId('peer-operation-metrics').textContent.includes(measured.speed), 'Remux source check does not erase concurrent Encode progress');
     assert.equal(h.calls.some(call => ['prepareBatch','startBatch','cancelBatch'].includes(call.name)),false);
   });
 }

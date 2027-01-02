@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 
-const { EVENTS: BATCH_RESULT_EVENTS } = require('./batch-result-history.cjs');
+const { EVENTS: BATCH_RESULT_EVENTS, recentBatchResults } = require('./batch-result-history.cjs');
 
 const NAMESPACE = 'diagnostics-v1';
 const LIMITS = Object.freeze({ retentionMs: 30 * 86400_000, bytes: 200 * 1024 * 1024,
@@ -646,16 +646,16 @@ class DiagnosticJournal {
         await this.#initialize();
         const all = [...this.#records.values()].map(record => record.event);
         const batchEvents = all.filter(event => Object.values(BATCH_RESULT_EVENTS).includes(event.reason)
-          && (summaries ? event.reason !== BATCH_RESULT_EVENTS.files : event.batchId === batchId));
+          && (summaries || event.batchId === batchId));
         const sessionIds = new Set(batchEvents.map(event => event.sessionId));
         const outcomes = all.filter(event => sessionIds.has(event.sessionId)
           && ['session-end', 'session-interrupted'].includes(event.type));
         const events = [...batchEvents, ...outcomes];
-        if (summaries) return { events: clone(events), status: this.snapshot() };
+        if (summaries) return { records: recentBatchResults(events), status: this.snapshot() };
         const readback = [];
         for (const event of events) readback.push(await this.#readEvent(event.id));
         return { events: readback, status: this.snapshot() };
-      } catch (error) { return { events: [], ...this.#failure(error) }; }
+      } catch (error) { return { [summaries ? 'records' : 'events']: [], ...this.#failure(error) }; }
     });
   }
 

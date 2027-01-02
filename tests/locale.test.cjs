@@ -11,6 +11,10 @@ test('eight language choices share source keys and preserve raw interpolation', 
   assert.deepEqual(locale.languages.filter(item=>item.dir==='rtl').map(item=>item.code),['ar']);
   for(const choice of locale.languages){
     await locale.setLanguage(choice.code);
+    const speed = ['es', 'fr', 'de', 'pt-BR'].includes(choice.code) ? '1,50' : '1.50';
+    assert.equal(locale.displayDecimal('1.50'), speed);
+    assert.equal(locale.displayDecimal('shot.01.mov'), 'shot.01.mov');
+    assert.equal(locale.displayDecimal('01:02.750'), '01:02.750');
     assert.deepEqual(Object.keys(catalog.messages[choice.code]),Object.keys(catalog.messages.en));
     assert.ok(Object.values(catalog.messages[choice.code]).every(value=>typeof value==='string'&&value.length>0));
     const raw='C:\\Videos\\ملف {total} 日本語.mkv';

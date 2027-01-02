@@ -191,6 +191,7 @@
     ?? template.replace(/\{(\w+)\}/g, (whole, key) => Object.hasOwn(values,key) ? String(values[key]) : whole);
   const locale = window.encoderLocale;
   const isolate = value => locale?.current() === 'ar' ? locale.isolate(value) : value;
+  const measuredNumber = value => locale?.displayDecimal?.(value) ?? String(value);
   const labelsByElement = new WeakMap();
   function setLabel(node, key, attribute = null, params) {
     const value = t(key, typeof params === 'function' ? params() : params);
@@ -304,6 +305,12 @@
     const facts = file?.result;
     const advice = recoveryAdvice(facts);
     visible('result-recovery', Boolean(advice));
+    const check = Boolean(advice && facts?.outcome === 'publication-uncertain');
+    visible('result-review-lead', check);
+    if (check) {
+      const count = snapshot.items.filter(item => item.result?.outcome === 'publication-uncertain').length;
+      put('result-review-lead', t(count > 1 ? 'Check these files before retrying' : 'Check this file before retrying'));
+    }
     if (!advice) return;
     const name = facts.outcome === 'publication-uncertain' && file.outputName ? file.outputName : file.name;
     const title = Object.hasOwn(recoveryLabels, facts.outcome) ? recoveryLabels[facts.outcome] : 'Check before retrying';
@@ -1177,7 +1184,7 @@
     let number = value;
     let index = 0;
     while (number >= 1024 && index < units.length - 1) { number /= 1024; index++; }
-    return `${number.toFixed(index ? 1 : 0)} ${units[index]}`;
+    return `${measuredNumber(number.toFixed(index ? 1 : 0))} ${units[index]}`;
   }
 
   function currentSettings() {
@@ -1836,7 +1843,7 @@
     const parts = [];
     const dimensions = outputDimensions(summary);
     if (dimensions) parts.push(dimensions);
-    if (finite(summary.frameRate)) parts.push(isolate(`${Number(summary.frameRate.toFixed(3))} fps`));
+    if (finite(summary.frameRate)) parts.push(isolate(`${measuredNumber(Number(summary.frameRate.toFixed(3)))} fps`));
     if (summary.bitDepth) parts.push(t('{depth}-bit', { depth: summary.bitDepth }));
     if (finite(summary.durationSeconds)) parts.push(duration(summary.durationSeconds));
     const counts = summary.streamCounts || {};
@@ -3856,7 +3863,7 @@
       level++;
       amount = Number((value / 1000 ** level).toFixed(2));
     }
-    return `${amount} ${sizeUnits[level]}`;
+    return `${measuredNumber(amount)} ${sizeUnits[level]}`;
   }
 
   function isComparableFullFile(item) {
@@ -3865,7 +3872,7 @@
 
   function measuredChange(original, output) {
     const delta = original - output, percent = Math.abs(delta) / original * 100;
-    const percentage = percent > 0 && percent < 0.05 ? '<0.1%' : `${Number(percent.toFixed(1))}%`;
+    const percentage = percent > 0 && percent < 0.05 ? `<${measuredNumber(0.1)}%` : `${measuredNumber(Number(percent.toFixed(1)))}%`;
     return delta === 0 ? { kind: 'same', label: t('Same size · 0 B (0%)') }
       : delta > 0 ? { kind: 'saved', label: t('{size} saved · {percent} smaller', { size: isolate(resultBytes(delta)), percent: isolate(percentage) }) }
         : { kind: 'grew', label: t('{size} larger · {percent} growth', { size: isolate(resultBytes(-delta)), percent: isolate(percentage) }) };
@@ -3910,7 +3917,7 @@
   function liveMeasurements(view, lane, progress, processing = false) {
     const { active, estimating, estimate, remaining, durationUnknown } = measurements(view, lane, progress, processing);
     const speed = active && finite(progress.speed) && progress.speed > 0
-      ? `${progress.speed.toFixed(2)}×` : active ? t('Calculating…') : '—';
+      ? `${measuredNumber(progress.speed.toFixed(2))}×` : active ? t('Calculating…') : '—';
     return {
       speed,
       estimate: !active ? '—' : lane === 'remux' ? t('Unavailable')
@@ -3920,7 +3927,7 @@
         ? remaining > 0 && remaining < 1 ? t('<1 s') : duration(remaining) : active ? t(durationUnknown ? 'Unavailable' : 'Calculating…') : '—',
       mediaTime: active ? duration(progress.seconds) : '—',
       size: active ? resultBytes(progress.bytes) : '—',
-      fps: active && finite(progress.fps) ? progress.fps.toFixed(1) : '—',
+      fps: active && finite(progress.fps) ? measuredNumber(progress.fps.toFixed(1)) : '—',
     };
   }
 
@@ -3992,7 +3999,7 @@
       card.title.textContent = active && focused ? focused.name : laneName(lane);
       card.status.textContent = [
         active && focused ? laneName(lane) : '', t(stage || 'Current operation'),
-        measuredPercent ? percent.toFixed(1) + '%' : '',
+        measuredPercent ? measuredNumber(percent.toFixed(1)) + '%' : '',
         position ? t('File {index} of {total}', position) : '',
       ].filter(Boolean).join(' · ');
       if (studioEnabled() && !active && view.phase === 'idle') {
@@ -4113,7 +4120,7 @@
     // Post-encode work is indeterminate. Never keep a stale encoding percent,
     // speed or ETA visible as though probing/publication were still an encode.
     const hasPercent = percent !== null;
-    const percentText = hasPercent ? percent.toFixed(1) + '%' : '';
+    const percentText = hasPercent ? measuredNumber(percent.toFixed(1)) + '%' : '';
     for (const id of ['encode-progress', 'active-job-progress']) {
       if (hasPercent) byId(id).value = percent;
       else byId(id).removeAttribute('value');
@@ -4142,9 +4149,9 @@
     put('encoded-time', processing ? '—' : duration(progress.seconds));
     put('encoded-time-label', isRemux() ? t('Copied media') : t('Encoded'));
     const readings = liveMeasurements(snapshot, currentOperation(), progress, processing);
-    put('speed', aggregateSnapshot ? readings.speed : !processing && finite(progress.speed) ? `${progress.speed.toFixed(2)}×` : '—');
+    put('speed', aggregateSnapshot ? readings.speed : !processing && finite(progress.speed) ? `${measuredNumber(progress.speed.toFixed(2))}×` : '—');
     put('fps', !processing && finite(progress.fps) && (!surface || progress.fps > 0)
-      ? progress.fps.toFixed(1) : !processing && surface && !isRemux() ? t('Calculating…') : '—');
+      ? measuredNumber(progress.fps.toFixed(1)) : !processing && surface && !isRemux() ? t('Calculating…') : '—');
     put('output-size', aggregateSnapshot ? readings.size : processing ? '—' : bytes(progress.bytes));
     put('estimated-output-size', aggregateSnapshot ? readings.estimate : processing ? '—' : bytes(estimatedOutputBytes(progress)));
     put('eta', aggregateSnapshot ? readings.eta : processing ? '—' : duration(progress.etaSeconds));
@@ -4613,22 +4620,54 @@
         const row = document.createElement('li');
         const detail = document.createElement('span');
         const title = document.createElement('strong');
-        title.textContent = [laneName(batch.operation), batchResultTitle(batch)].join(' · ');
-        row.dataset.review = String(Boolean(batch.reviewCount || batch.counts?.failed || ['failed','interrupted','incomplete'].includes(batch.phase)));
+        const name = batch.firstName ? isolate(batch.firstName) : '';
+        const extra = name && batch.selectedCount > 1 ? isolate('+' + (batch.selectedCount - 1)) : '';
+        title.textContent = [laneName(batch.operation), name || batchResultTitle(batch), extra].filter(Boolean).join(' · ');
+        row.dataset.review = String(Boolean(batch.detailsUnavailable || batch.reviewCount || batch.counts?.failed
+          || ['failed','interrupted','incomplete'].includes(batch.phase)));
+        detail.className = 'recent-description';
         const context = document.createElement('span');
         context.className = 'saved-batch-info';
         context.textContent = [
-          Number.isSafeInteger(batch.counts?.success) ? t('{n} saved', { n: batch.counts.success }) : '',
-          batch.reviewCount ? t('{n} to review', { n: batch.reviewCount }) : batch.counts?.failed ? t('{n} failed', { n: batch.counts.failed }) : '',
-          !batch.counts && batch.firstName ? isolate(batch.firstName) : '',
-          finite(batch.elapsedSeconds) ? duration(batch.elapsedSeconds) : '', batchResultDate(batch.at),
+          name ? batchResultTitle(batch) : '',
+          batch.counts ? batchResultCounts(batch.counts) : '',
+          batch.reviewCount ? t('{n} to review', { n: batch.reviewCount }) : '',
         ].filter(Boolean).join(' · ');
-        detail.append(title, context);
-        const open = document.createElement('button');
-        open.type = 'button'; open.className = 'subtle'; open.textContent = t('View batch result');
-        open.setAttribute('aria-label', [open.textContent, title.textContent, context.textContent].join(' · '));
-        open.addEventListener('click', () => openSavedBatch(batch.batchId, open));
-        row.append(detail, open);
+        const when = document.createElement('span');
+        when.className = 'recent-time';
+        when.textContent = [finite(batch.elapsedSeconds) ? isolate(duration(batch.elapsedSeconds)) : '',
+          batchResultDate(batch.at)].filter(Boolean).join(' · ');
+        detail.append(title, context, when);
+        row.append(detail);
+        const spoken = [title.textContent, context.textContent, when.textContent];
+        const sizes = batch.comparison;
+        if (batch.detailsUnavailable) {
+          const note = document.createElement('span');
+          note.className = 'recent-missing';
+          note.textContent = t('File details are no longer available for this batch.');
+          row.append(note);
+        } else {
+          if (sizes && hasSize(sizes.original) && hasSize(sizes.output) && sizes.count > 0) {
+            const delta = measuredChange(sizes.original, sizes.output);
+            const amounts = document.createElement('span');
+            amounts.className = 'recent-measure';
+            amounts.dataset.direction = delta.kind;
+            const amount = document.createElement('strong');
+            amount.textContent = delta.label;
+            const basis = document.createElement('span');
+            basis.textContent = [t('{before} to {after}', {
+              before: isolate(resultBytes(sizes.original)), after: isolate(resultBytes(sizes.output)),
+            }), sizes.count < batch.counts?.success ? t('Full files compared · {n}', { n: sizes.count }) : ''].filter(Boolean).join(' · ');
+            amounts.append(amount, basis);
+            row.append(amounts);
+            spoken.push(amount.textContent, basis.textContent);
+          }
+          const open = document.createElement('button');
+          open.type = 'button'; open.className = 'subtle'; open.textContent = t('View batch result');
+          open.setAttribute('aria-label', [open.textContent, ...spoken].filter(Boolean).join(' · '));
+          open.addEventListener('click', () => openSavedBatch(batch.batchId, open));
+          row.append(open);
+        }
         byId('saved-batches-list').append(row);
       }
       put('saved-batches-status', result.status?.incomplete ? t('Some saved history could not be read.')

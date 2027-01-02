@@ -45,6 +45,13 @@
       digit => String(digit.charCodeAt(0) - (digit < '\u06f0' ? 0x660 : 0x6f0)));
   }
 
+  // For measured values only. Leave filenames, timecodes and the engine's
+  // numeric inputs unchanged, including trailing zeroes and exact precision.
+  function displayDecimal(value) {
+    const raw = String(value);
+    return commaLocales.has(language) && /^-?\d+\.\d+$/.test(raw) ? raw.replace('.', ',') : raw;
+  }
+
   function normalizeDecimal(value) {
     let candidate = normalizeDigits(value).replaceAll('\u066b', '.');
     if (commaLocales.has(language)) candidate = candidate.replace(',', '.');
@@ -171,6 +178,6 @@
   }
 
   return Object.freeze({ languages, mount, connect, setLanguage, bindSelect, subscribe,
-    current: () => language, snapshot, t, has: source => typeof source === 'string' && own(catalog.messages.en, source), isolate, normalizeDecimal, normalizeTimestamp });
+    current: () => language, snapshot, t, has: source => typeof source === 'string' && own(catalog.messages.en, source), isolate, displayDecimal, normalizeDecimal, normalizeTimestamp });
 });
 

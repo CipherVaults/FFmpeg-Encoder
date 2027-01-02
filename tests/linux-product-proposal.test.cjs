@@ -387,7 +387,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/operation-draft.cjs': [10036,'cf58d4771a62a7aeffcb07b04816341d63683c03f916573f31f0d41f31398bc5'],
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
-  'src/diagnostics.cjs': [54471,'94fa02c1f7a0afeb3731dc99f9d3fa1d8c0bf58fffaac7ddaf8776dc6303126a'],
+  'src/diagnostics.cjs': [54489,'95dcc138e4420d9b6443da7a62682eed66f7ef630485a3bad45925b16932c8e0'],
   'src/encoder-service.cjs': [231637,'3d584ed9fcc2d54f21250449faa0eebcc26009c43776759a3b623562359d1563'],
   'src/preferences.cjs': [15370,'5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],

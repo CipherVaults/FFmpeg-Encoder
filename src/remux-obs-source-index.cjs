@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { buildClockObserver } = require('./remux-obs-bounded-clock.cjs');
-const { readFlatTrack } = require('./remux-obs-paged-mp4.cjs');
+const { flatTrackSamples } = require('./remux-obs-paged-mp4.cjs');
 
 const ROW = 24, PAGE = ROW * 2048;
 const name = kind => 'obs-' + kind + '.idx';
@@ -103,14 +103,14 @@ async function sourceWriter({directory, segmentMs, maxRecords, maxSourceBytes, s
   return {push,finish,close};
 }
 
-async function compareTrack({meta, track, index, timeline, readPayload, signal}) {
+async function* trackPackets({meta, track, index, timeline, signal}) {
   const held=await fs.open(index.file,'r');
   const records=Buffer.alloc(PAGE), hash=createHash('sha256');
   let available=0, first=0, loadedBytes=0;
   try {
     const before=await held.stat({bigint:true});
     assert.ok(sameStamp(before,index.stat) && before.nlink===1n);
-    const result=await readFlatTrack({meta,track,kind:index.kind,expectedCount:index.count,signal,async onSample(output) {
+    for await (const output of flatTrackSamples({meta,track,kind:index.kind,expectedCount:index.count,signal})) {
       const ordinal=output.ordinal-1;
       if(ordinal===first+available){
         first=ordinal;
@@ -139,14 +139,36 @@ async function compareTrack({meta, track, index, timeline, readPayload, signal})
       }
       // The caller must read and compare complete coded bytes from the held
       // source and stage here, and verify output coded sync/dependency flags.
-      await readPayload({source:{start,end:start+size,key},output,kind:index.kind});
-    }});
+      yield {source:{start,end:start+size,key},output,kind:index.kind};
+    }
     assert.equal(loadedBytes,index.count*ROW);
     assert.equal(hash.digest('hex'),index.digest,'The whole held source index changed.');
     assert.ok(sameStamp(before,await held.stat({bigint:true}))
       &&sameStamp(before,await fs.lstat(index.file,{bigint:true})));
-    return result;
   } finally {await held.close();}
 }
 
-module.exports={sourceWriter,compareTrack,ROW,PAGE};
+// Independent cursors retain one pending sample per track. Compare in
+// physical MP4 order so the same held pages serve audio and video. Each
+// cursor still visits its own complete index in original sample order.
+async function compareInterleaved(cursors, readPayload, signal) {
+  assert.equal(cursors.length, 2);
+  try {
+    const next = [await cursors[0].next(), await cursors[1].next()];
+    let end = 0;
+    while (!next[0].done || !next[1].done) {
+      signal?.throwIfAborted();
+      const i = next[1].done || (!next[0].done && next[0].value.output.start < next[1].value.output.start) ? 0 : 1;
+      const packet = next[i].value;
+      assert.ok(packet.output.start >= end, 'Audio and video packet extents overlap.');
+      await readPayload(packet);
+      end = packet.output.end;
+      next[i] = await cursors[i].next();
+    }
+  } finally {
+    const closed = await Promise.allSettled(cursors.map(cursor => cursor.return()));
+    for (const outcome of closed) if (outcome.status === 'rejected') throw outcome.reason;
+  }
+}
+
+module.exports={sourceWriter,trackPackets,compareInterleaved,ROW,PAGE};

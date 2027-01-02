@@ -12,7 +12,7 @@ const { assertOrdinaryPath } = require('./candidate-runtime.cjs');
 const { assertObsProbe } = require('./remux-obs-copy.cjs');
 const { REGULAR_WINDOWS_PAIR } = require('./regular-windows-runtime.cjs');
 const { readSealedStageContent } = require('./outputs.cjs');
-const { compareTrack } = require('./remux-obs-source-index.cjs');
+const { trackPackets, compareInterleaved } = require('./remux-obs-source-index.cjs');
 const { compareHeldPayloads } = require('./remux-obs-held-packets.cjs');
 const { orderedVideoPts, compareDecodedFrames } = require('./remux-obs-paged-presentation.cjs');
 const { planMovieTail } = require('./remux-obs-paged-tail.cjs');
@@ -276,11 +276,11 @@ async function observeOutput(file, plan, probe, { budget, signal, onProgress }) 
         assert.equal(sha(hevcConfig), plan.configs[0]);
         let completed = 0;
         const packetCheck = await compareHeldPayloads({ source: plan.identity, output: identity, hevcConfig, signal, async compare(readPayload) {
-          for (let i = 0; i < tracks.length; i++) await compareTrack({ meta, track: tracks[i], index: plan.indexes[i],
-            timeline: plan.timeline, signal, async readPayload(packet) {
-              await readPayload(packet);
-              if (++completed % 1024 === 0) onProgress?.({ stage: 'obs-mp4-paged-packets', completed, total: plan.clock.videoPackets + plan.clock.audioPackets });
-            } });
+          const cursors = tracks.map((track,i) => trackPackets({meta,track,index:plan.indexes[i],timeline:plan.timeline,signal}));
+          await compareInterleaved(cursors, async packet => {
+            await readPayload(packet);
+            if (++completed % 1024 === 0) onProgress?.({ stage: 'obs-mp4-paged-packets', completed, total: plan.clock.videoPackets + plan.clock.audioPackets });
+          }, signal);
         } });
         return { sourceSha256: plan.sourceSha256, stageSha256: meta.contentSha256, pictureCount: plan.clock.videoPackets,
           audioCount: plan.clock.audioPackets, movieEndTicks: expectedVideoHeader, tailTicks: plan.clock.terminalEmpty, audioTrackFlags,

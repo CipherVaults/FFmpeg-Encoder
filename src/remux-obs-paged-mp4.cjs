@@ -38,8 +38,8 @@ async function counted(meta, node, width) {
   return table(meta, node, await readU32(meta, node, 4), width, 8);
 }
 
-async function readFlatTrack({meta, track, kind, expectedCount, onSample, signal}) {
-  need(['video','audio'].includes(kind) && typeof onSample === 'function' && expectedCount > 0, 'invalid witness consumer');
+async function* flatTrackSamples({meta, track, kind, expectedCount, signal}) {
+  need(['video','audio'].includes(kind) && expectedCount > 0, 'invalid witness consumer');
   const nodes = meta.nodes;
   need(!nodes.some(n => ['moof','mvex','traf','trex','sinf'].includes(n.type)), 'fragment or protection outside the flat route');
   const media = nodes.filter(n => n.type === 'mdat');
@@ -134,8 +134,8 @@ async function readFlatTrack({meta, track, kind, expectedCount, onSample, signal
       }
       if (kind === 'audio') need(declaredKey, 'AAC sample not independently framed');
       const dependency = dependencies ? (await dependencies.row(sample))[0] : null;
-      await onSample({ ordinal:sample+1, start:Number(position), end:Number(end), dts, pts,
-        duration:ticks, declaredKey, dependency });
+      yield { ordinal:sample+1, start:Number(position), end:Number(end), dts, pts,
+        duration:ticks, declaredKey, dependency };
       dts += ticks;
       position = end;
       sample++;
@@ -147,4 +147,4 @@ async function readFlatTrack({meta, track, kind, expectedCount, onSample, signal
   return {sampleCount:sample, dtsEnd:dts, widestOffset:offsetNode.type};
 }
 
-module.exports = { readFlatTrack, PAGE_BYTES };
+module.exports = { flatTrackSamples, PAGE_BYTES };

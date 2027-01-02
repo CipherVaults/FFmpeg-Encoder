@@ -125,6 +125,14 @@ The 372-check run had one failure. The existing one-second close preference test
 
 The hosted check at c0763fa caught an additional Windows entry-point assertion outside the local six-check selection. The one-line opt-in belongs only to the Windows Remux service. A review of the exact difference confirmed that removing it restores the preceding content exactly. The new test pins the current bytes, the prior Encode-only bytes and the original base bytes separately. No verification policy, runtime or app code changed. All 20 tests in that file passed locally.
 
+## Long MP4 verification
+
+The held packet check previously issued almost a million small reads on a controlled pair with 129,832 video and 101,432 audio packets. Visiting audio and video in physical order lets them use the same bounded pages. Each track still has its own ordered clock and complete index digest. Cross-track overlap now fails explicitly. Page storage is per job and stays within the old 1 MiB scratch allowance per handle. Prefetch stops at one file length and the sparse fallback reads exact ranges.
+
+The isolated comparison fell from 981,856 reads in 21.35 seconds to 3,021 in 0.60 seconds with identical video and audio digests. This smaller measurement excludes decoding. The complete 36-minute job in the development window showed 1:41 after the change, previously 2:07. The saved file had the same size and the same default-track warning. Independent verification of the new output matched all coded packets, video presentation times and audio spacing. The full decode step remains. These paired observations do not establish a general speed guarantee or a transport-stream result.
+
+All 34 focused checks and seven source-inventory checks passed. New failures exercised in tests include changed bytes after a page edge, incorrect key declarations, overlap and cancellation during a cached read. Shared source checks on the prior workspace correction passed on Ubuntu and Windows.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

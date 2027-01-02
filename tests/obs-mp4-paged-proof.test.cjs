@@ -2,10 +2,10 @@
 const test=require('node:test'), assert=require('node:assert/strict');
 const fs=require('node:fs/promises'), path=require('node:path');
 const { tmpdir } = require('node:os');
-const {readFlatTrack,PAGE_BYTES}=require('../src/remux-obs-paged-mp4.cjs');
+const {flatTrackSamples,PAGE_BYTES}=require('../src/remux-obs-paged-mp4.cjs');
 const {planMovieTail,writeMovieTail}=require('../src/remux-obs-paged-tail.cjs');
 const {walkMatroskaMetadata}=require('../src/remux-ebml-reader.cjs');
-const {sourceWriter,compareTrack}=require('../src/remux-obs-source-index.cjs');
+const {sourceWriter,trackPackets,compareInterleaved}=require('../src/remux-obs-source-index.cjs');
 const {compareHeldPayloads}=require('../src/remux-obs-held-packets.cjs');
 const {orderedVideoPts,compareDecodedFrames}=require('../src/remux-obs-paged-presentation.cjs');
 const frame=8_333_333, movieScale=1_500_000_000;
@@ -25,6 +25,20 @@ function box(name,...values){
   head.writeUInt32BE(8+content.length);head.write(name,4,'ascii');
   return Buffer.concat([head,content]);
 }
+async function readFlatTrack({onSample, ...options}) {
+  const samples=flatTrackSamples(options);
+  try {
+    while(true){
+      const row=await samples.next();
+      if(row.done)return row.value;
+      await onSample(row.value);
+    }
+  } finally {await samples.return();}
+}
+async function compareTrack({readPayload,...options}) {
+  for await(const packet of trackPackets(options))await readPayload(packet);
+}
+
 function virtualTrack(count,{size=11,duration=frame,offset=4_294_968_000n,
   composition=[count,20], keys=null, samplesPerChunk=count, malformedTiming=false}={}) {
   let nextAddress=0,largestRead=0;
@@ -1170,3 +1184,71 @@ test('>4 GiB and 12-hour OBS sources stay within safe integer bounds across budg
   assert.equal(budgetForSource({ size: '1024' }, makeProbe(1024, '6005000.000000')), null);
 });
 
+
+test('physical ordering preserves both tracks, refuses overlap and closes both cursors on failure', async () => {
+  const run = async (video,audio,stop) => {
+    const seen = [], closed = [], controller = new AbortController();
+    async function* cursor(kind, offsets) {
+      try {
+        for (const start of offsets) yield {kind,output:{start,end:start+3}};
+      } finally { closed.push(kind); }
+    }
+    try {
+      await compareInterleaved([cursor('video',video),cursor('audio',audio)], async packet=>{
+        seen.push(packet.kind[0]+packet.output.start);
+        if(stop && seen.length===2) controller.abort(new Error('Stop both'));
+      }, controller.signal);
+    } finally { assert.deepEqual(closed.sort(),['audio','video']); }
+    return seen;
+  };
+  assert.deepEqual(await run([8,12,21],[1,5,15,18]),['a1','a5','v8','v12','a15','a18','v21']);
+  await assert.rejects(run([41,47],[40,50]),/extents overlap/);
+  await assert.rejects(run([1,7],[4,10],true),/Stop both/);
+});
+
+test('held comparison checks copied bytes across page edges and noncontiguous source positions', async t => {
+  const storage = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()),'obs-pages-'));
+  const paths = ['source.bin','stage.bin'].map(n=>path.join(storage,n));
+  t.after(async()=>{
+    for (const name of paths) await fs.unlink(name);
+    await fs.rmdir(storage);
+  });
+  const page = 128 * 1024;
+  const hevcConfig = Buffer.alloc(22);
+  hevcConfig[21] = 3;
+  const frame = Buffer.from([0,0,0,3,38,1,9]);
+  const sound = Buffer.alloc(page+13,70);
+  const bytes = [Buffer.alloc(page*4+1), Buffer.alloc(page*11+1)];
+  const positions = [[7,page-2],[page*2-43,page*9]];
+  for(const i of [0,1]) {
+    frame.copy(bytes[i], positions[0][i]);
+    sound.copy(bytes[i], positions[1][i]);
+    await fs.writeFile(paths[i],bytes[i],{flag:'wx'});
+  }
+  const identify = async file => {
+    const s = await fs.stat(file,{bigint:true});
+    const keys=['dev','ino','birthtimeNs','ctimeNs','mtimeNs','size'];
+    return {canonicalPath:file,...Object.fromEntries(keys.map(k=>[k,String(s[k])]))};
+  };
+  const run = async (key=true, stop=false) => {
+    const controller = new AbortController();
+    return compareHeldPayloads({source:await identify(paths[0]),output:await identify(paths[1]),hevcConfig,signal:controller.signal,
+      async compare(fn){
+        for(const [i,[a,b]] of positions.entries()) {
+          const n=i?sound.length:frame.length;
+          await fn({source:{start:a,end:a+n},output:{start:b,end:b+n,declaredKey:key,dependency:null},kind:i?'audio':'video'});
+          if(stop)controller.abort(new Error('Cancel ready page'));
+        }
+      }});
+  };
+  const digest = b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
+  const proof = await run();
+  assert.equal(proof.audioPacketSha256,digest(sound));
+  assert.equal(proof.videoPacketSha256,digest(frame));
+  await assert.rejects(run(false),/sync sample declaration/);
+  await assert.rejects(run(true,true),/Cancel ready page/);
+  const handle=await fs.open(paths[1],'r+');
+  try { await handle.write(Buffer.from([1]),0,1,positions[1][1]+sound.length-1); }
+  finally { await handle.close(); }
+  await assert.rejects(run(),/ordered coded packet changed/);
+});

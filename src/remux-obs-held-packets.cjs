@@ -20,12 +20,46 @@ async function readAt(handle,into,length,position,signal) {
   }
 }
 
+// During the full, sealed packet comparison only, each side owns a private
+// window. Both video and audio walk forward together. No page is shared with
+// inspection or another job. Keep the old 1 MiB per handle ceiling, including
+// one scratch page for cross-page headers and the sparse-read fallback.
+const PAGE = 128 * 1024;
+function heldReader(handle, identity, signal) {
+  const length = Number(identity.size);
+  assert.ok(Number.isSafeInteger(length) && length > 0);
+  const pages = Array.from({length:7}, () => ({at:-1, bytes:Buffer.alloc(PAGE)}));
+  const scratch = Buffer.alloc(PAGE);
+  let remaining = length;
+  // Consume a returned slice before the next read on this handle.
+  return async function read(at, count) {
+    signal?.throwIfAborted();
+    assert.ok(Number.isSafeInteger(at) && at >= 0 && Number.isSafeInteger(count)
+      && count > 0 && count <= PAGE && at <= length - count, 'Invalid held packet extent.');
+    const number = Math.floor(at / PAGE), start = number * PAGE, offset = at - start;
+    const slot = pages[number % pages.length];
+    if (offset + count <= PAGE) {
+      const n = Math.min(PAGE, length - start);
+      if (slot.at !== start && n <= remaining) {
+        slot.at = -1;
+        await readAt(handle, slot.bytes, n, start, signal);
+        slot.at = start;
+        remaining -= n;
+      }
+      if (slot.at === start) return slot.bytes.subarray(offset, offset + count);
+    }
+    // Limit prefetch to one file length even with widely separated tracks.
+    await readAt(handle, scratch, count, at, signal);
+    return scratch.subarray(0, count);
+  };
+}
+
 async function compareHeldPayloads({source,output,hevcConfig,signal,compare}) {
   assert.ok(Buffer.isBuffer(hevcConfig)&&hevcConfig.length>0&&hevcConfig.length<=65536);
   assert.notEqual(source.canonicalPath,output.canonicalPath);
   assert.ok(source.dev!==output.dev||source.ino!==output.ino);
   const candidates=[source,output], handles=[];
-  const scratch=[Buffer.alloc(1<<20),Buffer.alloc(1<<20)];
+  let processed = 0;
   const digests={video:createHash('sha256'),audio:createHash('sha256')};
   try {
     for(const entry of candidates) {
@@ -34,25 +68,25 @@ async function compareHeldPayloads({source,output,hevcConfig,signal,compare}) {
       handles.push(handle);
       requireIdentity(await handle.stat({bigint:true}),entry);
     }
+    const readSource = heldReader(handles[0], source, signal);
+    const readStage = heldReader(handles[1], output, signal);
     const result=await compare(async ({source:from,output:to,kind})=>{
+      // Cache hits need no filesystem turn. Still service cancellation.
+      if (++processed % 1024 === 0) await new Promise(resolve => setImmediate(resolve));
+      signal?.throwIfAborted();
       const size=from.end-from.start;
       assert.ok(size>0&&to.end-to.start===size);
       for(let at=0;at<size;) {
-        const count=Math.min(size-at,scratch[0].length);
-        await readAt(handles[0],scratch[0],count,from.start+at,signal);
-        await readAt(handles[1],scratch[1],count,to.start+at,signal);
-        const left=scratch[0].subarray(0,count),right=scratch[1].subarray(0,count);
+        const count=Math.min(size-at,PAGE-((from.start+at)%PAGE),PAGE-((to.start+at)%PAGE));
+        const left=await readSource(from.start+at,count);
+        const right=await readStage(to.start+at,count);
         assert.ok(left.equals(right),'An ordered coded packet changed.');
         digests[kind].update(left);
         at+=count;
       }
       const info=kind==='audio'?{key:true,reference:false,leading:2}:
         await packetSync({codec:'hevc',config:hevcConfig,start:to.start,end:to.end,details:true,
-          code:'REMUX_OBS_MP4_UNQUALIFIED',read:async(at,length)=>{
-            const view=Buffer.alloc(length);
-            await readAt(handles[1],view,length,at,signal);
-            return view;
-          }});
+          code:'REMUX_OBS_MP4_UNQUALIFIED',read:readStage});
       assert.equal(to.declaredKey,info.key,'Output sync sample declaration differs from its coded picture.');
       if(to.dependency!==null) {
         const value=to.dependency,depends=value>>4&3,depended=value>>2&3,leading=value>>6;

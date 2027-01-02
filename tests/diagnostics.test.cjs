@@ -787,6 +787,42 @@ test('adjacent successful inspection events share a bounded admission and remain
   assert.equal((await fs.readdir(h.events)).length, 23);
 });
 
+test('large intake collects results on separate turns and flush, plan changes, and close seal the current group', async t => {
+  const h = await fixture(t);
+  let admissions = 0;
+  const j = h.open({ io: { ...fs, readdir: async dir => {
+    if (dir === h.events) admissions++;
+    return fs.readdir(dir);
+  } } });
+  const start = await j.startSession();
+  admissions = 0;
+  const append = (i, plan) => j.append(inspected(i, plan), { collectReady: true });
+  const writes = [append(0)];
+  await new Promise(resolve => setImmediate(resolve));
+  writes.push(append(1));
+  const drained = j.flush();
+  writes.push(append(2));
+  await new Promise(resolve => setImmediate(resolve));
+  writes.push(append(3, 'next'));
+  const closed = j.closeSession();
+  const rows = await Promise.all(writes);
+  assert.ok((await drained).available);
+  assert.equal((await closed).persisted, true);
+  assert.ok(rows.every(r => r.persisted));
+  assert.deepEqual(rows.map(r => r.sequence), [1,2,3,4]);
+  assert.equal(admissions, 4, 'one pair, two isolated events and the terminal record');
+  const log = (await h.open().readSession(start.sessionId)).session.events;
+  assert.deepEqual(log.filter(e => e.reason === 'FILE_INSPECTED').map(e => e.fileId),
+    ['file-0','file-1','file-2','file-3']);
+});
+
+test('the last inspection record settles on its own with no further request', { timeout: 5000 }, async t => {
+  const h = await fixture(t), j = h.open();
+  await j.startSession();
+  assert.equal((await j.append(inspected(0), { collectReady: true })).persisted, true);
+  assert.equal((await j.closeSession()).persisted, true);
+});
+
 test('group admission counts foreign files, keeps the terminal slot and persists only the prefix that fits', async t => {
   const h = await fixture(t);
   const j = h.open({ limits: { entries: 6 } });

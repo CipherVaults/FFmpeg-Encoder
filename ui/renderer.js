@@ -37,6 +37,7 @@
   }
   const currentJobLabel = () => cancelPending ? 'Cancelling' : stageLabel(snapshot, currentOperation(), progressView(snapshot));
   let capabilities = null;
+  let startupCheck = 'initial', retryFocus = null;
   let developerPreview = null, developerSessionClosed = false, ordinaryRecovery = null, developerSessionChoices = null;
   let nativeState = null;
 
@@ -1734,6 +1735,60 @@
     put('profile-description', [isolate(profile.label), support, sample].join(' · '));
   }
 
+  // Discover on launch or on an explicit retry only. Keep the choice of
+  // encoder and both remembered modes until the normal preference read.
+  async function initializeEncoders() {
+    startupCheck = 'checking';
+    try { await loadCapabilities(); }
+    catch (error) {
+      startupCheck = 'retry';
+      if (studioEnabled() && aggregateSnapshot?.workspaces?.encode?.phase === 'cancelled') return;
+      throw error;
+    }
+    startupCheck = 'ready';
+    applyPreferences(await api.getPreferences());
+  }
+
+  function showEncoderCheck(show) {
+    const button = byId('cancel-batch');
+    visible('checking-encoders', show);
+    const actions = byId('check-actions');
+    if (!show) {
+      retryFocus = null;
+      if (button.parentElement === actions) byId('view-jobs').parentElement.append(button);
+      return;
+    }
+    const retry = startupCheck === 'retry', busyElsewhere = laneBusy('remux');
+    putStatusChange('check-heading', t(retry ? 'Encoder check stopped' : cancelPending || snapshot.phase === 'cancelling'
+      ? 'Cancelling…' : 'Finding available encoders'));
+    putStatusChange('check-purpose', t(!retry ? 'Testing the CPU and graphics hardware with a short sample. Your videos are untouched.'
+      : busyElsewhere ? 'Finish the Remux task before checking encoders again.'
+      : 'Check again to choose an encoder. Your files are unchanged.'));
+    visible('check-meter', !retry);
+    visible('retry-capabilities', retry);
+    byId('retry-capabilities').disabled = !retry || busyElsewhere || cancelPending || isBusy() || viewPendingCommands() > 0;
+    const slot = retry ? byId('view-jobs').parentElement : actions;
+    if (button.parentElement !== slot) slot.append(button);
+    if (retry && retryFocus !== null && !byId('retry-capabilities').disabled) {
+      const focused = document.activeElement;
+      const restore = retryFocus === workspaceNavigationRevision && (!focused || focused === document.body
+        || focused === button || focused.closest('[hidden]'));
+      retryFocus = null;
+      if (restore) focusAvailable(byId('retry-capabilities'));
+    }
+  }
+
+  byId('retry-capabilities').addEventListener('click', async () => {
+    if (startupCheck !== 'retry' || byId('retry-capabilities').disabled || activeWorkspace !== 'encode') return;
+    const navigation = workspaceNavigationRevision;
+    await command(initializeEncoders);
+    if (navigation !== workspaceNavigationRevision || activeWorkspace !== 'encode') return;
+    const target = startupCheck === 'retry' ? 'retry-capabilities' : byId('source-welcome').hidden ? 'choose-input' : 'welcome-folder';
+    if (!document.activeElement || document.activeElement === document.body || document.activeElement.closest('[hidden]')) {
+      focusAvailable(byId(target));
+    }
+  });
+
   async function loadCapabilities() {
     const result = await api.getCapabilities();
     if (!result || !Array.isArray(result.profiles)) throw new Error(t('Encoder capability information is unavailable.'));
@@ -1998,6 +2053,13 @@
     }
     const leaveSwitch = !active && !group.hidden && (group.contains(target) || target === byId('compact-back') || target === byId('compact-inspect'));
     document.documentElement.dataset.compactPane = active ? compactPane : '';
+    // With large text, keep the list beside the editor even on short
+    // displays. Collapse only the exact boundary fields, never an edit.
+    const uiSize = document.documentElement.dataset.interfaceSize;
+    const shortCut = !active && studioReview() && !isRemux()
+      && (uiSize === 'large' && window.innerHeight <= 730 || uiSize === 'extra-large' && window.innerHeight <= 800);
+    if ((shortCut || active) && byId('cut-fields').contains(target)) byId('cut-expand').setAttribute('aria-expanded', 'true');
+    document.documentElement.dataset.shortCut = String(shortCut);
     visible('encode-switcher', active);
     visible('compact-back', active && compactPane === 'places');
     const inspect = byId('compact-inspect');
@@ -2773,8 +2835,11 @@
       const shown = entry.operationEditor.dataset;
       if (shown.interval !== controls.mode.value) shown.interval = controls.mode.value;
       if (shown.audio !== controls.audioPolicy.value) shown.audio = controls.audioPolicy.value;
-      controls.start.disabled = controls.end.disabled = !available || controls.mode.value !== 'range';
-      renderRangeSliders(entry, available);
+      const missingEnd = entry.item.missingVideoEnd === true;
+      controls.mode.disabled = !available || (missingEnd && controls.mode.value === 'full');
+      controls.mode.children[1].disabled = missingEnd;
+      controls.start.disabled = controls.end.disabled = !available || missingEnd || controls.mode.value !== 'range';
+      renderRangeSliders(entry, available && !missingEnd);
       controls.aacBitrateKbps.disabled = !available || controls.audioPolicy.value !== 'precision-aac';
       entry.operationApply.disabled = !available || !entry.operationEdits.size;
       entry.operationApplySelected.disabled = !available || !entry.operationEdits.size || !ids.length;
@@ -2841,7 +2906,8 @@
       slider.setAttribute('aria-valuetext', t('Slider approximation {seconds} seconds; exact field {value}. Apply changes to use the exact field.', {
         seconds: slider.value, value: controls[key].value.trim() || t(key === 'start' ? 'beginning' : 'source end'),
       }));
-      slider.title = t(limit === null ? 'Main has not established the exact range limit for this file, so the slider is off. You can still enter exact seconds above; main checks them.'
+      slider.title = t(entry.item.missingVideoEnd ? 'Trimming is unavailable because the exact video duration is unknown.'
+        : limit === null ? 'Main has not established the exact range limit for this file, so the slider is off. You can still enter exact seconds above; main checks them.'
         : 'Move this boundary in millisecond steps, or enter exact seconds in the field above. Apply changes to prepare it.');
     }
   }
@@ -2902,6 +2968,11 @@
     }
     if (studioEnabled()) markFittingSizes(entry.operationControls.resolution, [entry.item]);
     entry.operationSummary.textContent = processingLabel(file.request);
+    entry.operationEditor.dataset.duration = entry.item.missingVideoEnd ? 'missing' : 'normal';
+    if (entry.item.missingVideoEnd) {
+      entry.operationDuration.textContent = t('Trimming is unavailable because the exact video duration is unknown.');
+      return;
+    }
     entry.operationDuration.textContent = finite(entry.item.summary?.durationSeconds) && entry.item.summary.durationSeconds > 0
       ? [t('Inspected duration: {duration}.', { duration: duration(entry.item.summary.durationSeconds) }), rangeLimitText(entry.item),
         t('Main checks exact bounds separately for every file; nothing is silently clamped.')].join(' ')
@@ -2929,7 +3000,7 @@
 
   function createOperationEditor(item) {
     const editor = document.createElement('details'); editor.className = 'operation-editor'; editor.dataset.testid = 'file-operation-editor';
-    const heading = document.createElement('summary'); setLabel(heading, 'File processing / Full or Time Range');
+    const heading = document.createElement('summary'); setLabel(heading, aggregateSnapshot ? 'File options' : 'File processing / Full or Time Range');
     const summary = document.createElement('p'); summary.className = 'hint'; summary.dataset.testid = 'file-operation-summary';
     const info = document.createElement('p'); info.className = 'hint'; setLabel(info, 'Only fields you edit are applied. Range sliders use millisecond steps; exact fields accept up to six decimal places. Range changes inherit the batch audio default unless audio was explicitly overridden. Apply changes to prepare; unsupported operations remain refused.');
     const durationInfo = document.createElement('p'); durationInfo.className = 'hint';
@@ -4192,7 +4263,9 @@
     const readyActivity = t(isRemux() ? 'Review the effective settings and select the files to remux.' : 'Review the effective settings and select the files to encode.');
     const setupActivity = dirty && editing && capabilities ? t('Choose your settings, then review the batch.') : '';
     const foreground = Boolean(aggregateSnapshot) && activeWorkspace === currentOperation();
-    const showResults = terminal && (!foreground || !editing) && !(isRemux() && (remuxInspection || remuxCheckInterrupted));
+    const encoderCheck = foreground && studioEnabled() && !isRemux() && !capabilities && !snapshot.planId && !snapshot.items?.length
+      && (phase === 'checking' || startupCheck === 'retry' || startupCheck === 'checking');
+    const showResults = terminal && !encoderCheck && (!foreground || !editing) && !(isRemux() && (remuxInspection || remuxCheckInterrupted));
     const regularEncode = Boolean(aggregateSnapshot) && !isRemux();
     if (aggregateSnapshot?.workspaces.encode.backgroundEncode) {
       putStatusChange('encode-intake-help', t('Encode checks files in the background and selects eligible videos. Open a filename for tracks, trimming and FFmpeg options.'));
@@ -4242,7 +4315,7 @@
     put('diagnostic-warning', interrupted && aggregateSnapshot
       ? t('Your previous session stopped unexpectedly. Check Saved activity before retrying.')
       : snapshot.diagnosticWarning || '');
-    const hideSetup = foreground && (busy && !intake || showResults);
+    const hideSetup = encoderCheck || foreground && (busy && !intake || showResults);
     visible('setup-panel', !hideSetup);
     visible('remux-setup-panel', !hideSetup);
     visible('location-panel', laneKeys.includes(activeWorkspace) && !hideSetup);
@@ -4292,7 +4365,7 @@
     const desktop = document.documentElement.dataset;
     desktop.studio = String(Boolean(studioEnabled()));
     desktop.workspace = activeWorkspace;
-    desktop.view = !foreground ? 'other' : busy && !checking && !intake ? 'monitor' : showResults ? 'results'
+    desktop.view = encoderCheck ? 'check' : !foreground ? 'other' : busy && !checking && !intake ? 'monitor' : showResults ? 'results'
       : welcomesInput ? 'welcome' : ready || intake || applyingSettings ? 'review' : 'setup';
     desktop.operation = currentOperation();
     desktop.phase = phase;
@@ -4352,7 +4425,7 @@
     visible('prepare-batch', !automaticEncode() || inspectFirst || retryEncode);
     if (regularWorkspace) {
       put('inspect-heading', t(needsOutput ? 'Output folder' : 'Review before encoding'));
-      put('inspect-guidance', needsOutput ? t('Choose an output folder to continue.')
+      put('inspect-guidance', needsOutput ? t(studioEnabled() ? 'Pick a folder for the new files. Originals and existing outputs stay untouched.' : 'Choose an output folder to continue.')
         : automaticEncode() ? t('Eligible videos are selected automatically. You can change the selection before starting.')
         : t(outputFolder?.id && outputFolder.available !== false
           ? 'Check compatibility and output names, then select the files you want to encode.'
@@ -4373,7 +4446,7 @@
       byId('cancel-intake').disabled = !snapshot.batchId || stopping;
       put('cancel-intake', t(stopping ? 'Cancelling…' : applyingSettings ? 'Cancel' : 'Cancel inspection'));
     }
-    visible('monitor-panel', busy && !checking && !intake && (!aggregateSnapshot || activeWorkspace !== 'jobs'));
+    visible('monitor-panel', busy && !encoderCheck && !checking && !intake && (!aggregateSnapshot || activeWorkspace !== 'jobs'));
     visible('results-panel', showResults);
     visible('jobs-empty', !regularWorkspace && ((!busy && !terminal) || checking));
     put('jobs-empty-message', phase === 'native-checking' ? t('The selected native backend is being checked with generated data. File encoding remains unavailable for this backend.')
@@ -4384,9 +4457,10 @@
     // Current jobs supplies an independent Cancel action on each running
     // operation card. All other workspaces retain their global controls.
     const inOverview = aggregateSnapshot && activeWorkspace === 'jobs' && laneBusy(displayedOperation);
-    visible('cancel-bar', (busy || cancelPending) && !inOverview && !(intake && foreground));
+    showEncoderCheck(encoderCheck);
+    visible('cancel-bar', !encoderCheck && (busy || cancelPending) && !inOverview && !(intake && foreground));
     put('cancel-explanation', checking ? t('Cancel this capability check.') : t('Cancellation stops this operation and the remaining queue.'));
-    byId('cancel-batch').disabled = !snapshot.batchId || cancelPending || phase === 'cancelling';
+    byId('cancel-batch').disabled = !snapshot.batchId || cancelPending || phase === 'cancelling' || (encoderCheck && !checking);
     put('cancel-batch', phase === 'cancelling' || cancelPending ? t('Cancelling…') : phase === 'preparing' ? t('Cancel inspection') : checking ? t('Cancel check')
       : aggregateSnapshot ? t('Cancel {operation}', { operation: laneName(displayedOperation) }) : t('Cancel batch'));
     renderOtherOperations();
@@ -5582,7 +5656,10 @@
     if (lane === 'remux' && remuxInspection) remuxInspection.superseded = false;
     return cancelOperation(lane);
   }
-  byId('cancel-batch').addEventListener('click', () => cancelFromWorkbench(currentOperation()));
+  byId('cancel-batch').addEventListener('click', () => {
+    if (!byId('checking-encoders').hidden) retryFocus = workspaceNavigationRevision;
+    return cancelFromWorkbench(currentOperation());
+  });
   byId('cancel-intake').addEventListener('click', () => cancelFromWorkbench('encode'));
   byId('view-peer-operation').addEventListener('click', () => {
     const peer = laneKeys.find(lane => lane !== displayedOperation && laneBusy(lane));
@@ -5852,8 +5929,7 @@
     const initial = await api.getSnapshot();
     await defaultsRead;
     applySnapshot(initial);
-    await loadCapabilities();
-    applyPreferences(await api.getPreferences());
+    await initializeEncoders();
   });
   // Absent on ordinary/default and Windows main: no visible controls without opt-in.
   if (typeof api.getWorkbenchSession === 'function') void api.getWorkbenchSession().then(state => {

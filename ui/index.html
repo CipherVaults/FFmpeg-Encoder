@@ -80,6 +80,16 @@
     <p id="diagnostic-warning" class="attention-warning" role="status" hidden></p>
 
     <div id="workspace-encode" class="workspace" role="tabpanel" aria-labelledby="tab-encode" tabindex="0">
+    <section id="checking-encoders" aria-labelledby="check-heading" hidden>
+      <svg class="check-mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false">
+        <path d="M32 104V40H216V72H64V104ZM32 152H64V184H96V216H32Z M88 104H104V120H88ZM88 144H104V160H88Z" fill="currentColor"></path>
+        <path d="M112 104H224V216H112ZM144 136V184H192V136Z" fill="currentColor" fill-rule="evenodd"></path>
+      </svg>
+      <h2 id="check-heading"></h2>
+      <p id="check-purpose" class="hint"></p>
+      <progress id="check-meter" aria-labelledby="check-heading"></progress>
+      <div id="check-actions"><button type="button" id="retry-capabilities" class="primary" hidden>Check again</button></div>
+    </section>
     <div id="encode-run-slot" class="operation-run-slot"></div>
     <div id="workbench-context" class="workbench-context"><p id="editing-scope-caption" class="scope-caption">Batch encoder settings · File processing overrides are edited in the inspector.</p><button id="files-toggle" class="subtle" type="button" aria-expanded="false" aria-controls="preview-list" hidden>Files and selection</button></div>
     <section id="inspect-sources" class="source-welcome" aria-labelledby="inspect-heading" hidden>
@@ -111,6 +121,7 @@
           <button id="cut-discard" type="button" class="subtle" hidden>Discard</button>
           <button id="cut-apply" type="button" class="primary" hidden>Apply</button>
         </div>
+        <p id="cut-unavailable" hidden></p>
         <div class="cut-track" id="cut-track" dir="ltr">
           <div class="cut-rail" aria-hidden="true"></div>
           <input type="range" id="cut-from" min="0" max="1" step="1" value="0" aria-label="Start boundary">
@@ -157,7 +168,7 @@
         <div class="field"><div class="label-line"><label id="workbench-resolution-label" for="workbench-resolution">Resolution</label><button id="workbench-resolution-reset" type="button" class="subtle" aria-label="Use App Settings resolution" title="Use App Settings resolution" hidden>Use default</button><details id="resolution-help-details" data-help-target="workbench-resolution" class="control-help"><summary id="resolution-help" aria-label="Output resolution">ⓘ</summary><div class="help-panel"><p id="resolution-help-text">Keep source preserves the original dimensions. A preset sets a size limit, preserving aspect ratio without upscaling.</p></div></details></div><select id="workbench-resolution" aria-describedby="workbench-resolution-geometry" disabled><option value="source">Keep source</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option></select><p id="workbench-resolution-geometry" class="hint" role="status"></p></div>
       </div>
       <div id="studio-delivery" hidden>
-        <div class="delivery-title"><div class="output-line"><strong id="studio-output" dir="auto"></strong><strong id="studio-extension" dir="ltr"></strong></div><div id="studio-dimensions"></div><div id="studio-overrides"></div></div>
+        <div class="delivery-title"><div class="output-line"><strong id="studio-output" dir="auto"></strong><span class="output-ending" dir="ltr"><strong id="studio-suffix"></strong><strong id="studio-extension"></strong></span></div><div id="studio-dimensions"></div><div id="studio-overrides"></div></div>
         <div id="studio-limit"></div>
         <div class="field">
           <label for="studio-audio" id="studio-audio-label">Audio</label>

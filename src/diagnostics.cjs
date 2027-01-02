@@ -7,6 +7,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { EVENTS: BATCH_RESULT_EVENTS, recentBatchResults } = require('./batch-result-history.cjs');
 
 const NAMESPACE = 'diagnostics-v1';
+const READY_GROUP_SIZE = 8, READY_GROUP_MS = 120;
 const LIMITS = Object.freeze({ retentionMs: 30 * 86400_000, bytes: 200 * 1024 * 1024,
   eventBytes: 64 * 1024, stderrBytes: 256 * 1024, entries: 20000 });
 const STAGES = Object.freeze(['startup', 'session', 'admission', 'inspection', 'preparation', 'capability',
@@ -166,9 +167,14 @@ class DiagnosticJournal {
     if (!Number.isSafeInteger(value) || value < 0 || value > 8640000000000000) throw new Error('Invalid diagnostic clock.');
     return value;
   }
+  #finishGroup() {
+    const group = this.#collecting;
+    this.#collecting = null;
+    group?.wake?.();
+  }
   #enqueue(operation) {
     // Any other operation is an ordering barrier, including reads and close.
-    this.#collecting = null;
+    this.#finishGroup();
     const result = this.#pending.then(operation);
     this.#pending = result.then(() => undefined, () => undefined);
     return result;
@@ -186,7 +192,7 @@ class DiagnosticJournal {
     return { persisted: false, status: this.snapshot() };
   }
   snapshot() { return clone({ ...this.#status, sessionId: this.#session }); }
-  flush() { this.#collecting = null; return this.#pending.then(() => this.snapshot()); }
+  flush() { this.#finishGroup(); return this.#pending.then(() => this.snapshot()); }
 
   async #guard(directory, create = false) {
     const parent = path.dirname(directory);
@@ -470,14 +476,25 @@ class DiagnosticJournal {
     });
   }
   // Only consecutive, already inspected ready files in the same draft can
-  // share one retention admission. No timers or work outside #pending. Each
-  // still has its own sequence, durable write, readback and failure result.
-  #queueReady(fields) {
+  // share one retention admission. Each still has its own sequence, durable
+  // write, readback and failure result. In large batches allow workers on
+  // different event-loop turns to join a group, even on fast storage.
+  #queueReady(fields, collectReady) {
     let group = this.#collecting;
-    if (!group || group.rows.length === 8 || group.planId !== fields.planId || group.batchId !== fields.batchId) {
-      group = { rows: [], planId: fields.planId, batchId: fields.batchId };
+    if (!group || group.planId !== fields.planId || group.batchId !== fields.batchId) {
+      group = { rows: [], planId: fields.planId, batchId: fields.batchId,
+        until: collectReady ? performance.now() + READY_GROUP_MS : 0 };
       group.done = this.#enqueue(async () => {
-        if (this.#collecting === group) this.#collecting = null;
+        // The wait belongs to #pending. The deadline is fixed at first
+        // admission. Reaching capacity, flush, close or a barrier wakes it.
+        const remaining = group.until - performance.now();
+        if (this.#collecting === group && remaining > 0) {
+          await new Promise(resolve => {
+            const timer = setTimeout(() => { group.wake = null; resolve(); }, remaining);
+            group.wake = () => { clearTimeout(timer); resolve(); };
+          });
+        }
+        if (this.#collecting === group) this.#finishGroup();
         if (!this.#session || this.#closed) throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Start an open diagnostic session first.');
         if (!this.#started) return group.rows.map(() => this.#failure(fail('DIAGNOSTIC_SESSION_NOT_PERSISTED', 'The session start was not persisted.')));
         try {
@@ -510,9 +527,10 @@ class DiagnosticJournal {
       this.#collecting = group;
     }
     const slot = group.rows.push(fields) - 1;
+    if (group.rows.length === READY_GROUP_SIZE || (!collectReady && group.until)) this.#finishGroup();
     return group.done.then(results => results[slot]);
   }
-  append(request) {
+  append(request, { collectReady = false } = {}) {
     requestObject(request, ['stage', 'reason', 'severity', 'message', 'context', 'stderr', 'stderrCapture', 'batchId', 'planId', 'fileId', 'jobId', 'invocationId']);
     if (!STAGES.includes(request.stage) || typeof request.reason !== 'string' || !/^[A-Z][A-Z0-9_]{0,79}$/.test(request.reason)
       || request.severity !== undefined && !['info', 'warning', 'error', 'critical'].includes(request.severity)) throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Invalid diagnostic stage, reason or severity.');
@@ -553,7 +571,7 @@ class DiagnosticJournal {
         // flag verbatim. Only the explicit status selects the ready path.
         && fields.context?.status === 'ready' && !Object.hasOwn(fields.context, 'nativePrivate')
         && !fields.message && stderr === undefined) {
-      return this.#queueReady(fields);
+      return this.#queueReady(fields, collectReady === true);
     }
     return this.#enqueue(async () => {
       if (!this.#session || this.#closed) throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Start an open diagnostic session first.');

@@ -5082,10 +5082,13 @@ test('Windows desktop edits one exact cut, keeps checked rows through filtering 
   assert.equal(by('cut-apply').disabled, true);
   assert.equal(by('start-batch').disabled, true);
   assert.match(by('cut-error').textContent, /later/);
+  assert.equal(by('cut-fields').hidden, false);
+  assert.equal(by('cut-expand').hidden, true);
   by('cut-end').value = '2.350001'; await by('cut-end').emit('input');
   assert.equal(by('cut-apply').disabled, true);
   assert.equal(by('cut-end').value, '2.350001');
   await by('cut-discard').click();
+  assert.equal(by('cut-expand').hidden, false);
   assert.equal(by('cut-start').value, '');
   assert.equal(by('start-batch').disabled, false);
   await by('cut-from').emit('keydown', { key: 'ArrowRight' });
@@ -5207,11 +5210,16 @@ test('Recovery keeps an uncertain name out of Open and takes the user to the exa
 test('Desktop lists the filename first and never uses an approximate duration as a cut boundary', async () => {
   const { api, items } = autoEncodeFixture();
   items[0].name = 'Course\\Section A\\Lesson.mp4';
+  items[0].outputName = 'Saved\\Lesson_AV1-Nvidia-GPU.mkv';
+  items[1].outputName = 'Another.output.mkv';
   items[0].summary = { durationSeconds: 85 };
   const h = await harness(api), by = h.byId;
   await by('welcome-folder').click();
   await by('prepare-batch').click();
   assert.equal(by('studio-name').textContent, 'Lesson.mp4');
+  assert.deepEqual(['studio-output','studio-suffix','studio-extension'].map(id => by(id).textContent),
+    ['Lesson','_AV1-Nvidia-GPU','.mkv']);
+  assert.equal(by('studio-suffix').title, items[0].outputName);
   assert.equal(by('studio-parent').textContent, 'Course\\Section A');
   const name = by('batch-items').children[0].querySelector('.file-name');
   assert.equal(name.textContent, 'Lesson.mp4');
@@ -5225,6 +5233,66 @@ test('Desktop lists the filename first and never uses an approximate duration as
   assert.equal(by('start-batch').disabled, true);
   await by('batch-items').children[1].querySelector('summary').click();
   assert.equal(by('studio-parent').hidden, true);
+  assert.deepEqual(['studio-output','studio-suffix','studio-extension'].map(id => by(id).textContent),
+    ['Another.output','','.mkv']);
+});
+
+test('a cancelled desktop startup offers one retry, restores preferences and never prepares a batch', async () => {
+  const { api, state } = autoEncodeFixture();
+  let count = 0, send;
+  const update = (revision, phase) => send(state(revision, phase, { items: [], planId: null, operationDraft: null,
+    batchId: phase === 'idle' ? null : 'initial-check', queuedFileIds: [] }));
+  api.getCapabilities = async () => {
+    if (++count === 1) {
+      update(2, 'checking');
+      update(3, 'cancelled');
+      throw new Error('Operation cancelled.');
+    }
+    update(4, 'checking');
+    update(5, 'idle');
+    return { profiles: [profile], recipes: [], versions: {} };
+  };
+  const h = await harness(api, { subscribe: callback => { send = callback; return () => {}; } });
+  const by = h.byId;
+  assert.equal(by('checking-encoders').hidden, false);
+  assert.equal(by('setup-panel').hidden, true);
+  assert.equal(by('retry-capabilities').disabled, false);
+  assert.equal(h.calls.filter(c => c.name === 'getPreferences').length, 0);
+  await by('retry-capabilities').click();
+  assert.equal(count, 2);
+  assert.equal(h.calls.filter(c => c.name === 'getPreferences').length, 1);
+  assert.equal(h.calls.filter(c => c.name === 'prepareBatch').length, 0);
+  assert.equal(by('checking-encoders').hidden, true);
+  assert.equal(by('source-welcome').hidden, false);
+  assert.equal(by('cancel-batch').parentElement, by('view-jobs').parentElement);
+  assert.equal(by('error-banner').hidden, true);
+});
+
+test('A missing video duration disables an impossible cut without removing manual fallback on other files', async () => {
+  const { api, items } = autoEncodeFixture();
+  Object.assign(items[0], { rangeLimitUs: null, missingVideoEnd: true, summary: { durationSeconds: 85 } });
+  items[1].rangeLimitUs = null;
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  assert.equal(by('cut-duration').textContent, '≈ 01:25');
+  assert.equal(by('cut-fields').hidden, true);
+  assert.equal(by('cut-expand').hidden, true);
+  assert.equal(by('cut-start').disabled, true);
+  assert.equal(by('cut-track').hidden, true);
+  assert.equal(by('cut-unavailable').hidden, false);
+  assert.match(by('cut-unavailable').textContent, /exact video duration is unknown/);
+  await by('studio-file-options').click();
+  const editor = by('file-details-dialog').querySelector('.operation-editor');
+  assert.equal(editor.querySelector('[data-testid="file-operation-mode"]').disabled, true);
+  assert.match(editor.textContent, /exact video duration is unknown/);
+  await by('close-file-details').click();
+  await by('batch-items').children[1].querySelector('summary').click();
+  assert.equal(by('cut-unavailable').hidden, true);
+  assert.equal(by('cut-fields').hidden, false);
+  assert.equal(by('cut-start').disabled, false);
+  assert.equal(by('cut-track').hidden, true);
+  assert.equal(by('selected-count').textContent, '2 selected · 6 found');
 });
 
 test('Large background intake mounts decided rows in source order and preserves the focused editor', async () => {

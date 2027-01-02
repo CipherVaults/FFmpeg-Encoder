@@ -349,7 +349,7 @@
     let current = null;
 
     function edit(field, value) {
-      if (current?.editable) modify(current.entry, field, value);
+      if (current?.editable && (field === 'full' || !current.missingEnd)) modify(current.entry, field, value);
     }
     function move(event, field) {
       if (!current?.editable || !current.limit) return;
@@ -407,12 +407,23 @@
       }
       const fresh = current?.entry !== entry || current?.key !== entry.operationKey;
       if (current?.entry !== entry) expand.setAttribute('aria-expanded', 'false');
-      current = { entry, limit, editable: editable && !blocked, left, right, key: entry.operationKey };
+      const missingEnd = !limit && entry.item.missingVideoEnd === true;
+      const note = byId('cut-unavailable');
+      note.hidden = !missingEnd;
+      note.textContent = missingEnd ? t('Trimming is unavailable because the exact video duration is unknown.') : '';
+      // Keep an existing request readable until the user chooses Full or
+      // discards an edit. A change of focus cannot change the interval.
+      if (missingEnd) expand.setAttribute('aria-expanded', String(!whole));
+      // While a cut is dirty the exact fields stay open. Apply and
+      // Discard replace the expander until the decision has been made.
+      expand.hidden = missingEnd || changed;
+      byId('cut-fields').hidden = missingEnd && whole;
+      current = { entry, limit, missingEnd, editable: editable && !blocked, left, right, key: entry.operationKey };
       for (const [field, slider, input, value] of [['start', from, start, left], ['end', to, end, right]]) {
         const exact = whole ? '' : controls[field].value;
         if (fresh || input.value !== exact) input.value = exact;
         input.placeholder = field === 'start' ? '0' : secondsText(limit) || t('source end');
-        input.disabled = !current.editable;
+        input.disabled = !current.editable || missingEnd;
         input.setAttribute('aria-invalid', String(Boolean(problem)));
         slider.disabled = !current.editable || !limit || Boolean(problem);
         slider.max = String(limit || 1);
@@ -438,7 +449,7 @@
       byId('cut-audio').textContent = audio;
       reset.hidden = whole; reset.disabled = !current.editable;
       save.hidden = undo.hidden = !changed;
-      save.disabled = !current.editable || Boolean(problem);
+      save.disabled = !current.editable || Boolean(problem) || (missingEnd && !whole);
       undo.disabled = !canDiscard;
       const error = problem || (changed ? entry.operationNotice.textContent : '');
       byId('cut-error').textContent = error;
@@ -515,8 +526,8 @@
       if (!reviewing || !encode) {
         write('show-file-details', t('File details'));
         show('studio-cut', false); show('studio-source', false);
-        write('studio-output', ''); write('studio-extension', ''); write('studio-overrides', '');
-        byId('studio-output').title = byId('studio-extension').title = '';
+        write('studio-output', ''); write('studio-suffix', ''); write('studio-extension', ''); write('studio-overrides', '');
+        byId('studio-output').title = byId('studio-suffix').title = byId('studio-extension').title = '';
       }
     }
 
@@ -532,10 +543,18 @@
       write('studio-audio-label', t(audioField === 'rangeAudioPolicy' ? 'Audio · trim' : 'Audio · full'));
       byId('studio-file-options').disabled = !request;
       const name = leaf(entry?.item.outputName), dot = name.lastIndexOf('.');
-      write('studio-output', dot > 0 ? name.slice(0, dot) : name);
+      // Show the complete generated suffix even on long prior encodes.
+      // Split only at a real boundary present in the proposed output.
+      const original = leaf(entry?.item.name), sep = original.lastIndexOf('.');
+      const stem = sep > 0 ? original.slice(0, sep) : original;
+      const match = dot > stem.length && stem && name.startsWith(stem + '_')
+        && /^_[A-Za-z0-9-]+$/.test(name.slice(stem.length, dot));
+      const split = match ? stem.length : dot;
+      write('studio-output', split > 0 ? name.slice(0, split) : name);
+      write('studio-suffix', match ? name.slice(split, dot) : '');
       write('studio-extension', dot > 0 ? name.slice(dot) : '');
       byId('studio-output').title = entry?.item.outputName || '';
-      byId('studio-extension').title = byId('studio-output').title;
+      byId('studio-suffix').title = byId('studio-extension').title = byId('studio-output').title;
       write('studio-overrides', request?.origins?.audioPolicy === 'file' ? join([t('File override'), visibleAudio]) : '');
       if (!entry) return;
       const { item } = entry;

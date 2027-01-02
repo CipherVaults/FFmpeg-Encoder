@@ -227,6 +227,21 @@ test('each prepared item carries main\'s exact range limit as inert data, or nul
   const plan = await unknown.prepare({ ordinary: true });
   assert.equal(plan.items[0].rangeLimitUs, null);
   assert.ok(Object.hasOwn(plan.items[0], 'rangeLimitUs'));
+  assert.equal(plan.items[0].missingVideoEnd, true);
+  assert.equal(first.items[0].missingVideoEnd, undefined);
+  for (const kind of ['chapter', 'subtitle']) {
+    const special = await harness(t, { probeChange: probe => {
+      delete probe.streams[0].duration; delete probe.streams[0].duration_ts;
+      if (kind === 'chapter') probe.chapters = [{ id: 1, time_base: '1/1000', start: 0, end: 200 }];
+      else {
+        probe.streams.push({ index: 3, codec_type: 'subtitle', codec_name: 'subrip' });
+        probe.format.nb_streams = 3;
+      }
+    } });
+    const specialPlan = await special.prepare({ ordinary: true });
+    assert.equal(specialPlan.items[0].rangeLimitUs, null);
+    assert.equal(specialPlan.items[0].missingVideoEnd, undefined);
+  }
 });
 
 test('one range applied to files of different lengths is refused only for the file it exceeds, never clamped', async t => {

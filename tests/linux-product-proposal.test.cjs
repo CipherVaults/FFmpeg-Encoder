@@ -368,7 +368,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
-   'src/encode-preservation-catalog.cjs': [20813,'d60e7590f2f9a6a6abffc3272edf39f5692fc0d5212db4543097c0c8dedeb172'],
+   'src/encode-preservation-catalog.cjs': [20013,'0cd2b30ef9d2f72e7c5cf8ef58228ede87a317b3baa67e6161ad98e850080c2c'],
    'src/encode-preservation.cjs': [18079,'5d0652bd50ea94eb31bcc8cf069d568d1a0aa2f2f619890f4872f23eb19fea23'],
    'src/source-catalog-seals.cjs': [2762,'ad8615574d13b8c7174492291311338a6545569c7df0b167f1867ef7bef434bd'],
    'src/remux-evidence.cjs': [131300,'4d133e3175846e2f74180d700b798d029f06c5f59d192ad00a312668d20df27c'],
@@ -390,8 +390,8 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    'src/operation-draft.cjs': [10036,'cf58d4771a62a7aeffcb07b04816341d63683c03f916573f31f0d41f31398bc5'],
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
-  'src/diagnostics.cjs': [54489,'95dcc138e4420d9b6443da7a62682eed66f7ef630485a3bad45925b16932c8e0'],
-  'src/encoder-service.cjs': [231637,'3d584ed9fcc2d54f21250449faa0eebcc26009c43776759a3b623562359d1563'],
+  'src/diagnostics.cjs': [55409,'1e943217aa84dd908725d13a20052525f1dc6da5a3e34278cd3851365c693abc'],
+  'src/encoder-service.cjs': [233126,'0cb8e768e9c0c31bc4e26d3d71b436026a95c5ebe2ca5a396cbf3e25932d3cda'],
   'src/preferences.cjs': [15370,'5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],
    'src/media.cjs': [26908,'d3b06f7e83515c8f1b566563781670d710f2ca50646427bae120fa61e7bf7418'],

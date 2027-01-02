@@ -168,6 +168,15 @@ function editingLimits(probe, showFits) {
     const limit = rangeLimitUs(evidence);
     if (Number.isSafeInteger(limit) && limit > 0) result.rangeLimitUs = limit;
   } catch { /* An unknown duration does not imply unknown geometry. */ }
+  // A missing slider limit alone does not preclude an explicit cut. A
+  // chapter or subtitle route can obtain the exact timeline on demand.
+  // An ordinary recording with neither video duration field has no such
+  // fallback. Never promote an approximate container length into a bound.
+  if (evidence?.timeline?.durationTicks?.state === 'unknown'
+    && evidence.timeline.durationSeconds?.state === 'unknown'
+    && !probe.chapters?.length && !probe.streams.some(stream => stream.codec_type === 'subtitle')) {
+    result.missingVideoEnd = true;
+  }
   if (showFits) {
     // Ask the same inert geometry resolver as the contract, once per
     // inspected source. Never offer a route based on a presentation hint.
@@ -243,6 +252,7 @@ function withPreparedSourceSize(item, entry) {
 
 class EncoderService extends EventEmitter {
   #vendorBindings = new Map();
+  #startupCheckFailure = null;
   constructor({ ffmpeg, ffprobe, stateDir, run = runTool, inspect = inspectInput, verify = validateOutput, capabilities = checkCapabilities, vendorCapabilities = null,
     requireArchiveDevice = null, comparisonDevice = null,
     inspectionCache, inspectionCacheOwner = null, storageEligibility, inspectionWorkers = 2, provenanceJournal, preferences, diagnostics, appSettings, outputAccess, batchResults = null, runtimeIdentity = null, discoverBackends = null, nativeBackends = null,
@@ -436,11 +446,11 @@ class EncoderService extends EventEmitter {
 
   // Persistence is observed, never assumed. A diagnostics failure must not
   // transform a valid media result into a false failure or conceal lost history.
-  async recordIncident(event) {
+  async recordIncident(event, { collectReady = false } = {}) {
     try {
       await this.initializeDiagnostics();
       const contextIds = Object.fromEntries(['batchId', 'planId'].filter(key => this.state[key]).map(key => [key, this.state[key]]));
-      const result = await this.diagnostics.append({ ...contextIds, ...event });
+      const result = await this.diagnostics.append({ ...contextIds, ...event }, { collectReady });
       this.state.diagnostics = this.diagnostics.snapshot();
       if (!result.persisted) this.state.diagnosticWarning = 'Diagnostic history is incomplete. A record could not be saved.';
       return result;
@@ -657,6 +667,9 @@ class EncoderService extends EventEmitter {
     this.requireIdle();
     const previousState = this.state;
     const previousTimes = { startedAt: this.startedAt, finishedAt: this.finishedAt };
+    const recoveringStartup = this.#startupCheckFailure !== null
+      && previousState.batchId === this.#startupCheckFailure && !previousState.planId && !previousState.items.length
+      && ['failed', 'cancelled'].includes(previousState.phase);
     const signal = this.begin('checking');
     this.taskPromise = (async () => {
       try {
@@ -701,6 +714,13 @@ class EncoderService extends EventEmitter {
         this.state = { ...previousState, revision: this.state.revision, provenanceRecovery: this.state.provenanceRecovery,
           diagnostics: this.state.diagnostics, diagnosticWarning: this.state.diagnosticWarning, interruptedSessions: this.state.interruptedSessions };
         Object.assign(this, previousTimes);
+        this.#startupCheckFailure = null;
+        // A successful retry supersedes only this startup attempt. Keep
+        // failures in diagnostics and never clear a real batch's result.
+        if (recoveringStartup) {
+          Object.assign(this.state, { phase: 'idle', batchId: null, error: null });
+          this.startedAt = this.finishedAt = 0;
+        }
       } catch (error) {
         // Partially completed capability/discovery work is not a reusable ready
         // result after cancellation or failure. A retry re-observes ownership.
@@ -718,6 +738,8 @@ class EncoderService extends EventEmitter {
         this.state.error = reason;
         this.finishedAt = Date.now();
         this.state.phase = phase;
+        this.#startupCheckFailure = recoveringStartup || (previousState.phase === 'idle' && !previousState.batchId)
+          ? this.state.batchId : null;
       } finally { this.emitState(); }
     })();
     await this.taskPromise;
@@ -1555,13 +1577,15 @@ class EncoderService extends EventEmitter {
       try {
         // Recheck before launch. One completed receipt can wake both workers.
         while (readyWrites?.size >= 16) await Promise.race(readyWrites);
+        const collectReady = Boolean(readyWrites && !pendingPreparedReady && observed.status === 'ready'
+          && !observed.reason && !item.encodePreservation && !item.warnings?.length && !inspectionDiagnostic);
         const report = !fromDraft || observed.status !== 'ready' ? this.recordIncident({
           stage: 'inspection', reason: fromDraft ? 'FILE_PLAN_UPDATED' : 'FILE_INSPECTED',
           severity: observed.status === 'unsupported' ? 'warning' : 'info',
           fileId: item.id, message: observed.reason, ...(inspectionDiagnostic || {}),
           context: { ...(preparedPlan.operation === 'native-encode' ? {} : { file }), status: observed.status, summary: observed.summary, code: item.reasonCode,
             ...(item.encodePreservation ? { preservation: item.encodePreservation, warnings: item.warnings || [] } : {}), sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
-            ...(nativePrivate ? { nativePrivate } : {}) } }) : null;
+            ...(nativePrivate ? { nativePrivate } : {}) } }, { collectReady }) : null;
         // The normal ready path has already registered the exact entry. Let
         // its informational journal write overlap subsequent inspections.
         // Never move a held, warned or failed item across its journal gate.
@@ -1572,8 +1596,7 @@ class EncoderService extends EventEmitter {
             this.preparationFailure ||= error;
           });
         }
-        if (report && (!readyWrites || pendingPreparedReady || observed.status !== 'ready' || observed.reason
-            || item.encodePreservation || item.warnings?.length || inspectionDiagnostic)) await report;
+        if (report && !collectReady) await report;
         if (pendingPreparedReady) {
           const current = this.plan === preparedPlan && preparedPlan.id === pendingPreparedReady.planId && owner === this.state.batchId
             && this.state.items.includes(item) && item.status === 'pending' && item.operationRequest === pendingPreparedReady.request;
@@ -1951,7 +1974,7 @@ class EncoderService extends EventEmitter {
       // A newly owned draft must never display the previous target's verdict
       // or proposed verification while its fresh inspection is still pending.
       if (remux) for (const field of ['remux', 'verificationMethod', 'verificationClaim']) delete item[field];
-      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'fitsWithin', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
+      for (const field of ['reasonCode', 'details', 'sourceIdentityDiagnostic', 'summary', 'rangeLimitUs', 'missingVideoEnd', 'fitsWithin', 'timing', 'subtitleChanges', 'aacRangeEdges', 'chapterRangeInfo', 'hdr', 'encodePreservation', 'warnings', 'hardwareTier']) delete item[field];
     }
     const preparation = { total: this.state.items.length, resolved: 0, reused: 0, inspected: 0,
       active: 0, workers: [], stage: 'identity', fileId: null, notice: this.cacheWarning };

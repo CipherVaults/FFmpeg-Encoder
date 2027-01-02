@@ -121,6 +121,35 @@ for (const cancelled of [false, true]) {
   });
 }
 
+test('retrying only the failed startup check clears its stale status and retains the diagnostic chain', async t => {
+  let runs = 0;
+  const h = await fixture(t, { capabilities: async () => {
+    if (++runs <= 2) throw Object.assign(new Error('Interrupted check'), { code: runs === 1 ? 'CANCELLED' : 'TOOL_FAILED' });
+    return { profiles: [], versions: {} };
+  } });
+  for (const phase of ['cancelled','failed']) {
+    await assert.rejects(h.service.getCapabilities(), { code: 'CAPABILITIES_FAILED' });
+    assert.equal(h.service.snapshot().phase, phase);
+  }
+  await h.service.getCapabilities();
+  const ready = h.service.snapshot();
+  assert.equal(ready.phase, 'idle');
+  assert.equal(ready.batchId, null);
+  assert.equal(ready.error, null);
+  assert.equal(ready.elapsedSeconds, 0);
+  assert.equal((await h.records()).filter(e => e.reason === 'CAPABILITY_FAILED').length, 2);
+});
+
+test('a successful check after an interrupted media batch keeps that result visible', async t => {
+  const h = await fixture(t);
+  Object.assign(h.service.state, { phase: 'failed', batchId: 'actual-batch', error: 'Output conflict' });
+  await h.service.getCapabilities();
+  const prior = h.service.snapshot();
+  assert.equal(prior.phase, 'failed');
+  assert.equal(prior.batchId, 'actual-batch');
+  assert.equal(prior.error, 'Output conflict');
+});
+
 test('a late cancel waits for its own failed capability check, not the next retry', async t => {
   const deferred = () => { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; };
   const failed = deferred(), finishFailure = deferred(), requested = deferred(), finishCancel = deferred();

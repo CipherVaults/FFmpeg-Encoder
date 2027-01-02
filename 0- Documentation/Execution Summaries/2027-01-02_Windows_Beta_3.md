@@ -305,6 +305,20 @@ At [03552f6](https://github.com/CipherVaults/FFmpeg-Encoder/commit/03552f6e4b289
 
 These corrections affect checks, CI and the dedicated long recording test harness only. The package stays bound to its exact build commit. No release or owner approval follows.
 
+## Retry startup and keep the current file in view
+
+[Windows and Ubuntu passed the expanded shared checks at ce26ad8](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53263984042). On the first private ZIP, cancelling hardware discovery could leave the encoder stuck at startup. A focused Windows retry now goes from Cancel to Check again to Add folder, with the keyboard in the right place. It clears a matching startup interruption only. Failed attempts remain in the journal. No batch is started.
+
+The short layout keeps the list beside the cut bar, opens exact values for an edit and protects a pending cut. Long names keep the generated suffix and extension visible. The switch has a forced-colors outline. Two Windows screen checks covered 33 states each at 125% and 150%, including the three themes and eight languages. The 150% retest addressed the earlier 79 pixel overflow. The 125% run includes the final suffix adjustment. Check scaled interaction again on the finished ZIP.
+
+When both video duration fields are missing, an approximate container duration cannot justify a normal trim. The app explains this on affected files. Exact on-demand chapter and subtitle paths remain separate. No guessed end time or changed media rule is involved.
+
+The first ZIP took 55.165 s in a controlled 408-hit folder run and 24.105 s in the all-hit run. A separate display-suppression experiment took 35.702 s. Hiding the list did not solve the problem. The journal now allows ready rows to share a storage check across worker callbacks. There is a 120 ms upper collection window, eight records per group and a limit of 16 outstanding reports. Warnings, plan changes and intervening journal operations retain their own order. Flush and close wake the group. Each file still gets its own receipt. With this change the Windows development app took 17.712 s with all 461 records unchanged, all 461 selected, zero probes and zero Starts. These are single observations on different builds. Measure the finished package separately.
+
+The affected tests passed 428 checks, then 215 overlapping interface and locale checks after the layout refinements. The initial interface fixtures with duplicate test IDs or a missing fake dialog method are retained. The corrected tests exercise the actual close control. Twenty policy checks and seven inventory checks passed.
+
+A fresh prospective Resolve check compared all 110 producers. Eight changed. It independently verified the output, warnings and decision revocation with 74 closed tool calls. The regular Windows interface then did the same through restart. The loose review `resolve-retry-maintenance.json` has SHA-256 `d2f9eea1b71cff8b86c144387cb74d86d91072fa3ba351c89591c342c05bc519`. This staging source explicitly withdraws the first package approval until the replacement archive earns its own.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

@@ -2211,7 +2211,9 @@ button:disabled, select:disabled, input:disabled, fieldset:disabled select, fiel
   #file-details-dialog .operation-editor {
     scroll-margin-block-start: .5rem;
     [data-testid="file-operation-summary"] { display: none; }
-    &[data-interval="full"] :is(.range-duration, .field:has(.range-boundary)) { display: none; }
+    &[data-interval="full"] .field:has(.range-boundary),
+    &[data-interval="full"]:not([data-duration="missing"]) .range-duration,
+    &[data-duration="missing"] .operation-guide { display: none; }
     &:not([data-audio="precision-aac"]) .field:has([data-testid="file-operation-aacBitrateKbps"]) { display: none; }
     fieldset { min-width: 0; margin: .6rem 0; padding: .65rem; border-color: var(--border); }
     .operation-fields { margin-top: 0; }

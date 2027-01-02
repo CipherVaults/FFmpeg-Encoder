@@ -1,3 +1,5 @@
+> **January 2, 2027 · [Private Windows 0.7 Beta 3](Execution%20Summaries/2027-01-02_Windows_Beta_3.md).** The first checkpoint protects the working file, distinguishes uncertain results after restart and blocks silent loss of an extra video angle. The desktop redesign, package tests and owner review are ahead. Beta 2 remains the public download.
+
 > **January 2, 2027 · [Faster Windows Encode preview](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md).** With 408 cached files, the folder check fell from 6 min 40 s to 1 min 47 s. It selected all 461 automatically. The fully cached app check took 27 s. Both NVIDIA settings changes kept the results. The public and installed version remains Beta 2.
 
 > **January 1, 2027 · [Windows Encode preview](Execution%20Summaries/2027-01-01_Windows_Encode_Intake.md).** The integration build selected all 461 eligible videos automatically in one pass, including all 53 previous filename-only exclusions. Four settings edits took about a second each without another inspection. The initial 6 min 40 s remains a performance concern. The installed and published build is still Windows Beta 2.

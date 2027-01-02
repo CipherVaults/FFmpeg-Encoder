@@ -3769,7 +3769,8 @@ test('saved Activity reopens a read-only result after restart and starts a real 
     counts: { success: 2, failed: 0, blocked: 0, skipped: 1, cancelled: 0, unprocessed: 0 },
     rows: [
       { id: 'one', name: 'First.mp4', outputName: 'First.mkv', status: 'success', scope: 'full', originalBytes: 10_000_000, outputBytes: 11_000_000 },
-      { id: 'two', name: 'Second.mp4', outputName: 'Second.mkv', status: 'success', scope: 'full', originalBytes: 22_000_000, outputBytes: 24_000_000 },
+      { id: 'two', name: 'Second.mp4', outputName: 'Second.mkv', status: 'success', scope: 'full', originalBytes: 22_000_000, outputBytes: 24_000_000,
+        outcome: 'saved-with-warning', notices: ['audio-shift'], earlierMs: 64 },
       { id: 'skip', name: 'Skipped.mp4', outputName: '', status: 'skipped', scope: 'full' },
     ],
   };
@@ -3801,6 +3802,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   assert.equal(h.byId('saved-batch-original').textContent, '32 MB');
   assert.equal(h.byId('saved-batch-output').textContent, '35 MB');
   assert.equal(h.byId('saved-batch-change').textContent, '3 MB larger · 9.4% growth');
+  assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*Audio moved 64 ms earlier/);
   assert.match(h.byId('saved-batch-basis').textContent, /2 saved.*1 skipped.*0 cancelled.*2 comparable full files/);
   assert.match(h.byId('saved-batch-files').textContent, /First\.mp4.*First\.mkv.*10 MB original.*Second\.mp4.*Second\.mkv/);
   assert.equal(h.byId('saved-batch-files').querySelector('button'), null);

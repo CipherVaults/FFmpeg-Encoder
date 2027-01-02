@@ -1,3 +1,7 @@
+# Windows Beta 3 development · January 2, 2027
+
+[Checkpoint record](Execution%20Summaries/2027-01-02_Windows_Beta_3.md). Ahmed authorized the private Windows build. The released app and preview showed a settings mix-up. Controlled checks reproduced loss of the last working name, incomplete verification, lost notices on restart and silent alternate-angle omission. The first correction covers publication, validation, history and alternate video protection. Settings, intake and design B follow.
+
 # Faster Windows folder inspection · January 2, 2027
 
 The [Windows preview](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) stopped rebuilding unchanged file rows during inspection. In the earlier run, 105 cached results took over five minutes. That interval now took under ten seconds. The whole folder took 1 min 47 s with 408 cached. All 461 decisions and inspection records matched. The fully cached controlled run took 27 s with zero fresh probes. No personal video was encoded or changed. Beta 2 remains installed and published.

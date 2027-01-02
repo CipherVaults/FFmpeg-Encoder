@@ -1,3 +1,5 @@
+- **January 2, 2027 · Windows Beta 3** · [Verified baseline, recovery, save checks and desktop work](Execution%20Summaries/2027-01-02_Windows_Beta_3.md).
+
 - **January 2, 2027, Cairo · Windows Encode performance.** [Folder timing, cache comparison and the effect of repeated interface updates](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) covers the 461-file preview at `3114488`, the unchanged inspection checks and the separate fully cached run.
 
 - **January 1, 2027, Cairo · Windows Encode preview.** [One background inspection, 461 automatic selections and four settings changes](Execution%20Summaries/2027-01-01_Windows_Encode_Intake.md) covers the 53 previously excluded files, the main NVIDIA preset button, the first-pass delay and the Linux draft correction.

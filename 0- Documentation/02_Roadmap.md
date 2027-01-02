@@ -1,3 +1,15 @@
+## Windows 0.7 · January 2, 2027
+
+| Stage | What the user gets | Status |
+| --- | --- | --- |
+| [Beta 2](Execution%20Summaries/2027-01-01_Windows_Beta_2_Release.md) | Windows installer and portable ZIP | Published fallback |
+| [Inspection preview](Execution%20Summaries/2027-01-02_Windows_Encode_Latency.md) | Faster folder intake and automatic selection | Tested separately |
+| [Beta 3](Execution%20Summaries/2027-01-02_Windows_Beta_3.md) | Safer results, a clearer desktop workspace, remembered options and better large batches | Private development |
+| Windows 0.7 | Qualified installation, real workflows, recovery, performance limits and owner decision | Awaiting the candidate |
+| Linux 0.7 | A separately qualified Linux build | Follows Windows |
+
+The November entries below preserve project history.
+
 ## Regular v0.7 checkpoint — November 30, 2026 Cairo
 
 Milestone Q includes verified Windows Time Range for flat Matroska chapters with one eligible stereo FLAC track. Broader Windows media coverage and TS Remux timing remain open, followed by the remaining Windows and Linux qualification and packaging. [Chapter and FLAC service evidence](Execution%20Summaries/2026-11-21_Regular_Windows_Subtitles_and_Chapters_Laboratory.md#qualify-windows-time-range-with-chapters-and-stereo-flac)

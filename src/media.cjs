@@ -318,9 +318,9 @@ function mappedStreams(probe, video, preservationSelection) {
       if (Number(stream.disposition?.attached_pic || 0) === 1) {
         throw mediaError('UNSUPPORTED_STREAM', `Attached picture stream ${stream.index} cannot yet be preserved safely in Matroska.`);
       }
-      // The approved product encodes the primary video, not every alternate
-      // camera angle. Preparation exposes this selection in the batch preview.
-      continue;
+      // An automatic selection is never permission to discard another angle.
+      throw mediaError('MULTIPLE_VIDEO_TRACKS',
+        `Encoding video track ${video.index} would discard video track ${stream.index}. This file needs a track choice.`);
     }
     if (stream.codec_type === 'audio' && AUDIO_CODECS.has(stream.codec_name)) {
       preserved.push(stream);

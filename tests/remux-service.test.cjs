@@ -280,6 +280,27 @@ test('main-selected packet verification publishes a genuine result row and cance
   assert.notEqual(changed.result.outputDisposition?.published, true); await assert.rejects(fs.stat(changed.entry.destination), { code: 'ENOENT' });
 });
 
+test('Remux loses its final name before observation and retains verified bytes without reopening or retrying', async t => {
+  let captured;
+  class InterruptedSave extends EncoderService {
+    async recordIncident(event) {
+      if (event.reason === 'OUTPUT_PUBLISHED') {
+        captured = await fs.readFile(event.context.destination);
+        await fs.unlink(event.context.destination);
+      }
+      return super.recordIncident(event);
+    }
+  }
+  const { result, entry } = await cadenceJob(t, { Service: InterruptedSave, verificationMethod: 'packet-identity-v1' });
+  assert.equal(result.status, 'failed');
+  assert.equal(result.outputDisposition.kind, 'publication-uncertain');
+  assert.equal(result.outputAccess, undefined);
+  assert.equal(result.outputDisposition.bytes, undefined);
+  assert.ok(captured.length);
+  assert.deepEqual(await fs.readFile(result.cleanup.file), captured);
+  await assert.rejects(fs.stat(entry.destination), { code: 'ENOENT' });
+});
+
 test('preferences and renderer requests cannot select the internal complete-native method', async t => {
   const { service, a, b } = await harness(t, { verificationMethod: 'packet-identity-v1' });
   assert.equal(service.remuxOperations.setDeepVerificationPreference, undefined);

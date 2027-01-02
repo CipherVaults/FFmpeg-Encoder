@@ -17,6 +17,37 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const natural = value => Number.isSafeInteger(value) && value >= 0;
 const uuid = value => typeof value === 'string' && UUID.test(value);
 const invalid = (code, message) => Object.assign(new Error(message), { code });
+const WARNING_KINDS = new Map([
+  ['REMUX_AAC_SHIFT_VERIFIED', 'audio-shift'], ['REMUX_LINKED_TIMECODE_OMITTED', 'timecode'],
+  ['REMUX_MP3_COMPATIBILITY', 'audio-compatibility'], ['SOURCE_CTIME_ONLY', 'source-time'],
+  ['RESOLVE_BT709_LABELS_APPLIED', 'color-labels'], ['REMUX_DESCRIPTIVE_METADATA_DIFFERENCE', 'metadata'],
+  ['REMUX_SINGLETON_DEFAULT_MARKED', 'default-track'], ['REMUX_OBS_MP4_SINGLETON_AUDIO_DEFAULT', 'default-track'],
+]);
+const NOTICES = new Set([...WARNING_KINDS.values(), 'validation', 'open', 'index', 'evidence', 'cleanup']);
+const RETAINED = new Set(['retained-completed', 'retained-changed-stage', 'retained-unverified']);
+const needsReview = row => row.retained || row.outcome === 'saved-with-warning' || row.outcome === 'publication-uncertain';
+
+// Keep only typed facts, never diagnostic text, full paths, or file authority.
+function resultFacts(item, published) {
+  const notices = new Set();
+  let earlierMs = null;
+  for (const warning of item.warnings || []) {
+    notices.add(WARNING_KINDS.get(warning.code) || 'validation');
+    if (warning.code === 'REMUX_AAC_SHIFT_VERIFIED' && Number.isFinite(warning.earlierMs)
+        && warning.earlierMs > 0) earlierMs = warning.earlierMs;
+  }
+  if (item.outputAccessWarning) notices.add('open');
+  if (item.bookkeepingPending) notices.add('index');
+  if (item.evidenceWarning) notices.add('evidence');
+  if (item.cleanup?.retained || item.muxerStageCleanup?.retained) notices.add('cleanup');
+  if (!notices.size && item.outcome === 'saved-with-warning') notices.add('validation');
+  const kind = item.outputDisposition?.kind;
+  const retained = RETAINED.has(kind) || notices.has('cleanup');
+  const outcome = published ? notices.size ? 'saved-with-warning' : 'saved'
+    : kind === 'publication-uncertain' || item.reasonCode === 'PUBLICATION_UNCERTAIN' ? 'publication-uncertain'
+    : RETAINED.has(kind) ? kind : 'unsaved';
+  return { outcome, retained, notices: [...notices], earlierMs };
+}
 
 function displayName(name) {
   if (typeof name !== 'string') return '';
@@ -31,11 +62,13 @@ function displayName(name) {
 function fileRow(item, selected, ranges, operation) {
   const status = COUNTS.includes(item.status) ? item.status : 'blocked';
   const published = item.status === 'success' && item.outputDisposition?.published === true;
+  const facts = resultFacts(item, published);
   const range = ranges.get(item.id);
   return {
     id: item.id,
     name: displayName(item.name),
-    outputName: published ? displayName(item.outputName) : '',
+    outputName: published || facts.outcome === 'publication-uncertain' ? displayName(item.outputName) : '',
+    ...facts,
     status,
     selected: selected.has(item.id),
     scope: operation === 'remux' || range === null ? 'full' : range && typeof range === 'object' ? 'trim' : 'unknown',
@@ -50,8 +83,17 @@ function countsOf(rows) {
   return counts;
 }
 
-function validRow(row) {
+function validFacts(row) {
+  if (typeof row.retained !== 'boolean' || !Array.isArray(row.notices) || row.notices.length > NOTICES.size
+      || row.notices.some(tag => !NOTICES.has(tag)) || new Set(row.notices).size !== row.notices.length
+      || !(row.earlierMs === null || Number.isFinite(row.earlierMs) && row.earlierMs > 0 && row.notices.includes('audio-shift'))) return false;
+  if (row.status === 'success') return row.outcome === (row.notices.length ? 'saved-with-warning' : 'saved');
+  return (RETAINED.has(row.outcome) && row.retained) || ['publication-uncertain', 'unsaved'].includes(row.outcome);
+}
+
+function validRow(row, schema) {
   return row && uuid(row.id) && typeof row.name === 'string' && row.name === displayName(row.name)
+    && (schema === 1 || validFacts(row))
     && typeof row.outputName === 'string' && row.outputName === displayName(row.outputName)
     && COUNTS.includes(row.status) && typeof row.selected === 'boolean' && ['full', 'trim', 'unknown'].includes(row.scope)
     && (row.originalBytes === null || positive(row.originalBytes))
@@ -97,7 +139,9 @@ function summaryOf(batchId, events, sessions) {
       || finish.fileCount < start.selectedCount || finish.chunkCount !== Math.ceil(finish.fileCount / FILES_PER_RECORD)
       || !COUNTS.every(key => natural(finish.counts?.[key]))
       || COUNTS.reduce((total, key) => total + finish.counts[key], 0) !== finish.fileCount) return null;
+  if (finish.detailVersion !== undefined && (finish.detailVersion !== 2 || !natural(finish.reviewCount) || finish.reviewCount > finish.fileCount)) return null;
   return { ...base, at: finished.at, phase: finish.phase, elapsedSeconds: finish.elapsedSeconds,
+    detailVersion: finish.detailVersion ?? 1, reviewCount: finish.reviewCount ?? null,
     counts: finish.counts, fileCount: finish.fileCount, chunkCount: finish.chunkCount };
 }
 
@@ -107,9 +151,9 @@ function detailsOf(summary, events) {
   for (const event of events) {
     if (event.reason !== EVENTS.files) continue;
     const { schema, index, rows } = event.context || {};
-    if (event.contextTruncated || schema !== 1 || !natural(index) || index >= summary.chunkCount
+    if (event.contextTruncated || schema !== summary.detailVersion || !natural(index) || index >= summary.chunkCount
         || !Array.isArray(rows) || rows.length !== Math.min(FILES_PER_RECORD, summary.fileCount - index * FILES_PER_RECORD)
-        || rows.some(row => !validRow(row))) return null;
+        || rows.some(row => !validRow(row, schema))) return null;
     if (parts.has(index) && JSON.stringify(parts.get(index)) !== JSON.stringify(rows)) return null;
     parts.set(index, rows);
   }
@@ -119,9 +163,16 @@ function detailsOf(summary, events) {
     for (const row of parts.get(index)) {
       if (ids.has(row.id)) return null;
       ids.add(row.id);
-      rows.push(row);
+      // Reconstruct a strict projection. Even a hand-edited journal cannot
+      // manufacture a live token or invent a disposition on an older record.
+      const { id, name, outputName, status, selected, scope, originalBytes, outputBytes } = row;
+      const { outcome, retained, notices, earlierMs } = row;
+      rows.push({ id, name, outputName, status, selected, scope, originalBytes, outputBytes,
+        ...(summary.detailVersion === 2 ? { outcome, retained, notices, earlierMs }
+          : { outcome: 'unknown', retained: null, notices: [], earlierMs: null }) });
     }
   }
+  if (summary.detailVersion === 2 && rows.filter(needsReview).length !== summary.reviewCount) return null;
   const counts = countsOf(rows);
   if (rows.filter(row => row.selected).length !== summary.selectedCount
       || COUNTS.some(key => counts[key] !== summary.counts?.[key])) return null;
@@ -144,11 +195,12 @@ class BatchResultHistory {
     const chunkCount = Math.ceil(rows.length / FILES_PER_RECORD);
     for (let index = 0; index < chunkCount; index++) {
       const result = await record({ batchId, stage: 'session', reason: EVENTS.files,
-        context: { schema: 1, index, rows: rows.slice(index * FILES_PER_RECORD, (index + 1) * FILES_PER_RECORD) } });
+        context: { schema: 2, index, rows: rows.slice(index * FILES_PER_RECORD, (index + 1) * FILES_PER_RECORD) } });
       if (!result.persisted) return;
     }
     const result = await record({ batchId, stage: 'session', reason: EVENTS.finish, context: {
-      schema: 1, phase, elapsedSeconds, fileCount: rows.length, chunkCount, counts: countsOf(rows),
+      schema: 1, detailVersion: 2, reviewCount: rows.filter(needsReview).length,
+      phase, elapsedSeconds, fileCount: rows.length, chunkCount, counts: countsOf(rows),
     } });
     if (!result.persisted) return;
     for (const item of items) {

@@ -46,7 +46,7 @@ function inspection() {
   };
 }
 
-async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, runtimeIdentity, ordinaryJobGuard, workspaceStorage, backgroundEncode = false, batchResults = null } = {}) {
+async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, verify, sameFolder = false, eligible = true, inspectResult, outputTags, outputProbeResult, runtimeIdentity, ordinaryJobGuard, workspaceStorage, backgroundEncode = false, batchResults = null } = {}) {
   await fs.mkdir(artifactParent, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifactParent, 'run-'));
   const input = path.join(root, 'input');
@@ -91,7 +91,7 @@ async function harness(t, { names = ['a.mp4', 'b.mp4'], onEncode, onInspect, ver
           const value = encode.args[index + 1]; const split = value.indexOf('=');
           tags[value.slice(0, split)] = value.slice(split + 1);
         }
-        return { stdout: JSON.stringify({ format: { tags: outputTags ? outputTags(tags) : tags } }), stderr: '', exitCode: 0 };
+        return { stdout: JSON.stringify({ format: { tags: outputTags ? outputTags(tags) : tags } }), stderr: '', exitCode: 0, ...outputProbeResult };
       }
       const file = args[args.indexOf('-i') + 1];
       const temporary = args.at(-1);
@@ -589,6 +589,22 @@ test('running and still-queued files retain their prepared recipe in invocation 
   }
 });
 
+for (const [issue, outputProbeResult] of Object.entries({
+  errors: { stderr: 'error while decoding stream' },
+  truncated: { stderrCapture: { totalBytes: 2000000, truncated: true } },
+  clippedJson: { stdoutCapture: { totalBytes: 2000000, truncated: true } },
+})) {
+  test(`well formed metadata with ${issue} on the final probe cannot pass output validation`, async t => {
+    const h = await harness(t, { names: ['a.mp4'], outputProbeResult });
+    const result = await h.finish(await h.prepare());
+    const [item] = result.items;
+    assert.equal(item.status, 'failed');
+    assert.equal(item.reasonCode, 'OUTPUT_PROBE_INCOMPLETE');
+    assert.equal(item.outputAccess, undefined);
+    await assert.rejects(fs.stat(path.join(h.output, item.outputName)), { code: 'ENOENT' });
+  });
+}
+
 test('only saved outputs obtain post-cleanup action tokens; stale contents cannot open', async t => {
   const { OutputAccess } = require('../src/output-access.cjs');
   const h = await harness(t, { names: ['a.mp4'] }); const opened = [];
@@ -632,15 +648,36 @@ for (const mutation of ['replacement', 'same-object-content']) {
       return result;
     };
     const result = await h.finish(await h.prepare()), item = result.items[0];
-    assert.equal(item.status, 'success', 'an already completed publication is not undone by later identity refusal');
-    assert.equal(item.outputDisposition.published, true);
+    assert.equal(item.status, 'failed');
+    assert.equal(item.outputDisposition.published, null);
+    assert.equal(item.outputDisposition.kind, 'publication-uncertain');
+    assert.equal(item.outputDisposition.bytes, undefined);
+    assert.equal(item.cleanup.retained, true);
     assert.equal(publishedRecords, 0); assert.equal(outputIssues, 0);
     assert.equal(item.outputAccess, undefined);
-    assert.match(item.outputAccessWarning, /could not be bound safely/);
-    assert.match(item.reason, /provenance bookkeeping remains pending/);
+    assert.match(item.reason, /could not be confirmed/);
     assert.deepEqual(await fs.readFile(destination), Buffer.alloc(Number(before.size), 81));
   });
 }
+
+test('a missing final name after provenance keeps the working copy and never counts as saved, even without output actions', async t => {
+  const h = await harness(t, { names: ['a.mp4'] });
+  const record = h.service.provenanceJournal.recordPublished.bind(h.service.provenanceJournal);
+  h.service.provenanceJournal.recordPublished = async (id, identity) => {
+    await record(id, identity);
+    assert.notEqual(h.service.snapshot().items[0].status, 'success');
+    await fs.unlink(identity.canonicalPath);
+  };
+  const result = await h.finish(await h.prepare());
+  const item = result.items[0];
+  assert.equal(result.counts.success, 0);
+  assert.equal(item.status, 'failed');
+  assert.equal(item.outputDisposition.published, null);
+  assert.equal(item.outputDisposition.kind, 'publication-uncertain');
+  assert.equal(item.outputAccess, undefined);
+  assert.equal(item.outputDisposition.bytes, undefined);
+  assert.equal(await fs.readFile(item.cleanup.file, 'utf8'), 'Encoded output a.mp4');
+});
 
 test('a verified exclusive-copy fallback binds provenance and output actions to the copied inode', async t => {
   const { OutputAccess } = require('../src/output-access.cjs');

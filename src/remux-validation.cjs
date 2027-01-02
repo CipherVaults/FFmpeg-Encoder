@@ -502,7 +502,7 @@ function createRemuxValidator({ requireQualification } = {}) {
           && copy.audioConfig === clock.audioConfig && copy.videoConfig === clock.videoConfig
           && HASH.test(copy.videoSha256) && HASH.test(copy.pcmSha256),
         'Complete AAC sample-clock verification differs from the prepared source and selected shift.');
-        if (copy.shiftSamples) warnings.push({ code: 'REMUX_AAC_SHIFT_VERIFIED',
+        if (copy.shiftSamples) warnings.push({ code: 'REMUX_AAC_SHIFT_VERIFIED', earlierMs: Math.abs(copy.shiftSamples) * 1000 / copy.sampleRate,
           message: 'Every audio sample was preserved. Audio moved ' + Math.abs(copy.shiftSamples) * 1000 / copy.sampleRate + ' ms earlier.' });
       } else {
         check(Array.isArray(evidence.streams) && evidence.streams.length === expected.streams.length, 'Complete decoded evidence must cover every admitted stream.');

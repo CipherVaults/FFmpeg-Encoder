@@ -246,9 +246,13 @@ test('builder refuses unsupported content rather than dropping tracks or transco
   }
 });
 
-test('builder maps only the approved primary video when alternate non-attached video exists', () => {
-  const args = argsFor(probe(video(), [video({ index: 2, disposition: { default: 0 } })]));
-  assert.deepEqual(values(args, '-map'), ['0:0']);
+test('builder protects every alternate angle when no explicit loss decision exists', () => {
+  for (const preferred of [0, 2]) {
+    const input = probe(video({ disposition: { default: Number(preferred === 0) } }),
+      [video({ index: 2, disposition: { default: Number(preferred === 2) } })]);
+    assert.throws(() => argsFor(input), { code: 'MULTIPLE_VIDEO_TRACKS',
+      message: new RegExp('track ' + preferred + ' would discard video track ' + (2 - preferred)) });
+  }
 });
 
 test('argv is explicit Matroska, noninteractive, non-overwriting and protocol constrained', () => {

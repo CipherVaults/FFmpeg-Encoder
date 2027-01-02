@@ -236,6 +236,8 @@
   }
 
   const refusalCopy = Object.freeze({
+    MULTIPLE_VIDEO_TRACKS: 'This file has more than one video track. Encoding would leave one out.',
+    OUTPUT_PROBE_INCOMPLETE: 'The output check reported an error or incomplete data. No file was saved.',
     REMUX_AUDIO_SHIFT_CHOICE_REQUIRED: 'Choose the disclosed audio shift before starting this file.',
     REMUX_RESOLVE_TIMECODE_CHOICE_REQUIRED: 'Choose whether to continue with this file.',
     ENCODE_PRESERVATION_DECISION_REQUIRED: 'This source contains a timed timecode track and linked editing/synchronization relationship that cannot be preserved in this Encode output. Review the explicit per-file choice.',
@@ -264,6 +266,8 @@
 
   function refusalText(reason, code, status) {
     if (typeof reason !== 'string' || !reason) return '';
+    if (code === 'UNSUPPORTED_STREAM' && /^Attached picture stream /.test(reason))
+      return t('Encoding would discard the cover image. The file was left out.');
     if (status === 'unsupported' && [mp4AudioClockRefusal, obsMp4Refusal].includes(code) && isRemux()) {
       const message = code === obsMp4Refusal ? t('The app could not verify this recording’s picture and sound timing for MP4.')
         : t('The app could not verify this file’s audio timing for MP4.');
@@ -4003,6 +4007,7 @@
         context.className = 'saved-batch-info';
         context.textContent = [
           Number.isSafeInteger(batch.counts?.success) ? t('{n} saved', { n: batch.counts.success }) : '',
+          batch.reviewCount ? t('{n} to review', { n: batch.reviewCount }) : '',
           finite(batch.elapsedSeconds) ? duration(batch.elapsedSeconds) : '', batchResultDate(batch.at),
         ].filter(Boolean).join(' · ');
         detail.append(title, context);
@@ -4059,6 +4064,27 @@
     }
   }
 
+  function savedFileNotes(file) {
+    const labels = {
+      timecode: 'Timecode omitted', 'audio-compatibility': 'Check MP3 playback compatibility',
+      'source-time': 'Source change time changed', 'color-labels': 'BT.709 color labels applied',
+      metadata: 'Descriptive metadata changed', 'default-track': 'Default track changed',
+      validation: 'Review verification details', open: 'Open the file from its folder',
+      index: 'Output record pending', evidence: 'Verification records incomplete',
+      cleanup: 'Temporary work retained for review.',
+    };
+    const notes = new Set();
+    if (file.outcome === 'unknown') notes.add(t('This older record has no warning details.'));
+    if (file.outcome === 'publication-uncertain') notes.add(t('Check the output folder before retrying.'));
+    if (file.retained) notes.add(t('Temporary work retained for review.'));
+    for (const notice of file.notices || []) {
+      if (notice === 'audio-shift') notes.add(file.earlierMs
+        ? t('Audio moved {ms} ms earlier', { ms: file.earlierMs }) : t('Audio timing changed'));
+      else if (labels[notice]) notes.add(t(labels[notice]));
+    }
+    return [...notes].join(' · ');
+  }
+
   function renderSavedBatchResult() {
     const result = savedBatchResult;
     if (!result) return;
@@ -4073,7 +4099,7 @@
         : 'This batch ended without a complete saved result.'));
       return;
     }
-    const comparable = result.rows.filter(row => row.status === 'success' && row.scope === 'full'
+    const comparable = result.rows.filter(row => row.status === 'success' && row.scope === 'full' && row.outcome !== 'unknown'
       && hasSize(row.originalBytes) && hasSize(row.outputBytes));
     const before = comparable.reduce((total, row) => total + row.originalBytes, 0);
     const after = comparable.reduce((total, row) => total + row.outputBytes, 0);
@@ -4095,7 +4121,12 @@
       source.textContent = file.name;
       const status = document.createElement('p');
       status.className = 'hint';
-      status.textContent = [t(states[file.status] || 'Unprocessed'), file.scope === 'trim' ? t('Trimmed') : ''].filter(Boolean).join(' · ');
+      const verdict = file.outcome === 'publication-uncertain' ? 'Publication could not be confirmed'
+        : file.outcome === 'retained-completed' ? 'Completed stage retained; not saved'
+        : file.outcome === 'saved-with-warning' ? 'Saved with warning' : states[file.status] || 'Unprocessed';
+      const notes = savedFileNotes(file);
+      status.textContent = [t(verdict), file.scope === 'trim' ? t('Trimmed') : '', notes].filter(Boolean).join(' · ');
+      if (notes) status.className += ' status-conflict';
       detail.append(source, status);
       if (file.outputName) {
         const name = document.createElement('p'), output = document.createElement('bdi');
@@ -4103,7 +4134,7 @@
         output.textContent = file.outputName;
         name.append(output); detail.append(name);
       }
-      if (hasSize(file.outputBytes)) {
+      if (hasSize(file.outputBytes) && file.outcome !== 'unknown') {
         const bytes = document.createElement('p');
         bytes.className = 'hint';
         bytes.textContent = file.scope === 'full' && hasSize(file.originalBytes)

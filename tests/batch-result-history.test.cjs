@@ -11,6 +11,56 @@ const { BatchResultHistory, EVENTS } = require('../src/batch-result-history.cjs'
 const { OutputAccess } = require('../src/output-access.cjs');
 const { readSourceIdentity } = require('../src/source-identity.cjs');
 
+test('restart keeps warnings, uncertain saves and retained work separate from ordinary successes', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-outcomes-'));
+  const journal = new DiagnosticJournal({ directory, isOwnerAlive: () => false });
+  await journal.startSession();
+  const history = new BatchResultHistory(journal), record = event => journal.append(event), batchId = randomUUID();
+  const outputAccess = { outputId: randomUUID() };
+  const items = [
+    { status: 'success', outcome: 'saved', outputDisposition: { published: true, bytes: 75 } },
+    { status: 'success', outcome: 'saved-with-warning', warnings: [{ code: 'REMUX_AAC_SHIFT_VERIFIED', earlierMs: 64,
+      message: 'Every audio sample was preserved. Audio moved 64 ms earlier.' }], outputDisposition: { published: true, bytes: 105 } },
+    { status: 'failed', outputDisposition: { kind: 'publication-uncertain', published: null, bytes: 50 }, cleanup: { retained: true, file: directory } },
+    { status: 'skipped', outputDisposition: { kind: 'retained-completed', published: false, file: directory } },
+    { status: 'cancelled', outputDisposition: { kind: 'retained-unverified', published: false, file: directory } },
+  ].map((row, index) => ({ id: randomUUID(), outputAccess, name: index + '.mkv', outputName: index + '.mp4',
+    summary: { sizeBytes: 100 }, reason: directory, ...row }));
+  await history.started(record, { batchId, operation: 'remux', selectedCount: items.length });
+  await history.finished(record, { batchId, operation: 'remux', selected: new Set(items.map(row => row.id)),
+    phase: 'completed', elapsedSeconds: 3, items });
+  const next = new DiagnosticJournal({ directory, isOwnerAlive: () => false });
+  await next.startSession();
+  const reopened = new BatchResultHistory(next);
+  const { result } = await reopened.read({ batchId });
+  assert.deepEqual(result.rows.map(row => row.outcome), ['saved', 'saved-with-warning', 'publication-uncertain', 'retained-completed', 'retained-unverified']);
+  assert.deepEqual(result.rows[1].notices, ['audio-shift']);
+  assert.equal(result.rows[1].earlierMs, 64);
+  assert.equal(result.rows[2].retained, true);
+  assert.equal(result.rows[2].outputName, '2.mp4');
+  assert.deepEqual(result.rows.map(row => row.outputBytes), [75, 105, null, null, null]);
+  assert.equal(result.rows.some(row => row.outputAccess), false);
+  assert.equal(JSON.stringify(result).includes(directory), false);
+  assert.equal((await reopened.list()).records[0].reviewCount, 4);
+});
+
+test('earlier rows cannot claim known warning details or carry a forged file grant', async () => {
+  const batchId = randomUUID(), sessionId = randomUUID();
+  const row = { id: randomUUID(), name: 'Older.mp4', outputName: 'Earlier.mkv', status: 'success', selected: true,
+    scope: 'full', originalBytes: 100, outputBytes: 80, outputAccess: { outputId: randomUUID() }, outcome: 'saved' };
+  const counts = { success: 1, skipped: 0, failed: 0, cancelled: 0, unprocessed: 0, blocked: 0 };
+  const events = [
+    [EVENTS.start, { operation: 'encode', selectedCount: 1 }],
+    [EVENTS.files, { index: 0, rows: [row] }],
+    [EVENTS.finish, { phase: 'completed', elapsedSeconds: 7, fileCount: 1, chunkCount: 1, counts }],
+  ].map(([reason, context]) => ({ sessionId, batchId, reason, at: 5, context: { schema: 1, ...context } }));
+  const history = new BatchResultHistory({ batchResultEvents: async () => ({ events, status: {} }) });
+  const { result } = await history.read({ batchId });
+  assert.equal(result.rows[0].outcome, 'unknown');
+  assert.equal(result.rows[0].outputAccess, undefined);
+  assert.equal(result.reviewCount, null);
+});
+
 test('typed batches stay grouped after restart without restoring file or process authority', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-results-'));
   const opened = [];

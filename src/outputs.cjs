@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { readSourceIdentity, sameStamp, sameIdentity } = require('./source-identity.cjs');
 
@@ -377,7 +377,8 @@ async function readPublishedOutputIdentity(stage, { afterCleanup = false } = {})
   if (!record.validated || !record.published || !receipt) {
     throw failure('INVALID_PUBLICATION_RECEIPT', 'Only a validated, checked publication can provide an output identity.');
   }
-  if (typeof afterCleanup !== 'boolean' || (afterCleanup ? !record.cleaned || !record.publishedObservation : record.cleaned)) {
+  const released = record.cleaned || record.ownedPublicationLinkRemoved || record.ownedCopyStageRemoved;
+  if (typeof afterCleanup !== 'boolean' || (afterCleanup ? !released || !record.publishedObservation : released && !record.publicationInvalid)) {
     throw failure('PUBLICATION_OBSERVATION_ORDER', 'Observe the checked publication before cleanup and its final identity only after owned cleanup.');
   }
   if (record.publicationInvalid) throw failure('PUBLISHED_OUTPUT_CHANGED', 'The checked publication identity was invalidated; it cannot be adopted again.');
@@ -413,9 +414,95 @@ async function readPublishedOutputIdentity(stage, { afterCleanup = false } = {})
   }
 }
 
+// A publication receipt describes a past observation. Even a successful link
+// does not authorize dropping our last name once the final name disappears.
+async function destinationStillBound(record, afterUnlink) {
+  if (record.publicationInvalid) return false;
+  try {
+    if (record.copied) return await sameCopiedDestination(record);
+    const expected = record.publication.identity;
+    const file = expected.canonicalPath;
+    if (await fs.realpath(file) !== file) return false;
+    const current = await statOrAbsent(file);
+    if (!current?.isFile() || current.isSymbolicLink() || !sameObject(record.sealed, current)
+        || current.nlink !== (afterUnlink ? 1n : 2n)) return false;
+    const stamp = publicationStamp(file, current);
+    return sameStamp(expected, afterUnlink ? { ...stamp, ctimeNs: expected.ctimeNs } : stamp);
+  } catch { return false; }
+}
+
+function withholdPublication(record, result) {
+  record.publicationInvalid = true;
+  record.safetyHold = Object.freeze({ ...result, publicationUncertain: true });
+  return record.safetyHold;
+}
+
+// The file APIs do not offer a conditional unlink. Hold the original handle
+// across that one operation. Only on a concurrent loss of the saved name do
+// we stream from it to a new, exclusive recovery file. This file is never a
+// verified success or a grant to open, retry or remove anything.
+async function rescueWorkingFile(stage, record, handle) {
+  const file = path.join(stage.directory, 'recovered-' + randomUUID() + '.mkv');
+  let recovery, complete = false;
+  try {
+    if (!await sameDirectory(stage, record)) throw failure('STAGE_CHANGED', 'Recovery directory changed.');
+    recovery = await fs.open(file, 'wx');
+    const buffer = Buffer.allocUnsafe(COPY_VERIFY_BYTES);
+    let remaining = record.sealed.size;
+    while (remaining > 0n) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, Number(remaining)), null);
+      if (!bytesRead) throw failure('STAGE_CHANGED', 'Recovery input ended early.');
+      let offset = 0;
+      while (offset < bytesRead) {
+        const { bytesWritten } = await recovery.write(buffer, offset, bytesRead - offset);
+        if (!bytesWritten) throw failure('RECOVERY_WRITE_FAILED', 'Recovery storage stopped accepting data.');
+        offset += bytesWritten;
+      }
+      remaining -= BigInt(bytesRead);
+    }
+    await recovery.sync();
+    const written = await recovery.stat({ bigint: true });
+    const named = await statOrAbsent(file);
+    complete = regularSingleFile(named) && sameContent(written, named) && written.size === record.sealed.size
+      && await sameDirectory(stage, record);
+  } catch { /* The record below also covers denied access and a full volume. */ }
+  finally { if (recovery) await recovery.close().catch(() => { complete = false; }); }
+  return withholdPublication(record, {
+    retained: Boolean(recovery), directory: stage.directory, ...(recovery ? { file } : {}),
+    completed: false, validationCurrent: false, recovery: complete ? 'review' : 'incomplete',
+    reason: complete ? 'The saved name changed during cleanup. A recovery copy was written for review.'
+      : 'The saved name changed during cleanup. A complete recovery copy could not be confirmed. Check the output folder.'
+  });
+}
+
+async function releasePublishedStage(stage, record, named) {
+  const hold = () => withholdPublication(record, {
+    ...retained(stage, record.copied
+      ? 'The copied destination changed or became unreadable after verification; the completed staging file was retained.'
+      : 'The saved link or working file changed or became unreadable. The working file was retained for review.'),
+    completed: Boolean(record.validated), validationCurrent: named.nlink === 1n && sameContent(record.sealed, named)
+  });
+  if (record.publicationInvalid) return hold();
+  const handle = await fs.open(stage.file, 'r').catch(() => null);
+  if (!handle) return hold();
+  try {
+    const opened = await handle.stat({ bigint: true });
+    const current = await inspectStageFile(stage, record).catch(() => null);
+    if (!current || !sameContent(named, opened) || !sameContent(opened, current)
+        || (record.copied && (!sameContent(current, record.sealed) || current.nlink !== 1n))
+        || !await destinationStillBound(record, false)) return hold();
+    await fs.unlink(stage.file);
+    if (record.publication.method === 'hard-link') record.ownedPublicationLinkRemoved = true;
+    else record.ownedCopyStageRemoved = true;
+    if (!await destinationStillBound(record, true)) return await rescueWorkingFile(stage, record, handle);
+    return null;
+  } finally { await handle.close(); }
+}
+
 async function cleanupStage(stage, { protectedIdentities = new Set(), requireExactSeal = false } = {}) {
   if (!stage) return { retained: false };
   const record = recordOf(stage);
+  if (record.safetyHold) return record.safetyHold;
   if (record.cleaned) return { retained: false };
   if (!await sameDirectory(stage, record)) return retained(stage, 'The staging directory is missing or replaced; no pathname was removed.');
   const named = await statOrAbsent(stage.file);
@@ -430,14 +517,6 @@ async function cleanupStage(stage, { protectedIdentities = new Set(), requireExa
     if (requireExactSeal && (named.nlink !== 1n || !sameContent(record.sealed, named))) {
       return retained(stage, 'The original muxer stage changed after sealing and was retained.');
     }
-    if (record.copied) {
-      let current = false;
-      try { current = await sameCopiedDestination(record); } catch { /* Retain on an unreadable destination too. */ }
-      if (!current) {
-        return { ...retained(stage, 'The copied destination changed or became unreadable after verification; the completed staging file was retained.'),
-          completed: Boolean(record.validated), validationCurrent: named.nlink === 1n && sameContent(record.sealed, named) };
-      }
-    }
     if (record.validated && !record.published) {
       const validationCurrent = named.nlink === 1n && sameContent(record.sealed, named);
       const reason = validationCurrent
@@ -449,10 +528,12 @@ async function cleanupStage(stage, { protectedIdentities = new Set(), requireExa
       return { ...retained(stage, record.retentionReason), completed: false, sealed: true, validationCurrent: false };
     }
     if (!await sameDirectory(stage, record)) return retained(stage, 'The staging directory changed before cleanup; no pathname was removed.');
-    try {
-      await fs.unlink(stage.file);
-      if (record.publication?.method === 'hard-link') record.ownedPublicationLinkRemoved = true;
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (record.published) {
+      const held = await releasePublishedStage(stage, record, named);
+      if (held) return held;
+    } else {
+      try { await fs.unlink(stage.file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
   }
   if (!await sameDirectory(stage, record)) return retained(stage, 'The staging directory changed before removal; it was retained.');
   try { await fs.rmdir(stage.directory); }

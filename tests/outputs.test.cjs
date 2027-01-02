@@ -72,8 +72,44 @@ for (const method of ['hard-link', 'verified-copy']) {
       await assert.rejects(readPublishedOutputIdentity(stage), { code: 'PUBLISHED_OUTPUT_CHANGED' });
       await assert.rejects(readPublishedOutputIdentity(stage), { code: 'PUBLISHED_OUTPUT_CHANGED' });
       const cleanup = await cleanupStage(stage);
-      assert.equal(cleanup.retained, method === 'verified-copy');
+      assert.equal(cleanup.retained, true);
+      assert.equal(cleanup.publicationUncertain, true);
+      assert.equal((await fs.stat(stage.file)).isFile(), true);
       assert.deepEqual(await fs.readFile(destination), Buffer.alloc(Number(before.size), 90));
+    });
+  }
+}
+
+for (const method of ['hard-link', 'verified-copy']) {
+  for (const fault of ['disappears', 'replaced', 'unreadable', 'removed-during-unlink']) {
+    test(`${method} keeps a recoverable copy if the destination is ${fault} during cleanup`, async t => {
+      const { stage, destination } = await fixture(t);
+      await markStageValidated(stage);
+      assert.equal(await publishOutput(stage, destination, method === 'verified-copy' ? { link: unsupported() } : {}), true);
+      await readPublishedOutputIdentity(stage);
+      if (fault === 'unreadable') {
+        const original = fs.lstat.bind(fs);
+        t.mock.method(fs, 'lstat', async (file, ...args) => {
+          if (file === destination) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+          return original(file, ...args);
+        });
+      } else if (fault === 'removed-during-unlink') {
+        const unlink = fs.unlink.bind(fs);
+        t.mock.method(fs, 'unlink', async file => {
+          if (file === stage.file) await unlink(destination);
+          return unlink(file);
+        });
+      } else {
+        await fs.unlink(destination);
+        if (fault === 'replaced') await fs.writeFile(destination, 'other file', { flag: 'wx' });
+      }
+      const result = await cleanupStage(stage);
+      assert.equal(result.publicationUncertain, true);
+      assert.equal(result.retained, true);
+      assert.equal(await fs.readFile(result.file, 'utf8'), 'validated new media');
+      assert.equal((await cleanupStage(stage)).file, result.file);
+      await assert.rejects(readPublishedOutputIdentity(stage), { code: 'PUBLISHED_OUTPUT_CHANGED' });
+      if (fault === 'replaced') assert.equal(await fs.readFile(destination, 'utf8'), 'other file');
     });
   }
 }

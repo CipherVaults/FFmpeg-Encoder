@@ -2201,7 +2201,7 @@ class EncoderService extends EventEmitter {
         let stage, muxerStage, resolveStageSeal, restorationBytes = 0, checkingAacRestoration = false;
         let ordinaryGuard = null, ordinaryGuardClosureFailure = false, workspaceGuard = null;
         let invocationId;
-        let publishedIdentity;
+        let publishedIdentity, pendingPublication = false;
         let encoderProgress;
         let validatingSource = false;
         let operationTimer;
@@ -2592,6 +2592,12 @@ class EncoderService extends EventEmitter {
           const result = await run(this.ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-show_format', '-show_streams', '-show_chapters',
             ...(entry.remux || entry.hdr || entry.encodePreservation ? ['-show_programs', '-show_stream_groups'] : []),
             '-show_data_hash', 'sha256', '-of', 'json', stage.file], { signal: jobSignal });
+          // ffprobe -v error can return success and parseable JSON alongside
+          // a decoding error. Clipped diagnostics are not clean evidence.
+          if (result.stderr?.trim() || result.stderrCapture?.truncated || result.stdoutCapture?.truncated) {
+            throw Object.assign(fail('OUTPUT_PROBE_INCOMPLETE', 'The output check reported an error or incomplete data. No file was saved.'),
+              boundedToolStderr(result));
+          }
           const outputProbe = parseProbeJson(result.stdout, 'Output validation');
           const marker = classifyMarker(outputProbe);
           if (marker.kind !== 'generated' || marker.outputId !== entry.outputId) throw fail('INVALID_PROVENANCE', 'The completed output does not contain its expected application marker and output ID.');
@@ -2611,8 +2617,6 @@ class EncoderService extends EventEmitter {
             if (aacCarrier) aacRangeProof = await verifyAacPacketRangeStage(entry.aacPacketRange, aacCarrier,
               { stage, maxBytes: AAC_PACKET_RANGE_SOURCE_LIMIT.maxSourceBytes, signal: jobSignal, verifyVideo: true });
             if (chapterCarrier) {
-              if (result.stderr?.trim() || result.stderrCapture?.truncated)
-                throw fail('ENCODE_CHAPTER_STAGE', 'The exact saved chapter probe reported errors.');
               chapterProof = await verifyChapterRangeStage(entry.chapterRange, chapterCarrier,
                 { stage, rawChapters: result.stdout, signal: jobSignal });
             }
@@ -2834,30 +2838,28 @@ class EncoderService extends EventEmitter {
               : workspaceGuard ? { onProgress() {} } : {}) });
           await this.recordIncident({ stage: 'publication', reason: published ? 'OUTPUT_PUBLISHED' : 'OUTPUT_COLLISION', fileId: item.id,
             severity: !published || assessment.kind === 'ctime-only' ? 'warning' : 'info', context: { destination: entry.destination, published, sourceAssessment: assessment } });
-          item.status = published ? 'success' : 'skipped';
+          // Saving is in progress until the verified name survives cleanup.
+          // Other workspace snapshots can be requested at any await below.
+          pendingPublication = published;
+          if (!published) item.status = 'skipped';
           if (published && checkedTiming) item.timing = checkedTiming;
           if (!published && entry.subRipRange) delete item.subtitleChanges;
           if (!published && entry.aacPacketRange) delete item.aacRangeEdges;
           if (!published && entry.chapterRange) delete item.chapterRangeInfo;
-          item.outcome = published ? item.warnings?.length ? 'saved-with-warning' : 'saved' : 'destination-collision';
-          item.outputDisposition = { kind: published ? 'published' : 'retained-completed', published, ...(published ? { file: entry.destination } : {}) };
-          item.reason = published ? item.warnings?.length ? 'Output saved. ' + item.warnings.map(warning => warning.message).join(' ') : '' : 'Another output won the publication race.';
+          if (!published) {
+            item.outcome = 'destination-collision';
+            item.outputDisposition = { kind: 'retained-completed', published: false };
+            item.reason = 'Another output won the publication race.';
+          }
           if (published) {
             try {
               publishedIdentity = await readPublishedOutputIdentity(stage);
-              const verifiedBytes = Number(publishedIdentity.size);
-              if (Number.isSafeInteger(verifiedBytes) && verifiedBytes > 0) item.outputDisposition.bytes = verifiedBytes;
               await this.provenanceJournal.recordPublished(entry.outputId, publishedIdentity);
             }
             catch (error) {
-              item.reason = entry.vendor ? 'Output saved; provenance bookkeeping remains pending.'
-                : [item.reason, 'Output saved; provenance bookkeeping remains pending. ' + error.message].filter(Boolean).join(' ');
+              if (publishedIdentity) item.bookkeepingPending = true;
               if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_BOOKKEEPING_PENDING', severity: 'warning',
                 fileId: item.id, context: { nativePrivate: vendorRefusal(error).nativePrivate } });
-              if (this.outputAccess && !publishedIdentity) {
-                item.outputAccessWarning = entry.vendor ? 'Output saved, but its open/reveal action could not be bound safely.'
-                  : 'Output saved, but its open/reveal action could not be bound safely: ' + error.message;
-              }
             }
           }
         } catch (error) {
@@ -2894,9 +2896,6 @@ class EncoderService extends EventEmitter {
             stoppedByFailure = true; this.state.error = item.reason; break;
           }
         } finally {
-          if (entry.subRipRange && item.outputDisposition?.published !== true) delete item.subtitleChanges;
-          if (entry.aacPacketRange && item.outputDisposition?.published !== true) delete item.aacRangeEdges;
-          if (entry.chapterRange && item.outputDisposition?.published !== true) delete item.chapterRangeInfo;
           if (ordinaryGuard) {
             try { await ordinaryGuard.close(); }
             catch (error) { ordinaryGuardClosureFailure = true; stoppedByFailure = true;
@@ -2912,20 +2911,6 @@ class EncoderService extends EventEmitter {
             catch (error) { item.evidenceWarning = 'Encoder telemetry handles could not be closed: ' + error.message; }
           }
           let cleanup;
-          if (muxerStage) {
-            try {
-              if (item.outputDisposition?.published === true) {
-                const baseline = await cleanupStage(muxerStage, { protectedIdentities: this.plan.reservedIdentities, requireExactSeal: true });
-                if (baseline.retained) item.muxerStageCleanup = baseline;
-              } else {
-                item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
-                  reason: 'The original muxer output was retained because the restored stage did not finish publication.' };
-              }
-            } catch (error) {
-              item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
-                reason: 'The original muxer output could not be verified for cleanup.' };
-            }
-          }
           try {
             cleanup = checkingAacRestoration
               ? { retained: true, directory: stage.directory, file: stage.file, reason: 'AAC restoration did not finish. The closed stage was retained.' }
@@ -2941,6 +2926,48 @@ class EncoderService extends EventEmitter {
             if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_ENCODE_FAILED', severity: 'error',
               context: { nativePrivate: vendorRefusal(error).nativePrivate } });
           }
+          let savedIdentity;
+          if (pendingPublication) {
+            if (publishedIdentity && cleanup && !cleanup.publicationUncertain) {
+              try { savedIdentity = await readPublishedOutputIdentity(stage, { afterCleanup: true }); }
+              catch { /* A past receipt cannot confirm what is now at the saved name. */ }
+            }
+            if (!savedIdentity) {
+              item.status = 'failed';
+              item.reasonCode = 'PUBLICATION_UNCERTAIN';
+              item.outcome = 'publication-uncertain';
+              item.outputDisposition = { published: null };
+              item.reason = 'The saved file could not be confirmed. Check the output folder before retrying.'
+                + (cleanup?.reason ? ' ' + cleanup.reason : '');
+              delete item.timing;
+            } else {
+              const bytes = Number(savedIdentity.size);
+              item.status = 'success';
+              item.outputDisposition = { kind: 'published', published: true, file: entry.destination,
+                ...(Number.isSafeInteger(bytes) && bytes > 0 ? { bytes } : {}) };
+              item.reason = [item.warnings?.length && 'Output saved. ' + item.warnings.map(warning => warning.message).join(' '),
+                item.bookkeepingPending && 'Output saved; provenance bookkeeping remains pending.',
+                cleanup.retained && 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');
+              item.outcome = item.reason ? 'saved-with-warning' : 'saved';
+            }
+          }
+          if (entry.subRipRange && !savedIdentity) delete item.subtitleChanges;
+          if (entry.aacPacketRange && !savedIdentity) delete item.aacRangeEdges;
+          if (entry.chapterRange && !savedIdentity) delete item.chapterRangeInfo;
+          if (muxerStage) {
+            try {
+              if (savedIdentity) {
+                const baseline = await cleanupStage(muxerStage, { protectedIdentities: this.plan.reservedIdentities, requireExactSeal: true });
+                if (baseline.retained) item.muxerStageCleanup = baseline;
+              } else {
+                item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
+                  reason: 'The original muxer output was retained because the restored stage did not finish publication.' };
+              }
+            } catch (error) {
+              item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
+                reason: 'The original muxer output could not be verified for cleanup.' };
+            }
+          }
           if (item.outputDisposition && item.outputDisposition.published !== true) {
             // Validation describes the earlier bound bytes, not whichever file
             // now occupies a pathname. Reconcile even when cleanup found no file
@@ -2955,11 +2982,11 @@ class EncoderService extends EventEmitter {
               ? { kind: 'publication-uncertain', published: null, validationCurrent: false, file: entry.destination, stage: staged }
               : staged;
           }
-          if (!ordinaryGuardClosureFailure && this.outputAccess && item.outputDisposition?.published === true && publishedIdentity && cleanup?.retained === false) {
+          if (!ordinaryGuardClosureFailure && this.outputAccess && savedIdentity && cleanup?.retained === false) {
             try {
-              const current = await readPublishedOutputIdentity(stage, { afterCleanup: true });
-              item.outputAccess = await this.outputAccess.issue({ file: current.canonicalPath, identity: current });
+              item.outputAccess = await this.outputAccess.issue({ file: savedIdentity.canonicalPath, identity: savedIdentity });
             } catch (error) {
+              item.outcome = 'saved-with-warning';
               item.outputAccessWarning = entry.vendor ? 'Output saved, but its open/reveal action could not be bound safely.'
                 : 'Output saved, but its open/reveal action could not be bound safely: ' + error.message;
               if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_OUTPUT_ACTION_UNAVAILABLE', severity: 'warning',

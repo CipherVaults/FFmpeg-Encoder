@@ -21,6 +21,7 @@ const { REGULAR_WINDOWS_PAIR } = require('../src/regular-windows-runtime.cjs');
 const productionCatalog = fs.readFileSync(candidateCatalog, 'utf8');
 const currentPolicy = getResolvePolicyIdentity(productionCatalog);
 const productionPins = getResolvePins(productionCatalog);
+const previousPins = require('./fixtures/resolve-v2-producers.json');
 const loader = require('../src/encode-preservation-catalog.cjs');
 
 async function fixture(t, mutateStage = () => {}, useStockScope = false) {
@@ -40,9 +41,11 @@ async function fixture(t, mutateStage = () => {}, useStockScope = false) {
   const asar = await import(pathToFileURL(createRequire(packagerPath).resolve('@electron/asar')).href);
   await fsp.mkdir(resourcesPath);
   // Preserve the exact earlier input. The current Beta 3 manifest is a different producer.
-  const raw = await fsp.readFile(path.join(__dirname, 'fixtures', 'resolve-alpha1-manifest.json'));
+  const raw = await fsp.readFile(useStockScope ? path.join(regularSource, 'package.json')
+    : path.join(__dirname, 'fixtures', 'resolve-alpha1-manifest.json'));
   const approvedHash = expectedPackagedManifest(raw, packager.defaultSanitizePackageJson);
-  assert.equal(sha(raw), productionPins['package.json'], 'The original alpha manifest still matches the sealed raw pin.');
+  assert.equal(sha(raw), (useStockScope ? productionPins : previousPins)['package.json'],
+    'Each raw manifest matches the corresponding reviewed pin.');
   assert.notEqual(sha(raw), sha(approvedHash), 'Portable sanitizer preserves an intentional raw-byte difference.');
 
   // Exercise the stock member scope without borrowing mutable live producer bytes.
@@ -128,11 +131,14 @@ test('tampered and de-sanitized package metadata are independently refused', asy
   }
 });
 
-test('current catalog keeps both Resolve gates closed while the reviewed raw producers differ', () => {
+test('the reviewed loose Beta 3 policy leaves the previous policy and the package gate closed', () => {
   assert.match(productionCatalog, /const RESOLVE_PACKAGED_APPROVAL = null;/);
   assert(!productionCatalog.includes('process.env'));
-  assert.equal(verifySourceCatalogSeals(productionPins, regularSource), false);
-  assert.deepEqual(loader.loadResolveEncodePolicies(), []);
+  assert.equal(verifySourceCatalogSeals(previousPins, regularSource), false);
+  assert.equal(verifySourceCatalogSeals(productionPins, regularSource), true);
+  assert.equal(loader.loadResolveEncodePolicies().length, 1);
+  assert.equal(currentPolicy, loader.RESOLVE_ENCODE_PRESERVATION_POLICY_ID);
+  assert.throws(() => getResolvePolicyIdentity(productionCatalog.replace('resolve-color-v3:', 'resolve-color-v2:')));
   assert.deepEqual(loader.loadEncodePreservationPolicies(), []);
 });
 test('read-only inspector independently checks the portable report and every real ASAR member', async t => {
@@ -154,7 +160,8 @@ test('read-only inspector independently checks the portable report and every rea
   await fsp.mkdir(path.dirname(archive), { recursive: true });
   const raw = await fsp.readFile(path.join(regularSource, 'package.json'));
   assert.equal(JSON.parse(raw).version, '0.7.0-beta.3');
-  assert.notEqual(sha(raw), productionPins['package.json'], 'The older Resolve seal must stay closed for Beta 3.');
+  assert.notEqual(sha(raw), previousPins['package.json'], 'The older Resolve seal must stay closed for Beta 3.');
+  assert.equal(sha(raw), productionPins['package.json']);
   const names = ['main.js','preload.js','package.json','ui/index.html','ui/renderer.js','ui/styles.css',
     'ui/locale.js','ui/locale-catalog.js','ui/desktop.js','ui/desktop.css','assets/app-icon/app-icon.ico','assets/app-icon/app-icon-256.png',
     'assets/app-icon/app-icon.svg','assets/app-icon/LICENSE.txt','assets/app-icon/PROVENANCE.md'];
@@ -220,8 +227,9 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
       'const RESOLVE_PRODUCERS = Object.freeze(' + JSON.stringify(fixtureSource.pins) + ');');
     assert.notEqual(source, productionCatalog);
   }
-  if (approval) source = source.replace('const RESOLVE_PACKAGED_APPROVAL = null;',
-    'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval) + ';');
+  const slot = /^const RESOLVE_PACKAGED_APPROVAL = (?:null|Object\.freeze\(\{[^\n]*\}\));\r?$/m;
+  assert.match(source, slot);
+  source = source.replace(slot, 'const RESOLVE_PACKAGED_APPROVAL = ' + JSON.stringify(approval ?? null) + ';');
   const processSnapshot = { type:'browser', platform:'win32', arch:'x64',
     resourcesPath:path.dirname(archive), versions:{ electron:'44.7.0' }, ...host };
   vm.compileFunction(source, ['require','module','exports','process'], { filename:candidateCatalog })(
@@ -239,14 +247,14 @@ function catalogInPackagedMain({ approval, app, archive, originalFs = fs, virtua
   return module.exports.loadResolveEncodePolicies();
 }
 
-test('stock loader binds 54 fixture producers and requires separate ASAR approval', async t => {
+test('stock loader binds 110 fixture producers and requires separate ASAR approval', async t => {
   const f = await fixture(t, () => {}, true);
-  assert.equal(Object.keys(f.args.sourcePins).length,54);
+  assert.equal(Object.keys(f.args.sourcePins).length,110);
   assert.equal(catalogInPackagedMain(f).length,0);
   const approved = { ...f, approval:f.args.approval };
   const rows = catalogInPackagedMain(approved);
   assert.equal(rows.length,1);
-  assert.equal(rows[0].evidenceIds.length,11);
+  assert.equal(rows[0].evidenceIds.length,12);
   assert.equal(catalogInPackagedMain({ ...approved, fixtureSource: null }).length, 0,
     'Fixture approval cannot enable the live catalog.');
   assert.equal(rows[0].evidenceIds.at(-1),'resolve-packaged:sha256:' + f.args.approval.packagedEvidenceSha256);
@@ -256,13 +264,13 @@ test('stock loader binds 54 fixture producers and requires separate ASAR approva
   assert.equal(catalogInPackagedMain({...approved,missingReader:true}).length,0);
   const loose = catalogInPackagedMain({...approved,app:{isPackaged:false}});
   assert.equal(loose.length, 1);
-  assert.equal(loose[0].evidenceIds.length, 10);
+  assert.equal(loose[0].evidenceIds.length, 11);
   assert.deepEqual(loose[0].evidenceIds, rows[0].evidenceIds.slice(0, -1));
   assert.equal(catalogInPackagedMain({...approved,approval:{ ...f.args.approval, packagedReaderSha256:'0'.repeat(64) }}).length,0);
 });
 
-test('stock fixture rejects either tampered locale or wrapped reader and rejects noncanonical member names', async t => {
-  for (const name of [locale,localeCatalog,reader]) {
+test('stock fixture rejects tampered locale, desktop controls or wrapped reader and rejects noncanonical member names', async t => {
+  for (const name of [locale,localeCatalog,'ui/desktop.js','ui/desktop.css',reader]) {
     const f = await fixture(t, async stage => {
       const file = path.join(stage,name);
       const bytes = await fsp.readFile(file); bytes[0] ^= 1;

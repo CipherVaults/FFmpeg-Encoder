@@ -30,11 +30,23 @@ async function readCatalog() {
   return { catalog, declaration: declaration[0], pins: JSON.parse(declaration[1]) };
 }
 
-test('the live Windows Resolve Encode row stays suspended while loose producers differ', async () => {
+test('only the reviewed regular Windows Beta 3 Resolve row matches this loose checkout', async () => {
   const { pins } = await readCatalog();
-  assert.equal(Object.keys(pins).length, 54);
-  assert.equal(verifySourceCatalogSeals(pins), false);
-  assert.deepEqual(loadResolveEncodePolicies(), []);
+  const previous = require('./fixtures/resolve-v2-producers.json');
+  assert.equal(Object.keys(previous).length, 54);
+  assert.equal(verifySourceCatalogSeals(previous), false);
+  assert.equal(Object.keys(pins).length, 110);
+  for (const name of [...Object.keys(previous), 'ui/desktop.js', 'ui/desktop.css', 'src/remux-native-isobmff.cjs'])
+    assert(Object.hasOwn(pins, name), name);
+  assert.equal(verifySourceCatalogSeals(pins), true);
+  const rows = loadResolveEncodePolicies();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, 'regular-windows-resolve-hvc1-linked-timecode-v1');
+  assert.equal(rows[0].sourceClass, require('../src/encode-resolve-color.cjs').RESOLVE_SOURCE_CLASS);
+  assert.equal(rows[0].runtimeIdentity, require('../src/regular-windows-runtime.cjs').REGULAR_WINDOWS_PAIR);
+  assert.equal(rows[0].evidenceIds.at(-1), 'resolve-beta3-review:sha256:3b63bdf975281b007e8aae1ee212af297b48ed626cba78db482037bbef7d0bc4');
+  assert.equal(RESOLVE_ENCODE_PRESERVATION_POLICY_ID, 'regular-windows-9.1-resolve-color-v3:beta3-sha256:'
+    + rows[0].evidenceIds.at(-1).split(':').at(-1));
 });
 
 test('the Windows Resolve Encode loader accepts a complete loose fixture and refuses producer drift', async t => {
@@ -61,8 +73,8 @@ test('the Windows Resolve Encode loader accepts a complete loose fixture and ref
   const policies = loaded.exports.loadResolveEncodePolicies();
   assert.equal(policies.length, 1);
   assert.equal(policies[0].runtimeIdentity, REGULAR_WINDOWS_PAIR);
-  assert.equal(policies[0].evidenceIds.length, 10);
-  assert.equal(policies[0].evidenceIds.at(-1), 'resolve-accessible-panel-source-review:sha256:2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25');
+  assert.equal(policies[0].evidenceIds.length, 11);
+  assert.equal(policies[0].evidenceIds.at(-2), 'resolve-accessible-panel-source-review:sha256:2b3e2bfca863ca73f6ef682f74d0deca006a91f4d52832b104b841d997196e25');
   assert.doesNotThrow(() => new EncodePreservationOperations({
     runtimeIdentity: REGULAR_WINDOWS_PAIR, policyIdentity: RESOLVE_ENCODE_PRESERVATION_POLICY_ID, policies,
   }));

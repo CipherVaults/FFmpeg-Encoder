@@ -148,7 +148,10 @@ class EncodePreservationOperations {
     const source = describeEncodePreservationSource(probe);
     if (!source) return null;
     const resolve = source.sourceClass === RESOLVE_SOURCE_CLASS;
-    if (resolve && !this.#policies.some(policy => policy.sourceClass === source.sourceClass)) return null;
+    // Recognizing a source does not make a track-loss decision actionable.
+    // Decline before offering settings, collecting consent or preparing a job.
+    if (!this.#policies.some(policy => policy.sourceClass === source.sourceClass))
+      fail('TIMECODE_UNAVAILABLE', 'This conversion cannot keep the timecode track and its editing link. The file was left out.');
     const encoder = resolve ? 'H264 CPU / slower / CRF24' : 'H265 CPU / slow / CRF25';
     return { ...structuredClone(source), applicable: ordinary(request) && supportedSettings(settings, source.sourceClass),
       notice: 'This explicit route requires Full, Keep Source, SDR preservation, Matroska, copied audio and ' + encoder + ' with no recipe. No settings are changed automatically.' };

@@ -223,3 +223,23 @@ test('the Activity list bounds old sessions and projects neither unsafe sums nor
   recent[0].counts.success = 0;
   assert.equal(batches.at(-1).context.counts.success, 2);
 });
+
+test('both Encode and Remux remember named timecode omission without losing the Resolve color notice', async () => {
+  for (const operation of ['encode', 'remux']) {
+    const events = [], batchId = randomUUID(), sessionId = randomUUID();
+    const record = async event => { events.push({ ...event, sessionId, at: 123 }); return { persisted: true }; };
+    const journal = { batchResultEvents: async () => ({ events, status: {} }) };
+    const writer = new BatchResultHistory(journal);
+    const id = randomUUID();
+    const warnings = operation === 'encode'
+      ? [{ code: 'TIMED_TIMECODE_TRACK_OMITTED' }, { code: 'RESOLVE_BT709_LABELS_APPLIED' }]
+      : [{ code: 'REMUX_LINKED_TIMECODE_OMITTED' }];
+    await writer.started(record, { batchId, operation, selectedCount: 1 });
+    await writer.finished(record, { batchId, operation, selected: new Set([id]), phase: 'completed', elapsedSeconds: 1,
+      items: [{ id, name: 'Export.mov', status: 'success', warnings, outputDisposition: { published: true, bytes: 130 } }] });
+    const { result } = await new BatchResultHistory(journal).read({ batchId });
+    assert.equal(result.reviewCount, 1);
+    assert.equal(result.rows[0].outcome, 'saved-with-warning');
+    assert.deepEqual(result.rows[0].notices, operation === 'encode' ? ['timecode', 'color-labels'] : ['timecode']);
+  }
+});

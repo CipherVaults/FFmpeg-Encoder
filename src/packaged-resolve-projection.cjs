@@ -6,7 +6,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 
 const SHA256 = /^[a-f0-9]{64}$/;
-const MEMBER = /^(?:src\/[a-z0-9-]+\.cjs|ui\/(?:renderer\.js|index\.html|styles\.css)|main\.js|preload\.js|package\.json)(?![\s\S])/;
+const MEMBER = /^(?:src\/[a-z0-9-]+\.cjs|ui\/(?:renderer\.js|index\.html|styles\.css|desktop\.js|desktop\.css)|main\.js|preload\.js|package\.json)(?![\s\S])/;
 const LOCALE_FILES = ['ui/locale.js', 'ui/locale-catalog.js'];
 const READER = 'src/packaged-resolve-projection.cjs';
 const ELECTRON_VERSION = '44.7.0';

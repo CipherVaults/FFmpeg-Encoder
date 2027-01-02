@@ -271,6 +271,18 @@ An isolated Windows restart compared three batches. The Encode batch showed 23.1
 
 The initial list controls failed as expected. The first affected run then passed 262 checks. Fourteen of 413 in a wider run still expected decimal points for comma locales. The updated exact language checks and their related workbench and history tests passed 218 cases. Seven inventory checks passed separately. Local receipts include `history-list-control`, `results-panel1`, `history-final2`, `history-locales3`, `history-pins`, `recover-view1` and both `history-layout` walks.
 
+## Resolve export and saved warnings
+
+[The preceding Activity checks passed on both hosted systems](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53259262518). Windows now checks for a matching preservation policy before it asks someone to remove a timecode track. An unsupported AV1 input previously offered an impossible choice. A missing match leaves the file out. The historical AV1 and HDR policies remain suspended.
+
+The reviewed local path covers only an SDR HEVC Main 8-bit HVC1 1080p30 export with the required container color declaration, linked timecode and stereo AAC at 48 kHz. It requires Full, Keep source, H.264 CPU slower at CRF 24 and copied audio to Matroska. An explicit per-file decision omits the timed track and its editing link. The original stays intact. The existing format, metadata, duration, identity and verification limits remain in force.
+
+The controlled study refused admission before approval, invalidated the previous decision and Start on revocation, and verified that a fresh decision yielded the displayed arguments. The Windows app also exercised both directions, saved the output, closed and reopened its isolated profile. Independent media checks verified the link and color declaration, 240 decoded pictures, all 376 AAC packets and 384,000 identical decoded samples per channel. The largest timestamp difference was one third of a millisecond. The earlier saved record lost the precise timecode warning. Results and saved activity now report both the omitted track and BT.709 labels. A startup hardware check no longer claims an Encode is running.
+
+Local proof `resolve-maintenance.json` (SHA-256 `90d70678393b16150c023e0a55d7ea5d6602acb1f7aa265a606ae552b594f20f`) covers the reviewed transition from 54 producers to 110, including both desktop files. The follow-up `resolve-ui-maintenance.json` (SHA-256 `3b63bdf975281b007e8aae1ee212af297b48ed626cba78db482037bbef7d0bc4`) binds the three interface edits after the live restart. The final decision walk checked approve, undo and reapprove with no Start. Exact-byte checks correctly suspended the earlier row after those edits. Separate packaged verification is still required.
+
+The first mixed run passed 240 of 242 tests. Two historical AV1 fixtures expected live activation on newer source. They now use isolated fixture manifests and independently verify suspension of the actual application. The first interface check exposed a DOM fixture incompatibility. The corrected interface, history and language run passed 220 tests. The policy and service run passed 79. The first inventory check still expected an older desktop allowlist. All seven passed after checking both previous and new identities. The Windows package reader is outside the inert Linux file list.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

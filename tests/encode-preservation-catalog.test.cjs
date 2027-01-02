@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { ENCODE_PRESERVATION_PRODUCER_PATHS } = require('../src/encode-preservation-producers.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const parent = path.join(ROOT, 'artifacts/v0.7/p-completion-2026-10-23/qualification-maintenance-fixtures/full-activation');
@@ -12,11 +12,26 @@ function fixture() {
   for (const file of [...ENCODE_PRESERVATION_PRODUCER_PATHS, 'src/encode-preservation-catalog.cjs']) {
     const target = path.join(root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(ROOT, file), target, fs.constants.COPYFILE_EXCL);
   }
+  // Exercise the original decision on isolated bytes. Its historical seal
+  // belongs to an earlier runtime and must stay closed on the live tree.
+  const file = path.join(root, 'src/encode-preservation-catalog.cjs');
+  const source = fs.readFileSync(file, 'utf8');
+  const manifest = /const PRODUCERS = Object\.freeze\(\{[\s\S]*?\n\}\);/;
+  assert.match(source, manifest);
+  const fixturePins = Object.fromEntries(ENCODE_PRESERVATION_PRODUCER_PATHS.map(name =>
+    [name, createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex')]));
+  fs.writeFileSync(file, source.replace(manifest,
+    'const PRODUCERS = Object.freeze(' + JSON.stringify(fixturePins) + ');'));
   return { root, load: () => {
-    const file = path.join(root, 'src/encode-preservation-catalog.cjs'); delete require.cache[require.resolve(file)]; return require(file);
+    delete require.cache[require.resolve(file)]; return require(file);
   } };
 }
-test('fresh exact source staging activates only the reviewed fixed runtime/source class and immutable report', () => {
+test('the live application never renews the historical AV1 producer policy from new bytes', () => {
+  const catalog = require('../src/encode-preservation-catalog.cjs');
+  assert.deepEqual(catalog.ENCODE_PRESERVATION_POLICIES, []);
+  assert.deepEqual(catalog.loadEncodePreservationPolicies(), []);
+});
+test('an isolated exact producer fixture binds only the fixed runtime, source class and immutable report', () => {
   const h = fixture(), catalog = h.load();
   assert.equal(catalog.ENCODE_PRESERVATION_POLICIES.length, 1);
   const policy = catalog.ENCODE_PRESERVATION_POLICIES[0];

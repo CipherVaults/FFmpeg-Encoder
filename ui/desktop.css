@@ -1301,3 +1301,15 @@
     #settings-nav button[aria-current="page"] { border-color: Highlight; text-decoration: underline; }
   }
 }
+
+/* Keep the named consequence beside the button that approves it. */
+#file-details-dialog .remux-streams { padding-inline: 1.4rem 0; font-size: .95rem; }
+#file-details-dialog .timed-choice {
+  margin-block: .8rem; border: 1px solid var(--border); border-inline-start: .22rem solid var(--warning-accent);
+  padding: .9rem 1rem; border-radius: .25rem;
+}
+#file-details-dialog .timed-choice .hint { margin: 0; color: var(--text); font-size: .96rem; line-height: 1.5; }
+#file-details-dialog .timed-choice button { margin-block-start: .8rem; min-height: 2.5rem; white-space: normal; }
+@media (forced-colors: active) {
+  #file-details-dialog .timed-choice { border-color: CanvasText; }
+}

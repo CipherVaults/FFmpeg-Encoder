@@ -3830,6 +3830,37 @@ test('completed results compare only measured verified Full files at sensible sc
   }
 });
 
+test('saved Activity names a startup check and preparation without claiming a live Encode', async () => {
+  const result = { batchId: '12345678-1234-4234-8234-123456789abd', phase: 'completed', operation: 'encode',
+    at: 1_700_000_000_000, elapsedSeconds: 12, selectedCount: 1,
+    counts: { success: 1, failed: 0, blocked: 0, skipped: 0, cancelled: 0, unprocessed: 0 },
+    rows: [{ id: 'one', name: 'Studio.mp4', status: 'success', outputName: 'Studio.mkv', scope: 'full' }] };
+  const state = (revision, phase, extra = {}) => {
+    const encode = { revision, phase, operation: 'encode', items: [], counts: {}, ...extra };
+    const remux = { revision: 0, phase: 'idle', operation: 'remux', items: [], counts: {} };
+    return { ...encode, workspaces: { encode, remux }, activeOperations: phase === 'idle' ? [] : ['encode'] };
+  };
+  const h = await harness({
+    getSnapshot: async () => state(1, 'checking'),
+    getBatchResultHistory: async () => ({ records: [{ ...result, rows: undefined, firstName: 'Studio.mp4' }], status: { available: true } }),
+    getBatchResult: async () => ({ result, status: { available: true } }),
+  });
+  await h.byId('tab-jobs').click();
+  await h.byId('tab-history').click(); await settle();
+  await h.byId('saved-batches-list').querySelector('button').click(); await settle();
+  const action = h.byId('saved-batch-new');
+  assert.equal(action.disabled, true);
+  assert.equal(action.textContent, 'Checking encoders');
+  for (const [revision, phase, text, extra] of [
+    [2, 'preparing', 'Inspecting files'], [3, 'preparing', 'Applying settings…', { preparation: { updatingSettings: true } }],
+    [4, 'running', 'Encode is running'], [5, 'cancelling', 'Cancelling'], [6, 'idle', 'Choose files for another batch'],
+  ]) {
+    h.update(state(revision, phase, extra));
+    assert.equal(action.textContent, text);
+    assert.equal(action.disabled, phase !== 'idle');
+  }
+});
+
 test('saved Activity reopens a read-only result after restart and starts a real new pick', async () => {
   const archived = {
     batchId: '12345678-1234-4234-8234-123456789abc', operation: 'remux', phase: 'completed',
@@ -3838,7 +3869,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
     rows: [
       { id: 'one', name: 'First.mp4', outputName: 'First.mkv', status: 'success', scope: 'full', originalBytes: 10_000_000, outputBytes: 11_000_000 },
       { id: 'two', name: 'Second.mp4', outputName: 'Second.mkv', status: 'success', elapsedMs: 12123, scope: 'full', originalBytes: 22_000_000, outputBytes: 24_000_000,
-        outcome: 'saved-with-warning', notices: ['audio-shift'], earlierMs: 64 },
+        outcome: 'saved-with-warning', notices: ['audio-shift','timecode'], earlierMs: 64 },
       { id: 'skip', name: 'Skipped.mp4', outputName: '', status: 'skipped', scope: 'full' },
     ],
   };
@@ -3877,7 +3908,7 @@ test('saved Activity reopens a read-only result after restart and starts a real 
   assert.equal(h.byId('saved-batch-original').textContent, '32 MB');
   assert.equal(h.byId('saved-batch-output').textContent, '35 MB');
   assert.equal(h.byId('saved-batch-change').textContent, '3 MB larger · 9.4% growth');
-  assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*00:12.*Audio moved 64 ms earlier/);
+  assert.match(h.byId('saved-batch-files').textContent, /Saved with warning.*00:12.*Audio moved 64 ms earlier.*Timecode track and editing link omitted/);
   assert.match(h.byId('saved-batch-basis').textContent, /2 saved.*1 skipped.*2 comparable full files/);
   assert.match(h.byId('saved-batch-files').textContent, /First\.mp4.*First\.mkv.*10 MB original.*Second\.mp4.*Second\.mkv/);
   assert.equal(h.byId('saved-batch-files').querySelector('button'), null);
@@ -4128,6 +4159,9 @@ test('specialist locale confirms exact 64 ms and named timecode consequences bef
     await inspect(0);
     const timecode = action('encode-preservation-decision');
     assert.ok(consequence(timecode).textContent.includes(messages[beforeTimed]));
+    assert.equal(timecode.textContent, messages['Omit timecode and link for this file']);
+    assert.equal(consequence(timecode).textContent.split(messages[beforeTimed]).length, 2);
+    assert.equal(consequence(timecode).textContent.includes(messages['These effects apply only if the plan includes the omission.']), false);
     const streamLabel = messages['Stream {index}: timed timecode (tmcd) and its linked video relationship'].replace('{index}','2');
     assert.ok(consequence(timecode).textContent.includes(streamLabel));
     assert.ok(bare(consequence(timecode).textContent).includes('matroska'));

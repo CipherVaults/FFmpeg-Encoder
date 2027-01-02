@@ -19,6 +19,7 @@ const uuid = value => typeof value === 'string' && UUID.test(value);
 const invalid = (code, message) => Object.assign(new Error(message), { code });
 const WARNING_KINDS = new Map([
   ['REMUX_AAC_SHIFT_VERIFIED', 'audio-shift'], ['REMUX_LINKED_TIMECODE_OMITTED', 'timecode'],
+  ['TIMED_TIMECODE_TRACK_OMITTED', 'timecode'],
   ['REMUX_MP3_COMPATIBILITY', 'audio-compatibility'], ['SOURCE_CTIME_ONLY', 'source-time'],
   ['RESOLVE_BT709_LABELS_APPLIED', 'color-labels'], ['REMUX_DESCRIPTIVE_METADATA_DIFFERENCE', 'metadata'],
   ['REMUX_SINGLETON_DEFAULT_MARKED', 'default-track'], ['REMUX_OBS_MP4_SINGLETON_AUDIO_DEFAULT', 'default-track'],

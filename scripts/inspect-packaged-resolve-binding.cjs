@@ -22,6 +22,13 @@ function getResolvePins(catalog) {
 }
 
 function getResolvePolicyIdentity(catalog) {
+  if (catalog.includes('const RESOLVE_BETA3_MAINTENANCE')) {
+    const current = /^const RESOLVE_BETA3_MAINTENANCE = '([a-f0-9]{64})';\r?$/m.exec(catalog);
+    assert(current, 'Current Beta 3 Resolve maintenance ID is required.');
+    assert.match(catalog, /^const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9\.1-resolve-color-v3:beta3-sha256:'\r?\n  \+ RESOLVE_BETA3_MAINTENANCE;\r?$/m);
+    return 'regular-windows-9.1-resolve-color-v3:beta3-sha256:' + current[1];
+  }
+  // Read-only audits of the original, separately scoped workbench.
   const maintenance = /^const RESOLVE_ASSEMBLED_MAINTENANCE = '([a-f0-9]{64})';\r?$/m.exec(catalog);
   assert(maintenance, 'Current assembled Resolve maintenance ID is required.');
   assert.match(catalog, /^const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9\.1-resolve-color-v2:workbench-sha256:'\r?\n  \+ RESOLVE_ASSEMBLED_MAINTENANCE;\r?$/m);

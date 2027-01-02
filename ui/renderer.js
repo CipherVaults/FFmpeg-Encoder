@@ -3116,6 +3116,10 @@
       entry.remuxKey = key; entry.remuxBody.replaceChildren(); entry.remuxButtons = [];
       const text = value => typeof value === 'string' ? value : value?.message || value?.reason || value?.label || '';
       const omissionEffectsPrefix = !remux && !omissionInPlan ? t('These effects apply only if the plan includes the omission.') + ' ' : '';
+      const timedChoice = !remux && details.omissionCandidates?.length === 1
+        && details.omissionCandidates[0].reasons?.length === 1
+        && details.omissionCandidates[0].reasons[0] === 'The named timed timecode track and its linked editing/synchronization relationship are omitted from this output by your per-file choice. The original is preserved. Any copied starting-timecode text is not equivalent to the timed track.'
+        ? details.omissionCandidates[0] : null;
       const raw = [details.notice];
       const addText = value => {
         const p = document.createElement('p'); p.className = 'hint'; p.textContent = value; entry.remuxBody.append(p); return p;
@@ -3125,7 +3129,10 @@
       const notice = ownedText(details.notice) || ownedText(details.notice?.replace(/ Stream omission is unavailable in this build\.$/, ''))
         || (route ? t('This explicit route requires Full, Keep Source, SDR preservation, Matroska, copied audio and {settings} with no recipe. No settings are changed automatically.', { settings: isolate(route[1]) }) : '');
       const limits = details.notice?.endsWith(' Stream omission is unavailable in this build.') && !ownedText(details.notice) ? t('Stream omission is unavailable in this build.') : '';
-      addText([t('Full'), isolate(details.target), t(states[details.status] || 'Reviewing preservation')].join(' · ') + '. ' + [notice, limits].filter(Boolean).join(' '));
+      // The named choice below already explains the target and the loss.
+      // Preserve a prerequisite hint when the current settings cannot offer it.
+      if (!timedChoice || !route || limits)
+        addText([t('Full'), isolate(details.target), t(states[details.status] || 'Reviewing preservation')].join(' · ') + '. ' + [notice, limits].filter(Boolean).join(' '));
       const streams = document.createElement('ul'); streams.className = 'remux-streams';
       const actions = {
         'preserve-copy': 'Preserve by stream copy',
@@ -3135,10 +3142,12 @@
       };
       for (const stream of details.streams || []) {
         const li = document.createElement('li');
-        li.textContent = streamName(stream) + ' · ' + (Object.hasOwn(actions, stream.action) ? t(actions[stream.action]) : t('Reviewing preservation'));
+        const named = timedChoice && stream.streamIndex === timedChoice.streamIndex;
+        const action = named && stream.action === 'blocked' ? 'Review timecode' : actions[stream.action];
+        li.textContent = streamName(stream) + ' · ' + (Object.hasOwn(actions, stream.action) ? t(action) : t('Reviewing preservation'));
         const evidence = [...(stream.reasons || []), ...(stream.representations || [])].map(text).filter(Boolean);
         raw.push(stream.label, ...evidence);
-        const notes = evidence.map(ownedText).filter(Boolean);
+        const notes = evidence.filter(reason => !named || reason !== timedChoice.reasons[0]).map(ownedText).filter(Boolean);
         if (notes.length) {
           const p = document.createElement('p'); p.className = 'hint';
           const prefix = stream.action === 'explicitly-omitted' || stream.action === 'blocked' ? omissionEffectsPrefix : '';
@@ -3190,18 +3199,25 @@
         const originalReasons = (candidate.reasons || []).map(text).filter(Boolean);
         raw.push(candidate.label, ...originalReasons);
         const reasons = originalReasons.map(reason => {
-          if (!remux && !omissionInPlan && reason === 'The named timed timecode track and its linked editing/synchronization relationship are omitted from this output by your per-file choice. The original is preserved. Any copied starting-timecode text is not equivalent to the timed track.') {
+          if (candidate === timedChoice && !omissionInPlan) {
             return t('If you approve, the output omits the named timed timecode track and its linked editing or synchronization relationship. The original is preserved. Any copied starting-timecode text is not equivalent to the timed track.');
           }
           return ownedText(reason) || reason;
         });
         const label = streamName(candidate), target = isolate(candidate.target);
         description.id = entry.operationControls.mode.id + '-omission-' + index;
-        description.textContent = [t('{stream} · Target: {target}.', { stream: label, target }), omissionEffectsPrefix + reasons.join(' '), omissionNotice].filter(Boolean).join(' ');
+        const subject = t('{stream} · Target: {target}.', { stream: label, target });
+        if (candidate === timedChoice) {
+          row.className = 'remux-decision timed-choice';
+          description.textContent = [subject, ...reasons, approved && !omissionInPlan ? omissionNotice : ''].filter(Boolean).join(' ');
+        } else {
+          description.textContent = [subject, omissionEffectsPrefix + reasons.join(' '), omissionNotice].filter(Boolean).join(' ');
+        }
         const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle';
         button.dataset.testid = remux ? 'remux-omission' : 'encode-preservation-decision'; button.dataset.decisionId = candidate.id;
         button.textContent = remux ? approved ? t('Restore preservation of this stream') : t('Omit this stream and prepare again')
-          : approved ? t('Require preservation of the timed track and link') : t('Omit this timed track and link; prepare again');
+          : approved ? t('Require preservation of the timed track and link')
+            : candidate === timedChoice ? t('Omit timecode and link for this file') : t('Omit this timed track and link; prepare again');
         button.setAttribute('aria-label', t('{action}: {stream} for {target}', { action: button.textContent, stream: label, target }));
         button.setAttribute('aria-describedby', description.id);
         button.addEventListener('click', async () => {
@@ -4720,7 +4736,7 @@
 
   function savedFileNotes(file) {
     const labels = {
-      timecode: 'Timecode omitted', 'audio-compatibility': 'Check MP3 playback compatibility',
+      timecode: 'Timecode track and editing link omitted', 'audio-compatibility': 'Check MP3 playback compatibility',
       'source-time': 'Source change time changed', 'color-labels': 'BT.709 color labels applied',
       metadata: 'Descriptive metadata changed', 'default-track': 'Default track changed',
       validation: 'Review verification details', open: 'Open the file from its folder',
@@ -4827,8 +4843,10 @@
     const lane = savedBatchResult?.operation;
     const busy = laneBusy(lane);
     byId('saved-batch-new').disabled = busy;
-    byId('saved-batch-new').textContent = busy
-      ? t('{operation} is running', { operation: laneName(lane) }) : t('Choose files for another batch');
+    const live = aggregateSnapshot?.workspaces?.[lane];
+    byId('saved-batch-new').textContent = !busy ? t('Choose files for another batch')
+      : live && live.phase !== 'running' ? t(stageLabel(live, lane))
+      : t('{operation} is running', { operation: laneName(lane) });
   }
 
   byId('result-recovery-history').addEventListener('click', () => {

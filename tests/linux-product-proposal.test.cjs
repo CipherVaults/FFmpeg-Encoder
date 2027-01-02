@@ -368,6 +368,9 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+   'src/encode-preservation-catalog.cjs': [20013,'2f6a0098aac9c6b4be2e86fd9f62c819836d462fe4d5fa31c9a46a8249f63a23'],
+   'src/encode-preservation.cjs': [18079,'5d0652bd50ea94eb31bcc8cf069d568d1a0aa2f2f619890f4872f23eb19fea23'],
+   'src/source-catalog-seals.cjs': [2762,'ad8615574d13b8c7174492291311338a6545569c7df0b167f1867ef7bef434bd'],
    'src/remux-evidence.cjs': [131300,'4d133e3175846e2f74180d700b798d029f06c5f59d192ad00a312668d20df27c'],
    'src/remux-transport-evidence.cjs': [30981,'ee7defaa8e2c77a52fab00b1a1a4a8f7b56c9714c6d9320f3b874db27730fb81'],
    'src/encode-operation.cjs': [79014,'7fd37a67ecdaa58fd3bf14ed2ba6480b7dca6bc3d772c7250d64a1351bf86725'],
@@ -467,7 +470,8 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    changed++;
   }else if(name==='src/source-catalog-seals.cjs'){
    assert.equal(hash,'87bfdd9f0f72a3d3c124a3f1befc8fe07a26daa727c18ba1c2fd77573c9404e7');
-   const [bytesExpected,shaExpected]=currentWorkbenchSourceDeltas[name];
+   assert.deepEqual(currentWorkbenchSourceDeltas[name],[2737,'aa68184c5290a1481b0b27ba2207a29bcd407b42788fc72cc930f8662dfe7eda']);
+   const [bytesExpected,shaExpected]=betaThreeSources[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
   }else if(regularWindowsSourceDeltas[name]){

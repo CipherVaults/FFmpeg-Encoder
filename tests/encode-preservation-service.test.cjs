@@ -66,13 +66,23 @@ function decisionRequest(service, decisionIds) {
 }
 async function admit(service) { await service.setEncodePreservationDecisions(decisionRequest(service)); return service.snapshot(); }
 
-test('the named functional loss is refused until an exact-set decision; empty runtime catalog stays refused', async t => {
-  const { service, data } = await harness(t, { empty: true }); const s = service.snapshot(), item = s.items[0];
+test('an unqualified runtime never invites a timecode omission it cannot deliver', async t => {
+  const { service, data } = await harness(t, { empty: true });
+  const s = service.snapshot(), item = s.items[0];
+  assert.equal(item.status, 'unsupported'); assert.equal(item.reasonCode, 'TIMECODE_UNAVAILABLE');
+  assert.equal(item.encodePreservation, undefined);
+  assert.equal(service.plan.encodePreservationCandidates.size, 0);
+  assert.throws(() => service.startBatch({ planId: s.planId, fileIds: [item.id] }), { code: 'INVALID_SELECTION' });
+  await assert.rejects(async () => service.setEncodePreservationDecisions(decisionRequest(service, [randomUUID()])),
+    { code: 'ENCODE_PRESERVATION_STALE' });
+  assert.equal(data.encodes, 0); assert.equal(data.observed, 0);
+});
+
+test('a qualified route still refuses the named functional loss until an exact-set decision', async t => {
+  const { service, data } = await harness(t); const s = service.snapshot(), item = s.items[0];
   assert.equal(item.status, 'unsupported'); assert.equal(item.reasonCode, 'ENCODE_PRESERVATION_DECISION_REQUIRED');
   assert.match(item.encodePreservation.omissionCandidates[0].reasons[0], /editing\/synchronization.*original is preserved/i);
   assert.throws(() => service.startBatch({ planId: s.planId, fileIds: [item.id] }), { code: 'INVALID_SELECTION' });
-  await admit(service);
-  assert.equal(service.snapshot().items[0].reasonCode, 'ENCODE_PRESERVATION_QUALIFICATION_REQUIRED');
   assert.equal(data.encodes, 0); assert.equal(data.observed, 0);
 });
 

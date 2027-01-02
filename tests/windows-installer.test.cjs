@@ -60,13 +60,33 @@ test('installer uses one isolated current-user location, preserves state, and re
   assert(script.includes(packageManifest(rows).sha256));
   assert(script.includes(NSIS_ARCHIVE.version) === false);
   assert.match(script, /SetOverwrite off/);
+  assert.match(script, /SetCompressor lzma/);
+  assert.doesNotMatch(script, /SetCompressor \/SOLID/);
   assert.match(script, /StrCmpS \$1 "data" next/);
   assert.match(script, /InstallState" "pending"/);
   assert.match(script, /InstallState" "installed"/);
-  assert.doesNotMatch(script, /\bHKLM\b|RMDir \/r|Delete \/REBOOTOK|File \/r|Exec(?:Wait)? /i);
+  assert.doesNotMatch(script, /\bHKLM\b|RMDir \/r|Delete \/REBOOTOK|File \/r|\bExec |ExecShell|powershell\.exe|cmd\.exe/i);
+  assert.deepEqual(script.split('\r\n').filter(line => /\bExecWait\b/i.test(line)), [
+    '  ExecWait \'"$PLUGINSDIR\\Upgrade.exe" check\' $0',
+    '  ExecWait \'"$PLUGINSDIR\\Upgrade.exe" apply\' $0',
+  ]);
+  assert.match(script, /File \/oname=Upgrade\.exe /);
+  assert.match(script, /IfFileExists "\$INSTDIR\.update\\\*" unfinished/);
+  assert(script.indexOf('ReadRegStr $0 HKCU') < script.indexOf('IfFileExists "$SMPROGRAMS'));
+  assert(script.indexOf('" check\' $0') < script.indexOf('WriteRegStr '));
+  assert.doesNotMatch(script, /uninstall the previous|delete.*\\data\\/i);
+  assert.match(script, /Page custom ShowUpdate/);
+  assert.match(script, /InstallButtonText "&Update"/);
+  assert.match(script, /MB_RETRYCANCEL/);
+  assert.match(script, /already installed\. No changes/);
   assert.match(script, /SetErrorLevel 3/);
   const update = script.slice(script.indexOf('Section "Install"'), script.indexOf('Function un.onInit'));
   assert.equal(update.match(/^  File /gm).length, rows.length);
+  assert(update.indexOf('StrCmp $Upgrading 1 extract') < update.indexOf('WriteRegStr '));
+  assert(update.indexOf('extract:') > update.indexOf('WriteRegDWORD '));
+  assert(update.indexOf('StrCmp $Upgrading 1 update') > update.lastIndexOf('  File '));
+  assert(update.indexOf('StrCmp $Upgrading 1 update') < update.indexOf('CreateShortCut'));
+  assert(update.lastIndexOf('CreateShortCut') < update.indexOf('" apply\' $0'));
   assert(update.indexOf('WriteUninstaller') < update.indexOf('  File '));
   assert(update.lastIndexOf('  File ') < update.indexOf('CreateShortCut'));
   const remove = script.slice(script.indexOf('Section "Uninstall"'));

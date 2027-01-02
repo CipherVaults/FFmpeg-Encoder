@@ -24,5 +24,7 @@ resources/linux-inert-package-plan.json -text
 resources/linux-candidate/** -text
 scripts/build-portable.cjs -text
 scripts/build-windows-installer.cjs -text
+scripts/windows-setup/*.tsv -text
+scripts/windows-setup/*.cs text eol=lf
 scripts/inspect-packaged-resolve-binding.cjs -text
 tests/ui-workbench.test.cjs -text

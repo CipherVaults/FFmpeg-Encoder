@@ -1,0 +1,16 @@
+[
+  {
+    "version": "0.7.0-alpha.1",
+    "product": "FFmpeg Encoder 0.7 Candidate",
+    "payload": "df4ad25b4283bdb79ded1f142cf459ab3b1e8157cc90d624b74456ee91a7a6b0",
+    "uninstaller": "a73754f3037930c4e9fadcd90e44503599ffda7c2cef44f5e8d221a53ba61670",
+    "displayIcon": false
+  },
+  {
+    "version": "0.7.0-beta.2",
+    "product": "FFmpeg Encoder 0.7 Beta 2",
+    "payload": "7eec4ca2b5c4e1644546bb7ab0b953a76f4ef8663c734595523b7e7c3df3c914",
+    "uninstaller": "f91bf3d8e71b6e90c30e25f5d4697357dcd0b2b17f1ddf7099d7dc9a3f51ac23",
+    "displayIcon": true
+  }
+]

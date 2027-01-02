@@ -12,6 +12,10 @@ const { assertOrdinaryPath, readBoundedJson } = require('../src/candidate-runtim
 const { verifyRegularWindowsRuntime } = require('../src/regular-windows-runtime.cjs');
 const { hashFile, packageManifest, inventoryPackage } = require('./build-portable.cjs');
 
+const { pages } = require('./windows-setup/pages.cjs');
+const { upgradeCatalog } = require('./windows-setup/catalog.cjs');
+const { compileUpgrade } = require('./windows-setup/compiler.cjs');
+
 const APP = 'FFmpeg Encoder.exe';
 const VERSION = '0.7.0-beta.3';
 const PRODUCT = 'FFmpeg Encoder 0.7 Beta 3';
@@ -44,6 +48,8 @@ function renderSetup({ rows, stage, out, icon }) {
   const installed = member => '$INSTDIR\\' + member.replaceAll('/', '\\');
   const fields = name => 'HKCU ' + quote(KEY) + ' ' + quote(name);
   const check = (filename, kind, prefix = '') => ['  Push ' + kind, '  Push ' + q(filename), '  Call ' + prefix + 'CheckPath'];
+  const update = pages({ product: PRODUCT, fields, quote, helper: path.join(out, 'Upgrade.exe'),
+    shortcut: ['$PLUGINSDIR\\Current.lnk', installed(APP), '', installed(APP)].map(q).join(' ') });
   const guard = prefix => [
     'Function ' + prefix + 'CheckPath',
     '  Exch $0', '  Exch', '  Exch $1', '  Push $2', '  Push $3',
@@ -59,19 +65,20 @@ function renderSetup({ rows, stage, out, icon }) {
     'Function ' + prefix + 'TakeSetupLock',
     "  System::Call 'kernel32::CreateMutexW(p 0, i 0, w \"Local\\FFmpegEncoder070RegularSetup\") p.r0 ?e'",
     '  Pop $1', '  StrCmp $0 0 denied', '  IntCmp $1 183 denied',
-    '  Return', '  denied:', '  SetErrorLevel 2', '  Abort', 'FunctionEnd',
+    '  Return', '  denied:', '  SetErrorLevel 2',
+    '  MessageBox MB_OK|MB_ICONEXCLAMATION "Another Setup window is open. Close it, then try again." /SD IDOK', '  Abort', 'FunctionEnd',
   ];
   const common = prefix => [
     '  SetShellVarContext current', '  SetRegView 64', '  Call ' + prefix + 'TakeSetupLock',
     ...check('$LOCALAPPDATA', 16, prefix), ...check('$LOCALAPPDATA\\Programs', 16, prefix),
-    ...check('$INSTDIR', 16, prefix), ...check('$SMPROGRAMS', 16, prefix), ...check(SHORTCUT, 0, prefix),
+    ...check('$INSTDIR', 16, prefix), ...check('$INSTDIR.update', 16, prefix), ...check('$SMPROGRAMS', 16, prefix), ...check(SHORTCUT, 0, prefix),
   ];
   let parent = null;
   const files = [];
   for (const { path: member } of rows) {
     const directory = path.posix.dirname(member);
     if (parent !== directory) {
-      files.push('  SetOutPath ' + q(directory === '.' ? '$INSTDIR' : installed(directory)), '  IfErrors failed');
+      files.push('  SetOutPath ' + q(directory === '.' ? '$Payload' : '$Payload\\' + directory.replaceAll('/', '\\')), '  IfErrors failed');
       parent = directory;
     }
     files.push('  File ' + quote(path.join(stage, member)), '  IfErrors failed');
@@ -80,18 +87,22 @@ function renderSetup({ rows, stage, out, icon }) {
   return [
     'Unicode true', '!include "LogicLib.nsh"', '!include "x64.nsh"', 'Name ' + quote(PRODUCT), 'OutFile ' + quote(path.join(out, SETUP)),
     'Icon ' + quote(icon), 'UninstallIcon ' + quote(icon),
-    'RequestExecutionLevel user', 'CRCCheck force', 'SetCompressor /SOLID lzma', 'SetCompressorDictSize 16',
+    // Each file is independently compressed so a busy app or a cancelled
+    // update never requires unpacking the full app to read the uninstaller.
+    'RequestExecutionLevel user', 'CRCCheck force', 'SetCompressor lzma', 'SetCompressorDictSize 16',
+    'XPStyle on', 'BrandingText "FFmpeg Encoder for Windows x64"',
     'VIProductVersion 0.7.0.3', 'VIAddVersionKey "ProductName" ' + quote(PRODUCT),
     'VIAddVersionKey "FileVersion" ' + quote(VERSION), 'VIAddVersionKey "ProductVersion" ' + quote(VERSION),
     'VIAddVersionKey "FileDescription" "FFmpeg Encoder 0.7 Beta 3 setup"',
     'VIAddVersionKey "CompanyName" "FFmpeg Encoder project"', 'VIAddVersionKey "LegalCopyright" "See bundled notices"',
-    'InstallDir ' + q(ROOT), 'ShowInstDetails show', 'ShowUninstDetails show',
-    'Page instfiles', 'UninstPage uninstConfirm', 'UninstPage instfiles',
+    'InstallDir ' + q(ROOT), 'ShowInstDetails hide', 'ShowUninstDetails hide',
+    'InstallColors /windows', 'InstProgressFlags smooth',
+    ...update.declarations, 'Page instfiles', 'UninstPage uninstConfirm', 'UninstPage instfiles',
     ...guard(''), ...guard('un.'), ...mutex(''), ...mutex('un.'),
-    'Function .onInit',
+    ...update.functions, 'Function .onInit',
     '  ' + '$' + '{IfNot} ' + '$' + '{RunningX64}', '    SetErrorLevel 2', '    Abort', '  ' + '$' + '{EndIf}',
     '  StrCpy $INSTDIR ' + q(ROOT), ...common(''), ...check('$INSTDIR\\data', 16),
-    '  IfFileExists ' + q(SHORTCUT) + ' occupied',
+    ...update.detect, '  IfFileExists ' + q(SHORTCUT) + ' occupied',
     '  ClearErrors', '  EnumRegValue $0 HKCU ' + quote(KEY) + ' 0',
     '  IfErrors check_root occupied',
     '  check_root:', '  ClearErrors', '  EnumRegKey $0 HKCU ' + quote(KEY) + ' 0',
@@ -104,9 +115,10 @@ function renderSetup({ rows, stage, out, icon }) {
     '  complete:', '  FindClose $0', '  Return',
     '  absent:', '  IntCmp $2 2 done', '  IntCmp $2 3 done', '  Goto occupied', '  done:', '  Return',
     '  occupied:', '  SetErrorLevel 2',
-    '  MessageBox MB_OK|MB_ICONSTOP "Close FFmpeg Encoder and uninstall the previous 0.7 installation first. Setup retains your settings and history." /SD IDOK',
-    '  Abort', 'FunctionEnd',
+    '  MessageBox MB_OK|MB_ICONSTOP "Setup found existing files or an incomplete installation it cannot identify. Check the 0.7 installation folder and Start menu. Keep the data folder in place." /SD IDOK',
+    '  Abort', ...update.check, 'FunctionEnd',
     'Section "Install"',
+    '  StrCmp $Upgrading 1 extract',
     '  SetOverwrite off', '  ClearErrors', '  SetOutPath "$INSTDIR"', '  IfErrors failed',
     '  WriteUninstaller "$INSTDIR\\Uninstall.exe"', '  IfErrors failed',
     '  WriteRegStr ' + fields('InstallLocation') + ' "$INSTDIR"',
@@ -117,18 +129,23 @@ function renderSetup({ rows, stage, out, icon }) {
     '  WriteRegStr ' + fields('DisplayIcon') + ' ' + q(installed(APP) + ',0'),
     '  WriteRegStr ' + fields('UninstallString') + " '$\\\"$INSTDIR\\Uninstall.exe$\\\"'",
     '  WriteRegDWORD ' + fields('NoModify') + ' 1', '  WriteRegDWORD ' + fields('NoRepair') + ' 1',
-    '  IfErrors failed', ...files,
+    '  IfErrors failed', '  extract:', '  SetOverwrite off', '  ClearErrors',
+    '  DetailPrint "Preparing ' + PRODUCT + '..."', '  SetDetailsPrint listonly', ...files,
+    '  SetDetailsPrint both',
+    '  StrCmp $Upgrading 1 update',
     '  SetOutPath "$INSTDIR"', '  IfErrors failed',
     '  CreateShortCut ' + [SHORTCUT, installed(APP), '', installed(APP)].map(q).join(' '), '  IfErrors failed',
     '  WriteRegStr ' + fields('InstallState') + ' "installed"', '  IfErrors failed', '  Goto installed',
-    '  failed:', '  SetErrorLevel 4',
+    ...update.apply, '  failed:', '  StrCmp $Upgrading 1 update_failed', '  SetErrorLevel 4',
     '  MessageBox MB_OK|MB_ICONSTOP "Setup stopped. Use the FFmpeg Encoder uninstaller to remove files from a partial installation. Your data has been retained." /SD IDOK',
-    '  Abort', '  installed:', 'SectionEnd',
+    '  Abort', '  installed:', '  DetailPrint "' + PRODUCT + ' is ready. Open it from the Start menu."', 'SectionEnd',
     'Function un.onInit',
     '  StrCmp $INSTDIR ' + q(ROOT) + ' 0 invalid', ...common('un.'),
+    '  IfFileExists "$INSTDIR.update\\*" unfinished',
     '  ReadRegStr $0 ' + fields('InstallLocation'), '  StrCmp $0 $INSTDIR 0 invalid',
     '  ReadRegStr $0 ' + fields('PayloadSha256'), '  StrCmp $0 ' + quote(manifest.sha256) + ' 0 invalid',
-    '  ReadRegStr $0 ' + fields('InstallState'), '  StrCmp $0 "installed" verify', '  StrCmp $0 "pending" verify',
+    '  ReadRegStr $0 ' + fields('InstallState'), '  StrCmp $0 "installed" verify', '  StrCmp $0 "pending" verify', '  Goto invalid',
+    '  unfinished:', '  MessageBox MB_OK|MB_ICONSTOP "Run the same Setup update again to finish recovery before removing the app." /SD IDOK',
     '  invalid:', '  SetErrorLevel 2', '  Abort', '  verify:',
     ...manifest.directories.flatMap(member => check(installed(member), 16, 'un.')),
     ...[...orderedRemoval, 'Uninstall.exe'].flatMap(member => check(installed(member), 0, 'un.')),
@@ -184,7 +201,8 @@ async function prepareInstaller({ reportFile, reportSha256, correspondingSource,
   const within = path.relative(build, out);
   assert(within === '..' || within.startsWith('..' + path.sep) || path.isAbsolute(within), 'Installer output must be outside the portable build.');
   const script = '\uFEFF' + renderSetup({ rows: report.packageFiles, stage, out, icon });
-  return { report, payload, runtime, source, icon, stage, script, correspondingSource };
+  const catalog = upgradeCatalog({ version: VERSION, product: PRODUCT, rows: report.packageFiles });
+  return { report, payload, runtime, source, icon, stage, script, catalog, correspondingSource };
 }
 
 async function compile({ nsisArchive, out, prepared }) {
@@ -204,6 +222,7 @@ async function compile({ nsisArchive, out, prepared }) {
   const { stdout } = await run(compiler, ['/VERSION'], { ...options, timeout: 10000 });
   assert.equal(stdout.trim().replace(/^v/i, ''), NSIS_ARCHIVE.version);
   const def = path.join(out, 'setup.nsi');
+  const upgrade = await compileUpgrade(out, prepared);
   const result = await run(compiler, ['/NOCONFIG', '/WX', '/V2', def], options);
   await fs.writeFile(path.join(out, 'compiler.log'), result.stdout + result.stderr, { flag: 'wx' });
   assert.deepEqual(await hashFile(nsisArchive), archive, 'NSIS ZIP changed during compilation.');
@@ -211,7 +230,8 @@ async function compile({ nsisArchive, out, prepared }) {
   assert.deepEqual(await inventoryPackage(prepared.stage), prepared.report.packageFiles, 'Portable payload changed during compilation.');
   const setup = await hashFile(path.join(out, SETUP));
   assert(setup.sizeBytes > 1024 * 1024, 'Compiled setup does not include a plausible payload.');
-  return { setup, compiler: compilerPin, nsisArchive: archive };
+  await upgrade.verify();
+  return { setup, compiler: compilerPin, nsisArchive: archive, upgrade: upgrade.receipt };
 }
 
 async function main(argv) {
@@ -227,7 +247,8 @@ async function main(argv) {
   await fs.mkdir(out);
   await fs.writeFile(path.join(out, 'payload.sha256.tsv'), prepared.payload.canonical, { flag: 'wx' });
   await fs.writeFile(path.join(out, 'setup.nsi'), prepared.script, { flag: 'wx' });
-  const receipt = { schema: 1, status: 'setup-plan-only', product: PRODUCT, version: VERSION, setupFile: SETUP,
+  await fs.writeFile(path.join(out, 'releases.tsv'), prepared.catalog, { flag: 'wx' });
+  const receipt = { schema: 2, status: 'setup-plan-only', product: PRODUCT, version: VERSION, setupFile: SETUP,
     commit: prepared.report.git.commit, portableReportSha256: values['report-sha256'], portableZipSha256: prepared.report.zip.sha256,
     manifest: { files: prepared.payload.files, bytes: prepared.payload.bytes, sha256: prepared.payload.sha256 },
     correspondingSource: prepared.source, enginePair: prepared.runtime.manifest.enginePair, nsis: NSIS_ARCHIVE,

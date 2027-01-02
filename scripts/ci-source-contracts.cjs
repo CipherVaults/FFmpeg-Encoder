@@ -33,6 +33,10 @@ const shared = [
   'tests/completed-output-retention.test.cjs',
   'tests/output-access.test.cjs',
   'tests/windows-adapters.test.cjs',
+  // The Windows runner compiles the transaction against temporary fixture
+  // files and fake registration, without installing or launching the app.
+  'tests/windows-installer.test.cjs',
+  'tests/windows-setup-update.test.cjs',
   'tests/windows-ffmpeg-startup.test.cjs',
   'tests/windows-hosted-archive-check.test.cjs',
   'tests/windows-hosted-diagnostics.test.cjs',
@@ -73,6 +77,7 @@ function sourceFiles(relative) {
     .map(entry => path.posix.join(relative, entry.name)).sort();
 }
 const files = ['main.js', 'preload.js', 'scripts/ci-source-contracts.cjs',
+  'scripts/build-windows-installer.cjs', ...sourceFiles('scripts/windows-setup'),
   ...sourceFiles('src'), ...sourceFiles('ui'), ...sourceFiles('linux-blue')];
 console.log(`Node ${process.version}; platform ${process.platform}; syntax files ${files.length}`);
 for (const file of files) run(['--check', file]);

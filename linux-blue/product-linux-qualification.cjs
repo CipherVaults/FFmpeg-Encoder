@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 220074,
-    "sha256": "3de29d56a8a912304720f53bdac3352e6ee83b54a214f4ba3fa48f3719439ee6"
+    "bytes": 223863,
+    "sha256": "08d5dc9ac052962bef60b28cdb90eced9319b8313e6521c9cd20b717e7978ec0"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,
@@ -213,8 +213,8 @@ const SOURCE_PINS = {
     "sha256": "c21b94fb7a27b0617c67c00c39f64283d1dd1e9d0fc857e6c0a3768bf3d97ca6"
   },
   "src/ipc.cjs": {
-    "bytes": 13321,
-    "sha256": "a6a5b780572cc2a3b17f3a5d4c4a397e1a65522d452ff0a286833f411115d2f9"
+    "bytes": 14564,
+    "sha256": "c67bde14974b79a4fc19512a53a7ba29c82b1465d21a9768b8bc1044c0e1694c"
   },
   "src/language-settings.cjs": {
     "bytes": 10063,
@@ -325,8 +325,8 @@ const SOURCE_PINS = {
     "sha256": "a589ce4c8d6cac910549a2378b6dbd407ed92db0f437d68bd8d93961acdd3373"
   },
   "src/operation-draft.cjs": {
-    "bytes": 9030,
-    "sha256": "9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a"
+    "bytes": 10036,
+    "sha256": "cf58d4771a62a7aeffcb07b04816341d63683c03f916573f31f0d41f31398bc5"
   },
   "src/operation-evidence.cjs": {
     "bytes": 69437,
@@ -565,20 +565,20 @@ const SOURCE_PINS = {
     "sha256": "8700b6de13ecf46e49d1b8bd7ac347b04232c86efd9b8a1eee2827d0d3265eb4"
   },
   "ui/index.html": {
-    "bytes": 63429,
-    "sha256": "0cb80a32052383950aed41c0d777f02f53a043bcb377261ffe2f5e01431d8764"
+    "bytes": 64002,
+    "sha256": "5997a56895a7b93acf455fc723b41cd4f881c14030286df94e3bf1e4a839c4f6"
   },
   "ui/locale-catalog.js": {
-    "bytes": 571265,
-    "sha256": "a5cdc5f068a814af7ffc29bdbde234999172789369e515c1c389adf6a1a380d2"
+    "bytes": 574065,
+    "sha256": "2e2f36c27bb14986f824224e7cec8f1c350496c9a430f587ae157dd9ff1cfb85"
   },
   "ui/locale.js": {
     "bytes": 6723,
     "sha256": "2546b5a735dfd70eb43058fca15070fdadd728279783d4509839a2b3e95c93a5"
   },
   "ui/renderer.js": {
-    "bytes": 320180,
-    "sha256": "4ce25435f0d80dccd3b585a07e034a90a3df1d4cc2330dcf44ac4561ffd6fe3f"
+    "bytes": 323041,
+    "sha256": "2023073283824970a6eeb0e3df9106589d186f3a918bb332390153c43bd29e5d"
   },
   "linux-blue/candidate-full-copy-calibration.cjs": {
     "bytes": 27666,
@@ -753,16 +753,16 @@ const SOURCE_PINS = {
     "sha256": "c85a2b894cace7a7c57c67aa8ac041225be9f41fec954122c0a11838abc8a1c2"
   },
   "src/workbench-intake.cjs": {
-    "bytes": 3507,
-    "sha256": "f34756d8aa3496c10bae667f0ff590e50b4fa6bc57a38744f452439bd5a076fd"
+    "bytes": 3796,
+    "sha256": "f9fbe3eb034662dfeb40878a04e5a3d19c8eb8d386f994a0a2441e08718f1282"
   },
   "src/workspace-capacity.cjs": {
     "bytes": 6326,
     "sha256": "2096a0f9485695dc82a10212c40de01b8a1282269416ab30638183a8796b8eb1"
   },
   "src/workspace-coordinator.cjs": {
-    "bytes": 21507,
-    "sha256": "54355982bc954e1886f043d640a356bf935f8cc34121f3ca3a34235eec84e49d"
+    "bytes": 21529,
+    "sha256": "8b22bfbb51281599fa01243ab6a3ad8c4ddb3495a83b1d75ed439fd6bae457d8"
   },
   "src/workspace-storage-monitor.cjs": {
     "bytes": 7169,
@@ -833,12 +833,12 @@ const SOURCE_PINS = {
     "sha256": "32ecd92031caf2115ef58ba0df50a706e61156ef923a2e7fc479c2e7f6ebfd15"
   },
   "ui/desktop.css": {
-    "bytes": 4466,
-    "sha256": "64e7ba4bc21f6cd9cff536b3c3f8b7086b273807c90960c977cff992e1582f86"
+    "bytes": 4719,
+    "sha256": "a7b3c0c98825b119b0eca97d8cafadd9aeb7f882c8f10b7eb9745d57d2e41810"
   },
   "ui/desktop.js": {
-    "bytes": 7307,
-    "sha256": "723781036632463e3aa0e5f451fb0404730f7bdcd600e1c55230ca6a09633a54"
+    "bytes": 8305,
+    "sha256": "7d23cafa0f4299210ee51050a736c91a429cc8da6f381d63d3b2ceeba65f3e99"
   }
 };
 const CLOSED_RECORD = {

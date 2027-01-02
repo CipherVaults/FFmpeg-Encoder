@@ -22,7 +22,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     if (!accepting || drainingPreferences) throw Object.assign(new Error('The application is shutting down.'), { code: 'SHUTTING_DOWN' });
     service.requireIdle(selector);
   }
-  const choose = (role, files = false) => async selector => {
+  const choose = (role, files = false) => async (selector, extension) => {
     requirePickerOpen(selector);
     if (pickingFolder) throw Object.assign(new Error('A file or folder picker is already open.'), { code: 'BUSY' });
     pickingFolder = true;
@@ -53,7 +53,7 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
       }
       step = 'registration';
       requirePickerOpen(selector);
-      const registered = files ? await service.registerInputFiles(selection.filePaths, selector)
+      const registered = files ? await service.registerInputFiles(selection.filePaths, selector, extension)
         : await service.registerFolder(selection.filePaths[0], role, selector);
       await record('REGISTERED', 'registered');
       return registered;
@@ -125,6 +125,20 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     methods['encoder:select-workspace'] = [1, request => service.selectWorkspace(request)];
     if (typeof service.registerInputFiles === 'function') methods['encoder:input-files'] = [1, request => {
       if (request === undefined) throw Object.assign(new Error('Select the workspace for these files.'), { code: 'INVALID_REQUEST' });
+      if (request && typeof request === 'object' && (Object.hasOwn(request, 'extendPlanId') || Object.hasOwn(request, 'extendInputId'))) {
+        const fields = Object.getOwnPropertyDescriptors(request);
+        const plan = Object.hasOwn(fields, 'extendPlanId');
+        const token = fields[plan ? 'extendPlanId' : 'extendInputId'];
+        if (Array.isArray(request) || ![null, Object.prototype].includes(Object.getPrototypeOf(request))
+            || Reflect.ownKeys(fields).length !== (plan ? 2 : 3) || !fields.operation?.enumerable || !token.enumerable
+            || !['encode','remux'].includes(fields.operation.value) || typeof token.value !== 'string'
+            || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token.value)
+            || (!plan && (!fields.includeSubfolders?.enumerable || typeof fields.includeSubfolders.value !== 'boolean'))) {
+          throw Object.assign(new Error('Choose the current batch before adding files.'), { code: 'INVALID_REQUEST' });
+        }
+        return choose('input', true)({ operation: fields.operation.value }, plan ? token.value
+          : { inputId: token.value, operation: fields.operation.value, recursive: fields.includeSubfolders.value });
+      }
       return choose('input', true)(request);
     }];
   }

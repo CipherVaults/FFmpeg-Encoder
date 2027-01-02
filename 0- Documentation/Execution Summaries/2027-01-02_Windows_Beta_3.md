@@ -60,6 +60,16 @@ In the real development app with a separate copy of the test profile, switching 
 
 Three initial renderer cases failed. The coordinated test also exposed its old expectation of 29 after a manual edit to 28. It now checks both edited values and the 720p exception. A 243-check interface, packaging and language pass was followed by 12 scoped checks after recent edits. The coordinated test simulates the competing operation. A Windows job overlap and an installer test remain separate. Two new fixed desktop assets bring the shared source count to 208. The current topology check also reconstructs the earlier 192-file boundary.
 
+## Add files and change destinations
+
+At 6bc676f the Ubuntu source job found that its disposable staging fixture lacked the two new desktop assets. The platform-specific staging check refused to run on Windows as expected. The [corrected staging fixture](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53230518629) passed in Ubuntu along with the separate hosted Windows checks.
+
+Before the intake fix, Add lost the earlier choices and changing the destination could admit a file that had appeared in the folder since selection. Two failing checks reproduced these problems. A new intake now binds the picker to a particular plan or an unprepared input selection. It keeps the explicit file set and carries ordinary choices only for unchanged, main-issued file identities. Replacing a source cannot inherit the old cut or silently run it as a full video. A changed input folder requires confirmation in a prepared batch. Selected file grants remain limited to a single drive. The original plans, loss and audio grants, and prepared commands do not transfer.
+
+In the real development window, a controlled picker fed two explicit disposable sources, then one more file from a sibling directory. A 0.5–2.5 second cut, a 720p exception and a manual exclusion all survived the addition and later destination change. A fourth file was never added. The first picker test raced its own path replacement and timed out with the destination shown as the input. A single ordered sequence removed that ambiguity. The two tested cuts kept the edits but remained unavailable, first for a silent video and then for the 640 × 360 audio version. Their full files were eligible. This is draft evidence only.
+
+The targeted checks included 40 intake and related cases, 23 after the last picker changes and six source inventory and language checks. These counts overlap. The 204-case window and coordination pass preceded the last changes.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

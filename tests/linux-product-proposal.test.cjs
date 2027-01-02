@@ -363,10 +363,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+   'src/operation-draft.cjs': [10036,'cf58d4771a62a7aeffcb07b04816341d63683c03f916573f31f0d41f31398bc5'],
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
   'src/diagnostics.cjs': [50720,'e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213'],
-  'src/encoder-service.cjs': [220074,'3de29d56a8a912304720f53bdac3352e6ee83b54a214f4ba3fa48f3719439ee6'],
+  'src/encoder-service.cjs': [223863,'08d5dc9ac052962bef60b28cdb90eced9319b8313e6521c9cd20b717e7978ec0'],
   'src/preferences.cjs': [15365,'f900b51fbe569e2a9a53ec2168cc2d10fd5af099b93d1abf89534f9736d4c196'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],
    'src/media.cjs': [26906,'731316b0c0826b8c1f0a40fbb4c1969dcc8a78f96c8c2231cb6f05c6630ef5c2'],
@@ -423,6 +424,11 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   const [bytesExpected,shaExpected]=betaThreeSources[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
+  }else if(name==='src/operation-draft.cjs'){
+   assert.equal(hash,'9c4a25e65021be52bff887830a5cbdf5db07c03720be69b0352020437707251a');
+   const [bytesExpected,shaExpected]=betaThreeSources[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
   }else if(name==='src/native-file-controls.cjs'){
    assert.equal(hash,'c8f9edab25393bf4944df0e07da239923b97a16f13fc5115842887efb97f81d6');
   const [bytesExpected,shaExpected]=betaThreeSources[name];
@@ -451,7 +457,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,43);
+ assert.equal(changed,44);
  assert.equal(historicalOnly,1);
 });
 

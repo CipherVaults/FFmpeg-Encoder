@@ -4898,3 +4898,45 @@ test('unavailable AV1 Archive cannot expose quality shortcuts even with a rememb
   assert.equal(h.byId('recipe-unavailable').hidden,false);
   assert.equal(h.byId('prepare-batch').disabled,true);
 });
+
+test('Windows Add files keeps checkbox intent by identity when relative names and the destination change', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  const added = { ...items[1], id: 'brand-new-id', name: 'other/clip0.mkv', outputName: 'new-destination.mkv' };
+  let revision = 1, picks = 0, appendRequest;
+  const h = await harness({
+    ...api,
+    chooseInputFiles: async request => {
+      appendRequest = plain(request);
+      return { id: 'more', path: 'parent', kind: 'files', count: 3 };
+    },
+    chooseOutputFolder: async () => ({id:'destination'+(++picks), path:'destination'+picks}),
+    prepareBatch: async request => {
+      const rows = request.inputFolderId === 'more'
+        ? [{...items[0],name:'original/clip0.mkv'},items[1],added] : items.slice(0,2);
+      const next = state(++revision,'ready',{items:rows});
+      next.workspaces.encode.operationDraft = next.operationDraft = { ...next.operationDraft, id:'d' + revision };
+      return next;
+    }
+  });
+  const by = h.byId;
+  await by('welcome-folder').click(); await by('choose-output').click();
+  const checks = () => by('batch-items').querySelectorAll('[data-testid="encode-file"]');
+  assert.equal(checks().length, 2);
+  checks()[0].checked = false; await checks()[0].emit('change');
+  await by('library-filter-ready').click();
+  await by('choose-input').click();
+  assert.equal(by('replace-sources').open, true);
+  await by('replace-cancel').click();
+  assert.equal(h.calls.filter(call=>call.name==='chooseInputFolder').length,1);
+  await by('add-input-files').click();
+  assert.deepEqual(appendRequest,{operation:'encode',extendPlanId:'plan2'});
+  assert.equal(by('error-banner').textContent,'');
+  assert.deepEqual(checks().map(box => box.checked), [false,true,true]);
+  assert.equal(by('library-filter-ready').getAttribute('aria-pressed'),'true');
+  await by('choose-output').click();
+  assert.deepEqual(checks().map(box => box.checked),[false,true,true]);
+  await by('clear-selection').click();
+  await by('choose-output').click();
+  assert.deepEqual(checks().map(box => box.checked),[false,false,false]);
+  assert.equal(h.calls.some(call=>call.name==='startBatch'),false);
+});

@@ -151,5 +151,29 @@
     return Object.freeze({ open, cancel });
   }
 
-  window.encoderDesktop = Object.freeze({ expertEditor });
+  // Selection is intent on stable, main-issued file IDs, separate from
+  // row focus, viewport and search. Late arrivals follow the last all/none
+  // choice. A collision is never resolved just because a file arrived first.
+  function sourceSelection() {
+    let all = true;
+    const manual = new Map();
+    return Object.freeze({
+      get all() { return all; },
+      reset(value) { all = value; manual.clear(); },
+      set(id, value) { manual.set(id, value); },
+      selected(items) {
+        const selected = new Set(), destinations = new Set();
+        for (const item of items) {
+          const choice = manual.get(item.id);
+          if (item.status === 'ready' ? !(choice ?? all)
+            : item.status !== 'conflict' || !choice) continue;
+          const target = (item.outputName || item.id).toLowerCase();
+          if (!destinations.has(target)) selected.add(item.id);
+          destinations.add(target);
+        }
+        return selected;
+      }
+    });
+  }
+  window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection });
 })();

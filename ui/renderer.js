@@ -421,7 +421,10 @@
 
   // The default applies to files as they finish inspection. Only a direct
   // checkbox change overrides it. Filters and encoder edits are not choices.
-  const encodeSelection = { all: true, choices: new Map() };
+  const encodeSelection = window.encoderDesktop?.sourceSelection();
+  const remuxSelection = window.encoderDesktop?.sourceSelection();
+  const intakeViews = new Map();
+  const manualSelection = () => automaticEncode() ? encodeSelection : isRemux() && directRemux() ? remuxSelection : null;
   const automaticEncode = () => !developerPreview && !isRemux() && snapshot.backgroundEncode === true;
   const checkingFiles = () => automaticEncode() && (snapshot.phase === 'preparing'
     || snapshot.phase === 'cancelling' && Boolean(snapshot.preparation));
@@ -430,23 +433,8 @@
   let encodeSettingsTimer = null;
   let nextResolution;
 
-  function chooseAllEncodeFiles(all) {
-    encodeSelection.all = all;
-    encodeSelection.choices.clear();
-  }
-
-  function selectedEncodeFiles(items) {
-    const chosen = new Set(), targets = new Set();
-    for (const item of items) {
-      const manual = encodeSelection.choices.get(item.name);
-      if (item.status === 'ready' ? !(manual ?? encodeSelection.all)
-        : item.status !== 'conflict' || !manual) continue;
-      const target = (item.outputName || item.id).toLowerCase();
-      if (!targets.has(target)) chosen.add(item.id);
-      targets.add(target);
-    }
-    return chosen;
-  }
+  function chooseAllEncodeFiles(all) { encodeSelection?.reset(all); }
+  function selectedEncodeFiles(items) { return encodeSelection.selected(items); }
 
   const previousOutput = item => isGenerated(item) || automaticEncode() && item.origin?.kind === 'legacy';
   function selectedEarlierOutputs() {
@@ -1215,13 +1203,22 @@
       byId('selected-review').open = false;
       reencodeChoices.clear();
       const sameDraft = next.operationDraft?.id && selectionDraftId === next.operationDraft.id;
+      const retained = intakeViews.get(displayedOperation);
+      const continuing = !sameDraft && retained && next.items.some(item => retained.ids.has(item.id));
+      if (!sameDraft) intakeViews.delete(displayedOperation);
       if (!sameDraft && isRemux() && preparedRemuxTarget() && !(directRemux() && remuxTargetChosen)) byId('remux-target').value = preparedRemuxTarget();
-      selectedIds = automaticEncode() ? selectedEncodeFiles(next.items) : new Set((next.items || []).filter(item => sameDraft
+      selectedIds = automaticEncode() ? selectedEncodeFiles(next.items)
+        : continuing && isRemux() ? remuxSelection.selected(next.items) : new Set((next.items || []).filter(item => sameDraft
         ? selectedIds.has(item.id) && selectableStatuses.has(item.status) : item.status === 'ready').map(item => item.id));
       selectionDraftId = next.operationDraft?.id || null;
       dirty = Boolean(next.encodingSettingsStale || automaticEncode() && updateEncodeSettings);
       if (aggregateSnapshot) {
-        if (!sameDraft) { batchFilter = 'all'; filesDrawerOpen = true; previewCollapsed = false; }
+        if (!sameDraft) {
+          batchFilter = continuing ? retained.filter : 'all';
+          if (continuing && next.items.some(item => item.id === retained.focus)) focusedFileId = retained.focus;
+          filesDrawerOpen = true;
+          previewCollapsed = false;
+        }
       } else batchFilter = next.items.some(item => attentionStatuses.has(item.status)) ? 'attention' : 'all';
       if (!sameDraft) expandPreparedFiles = appDefaults?.defaults.previewExpanded === true;
       if (!aggregateSnapshot && !expandPreparedFiles) previewCollapsed = batchFilter === 'all' && next.items.length > 20;
@@ -1734,14 +1731,14 @@
   }
 
   function changeSelection(item, checked) {
-    if (automaticEncode()) encodeSelection.choices.set(item.name, checked);
+    manualSelection()?.set(item.id, checked);
     if (checked) {
       // Windows destination comparison matches main. Main validates again at
       // start; this UI rule only makes conflict resolution understandable.
       for (const other of snapshot.items || []) {
         if (other.id !== item.id && String(other.outputName).toLowerCase() === String(item.outputName).toLowerCase()) {
           selectedIds.delete(other.id);
-          if (automaticEncode()) encodeSelection.choices.set(other.name, false);
+          manualSelection()?.set(other.id, false);
         }
       }
       selectedIds.add(item.id);
@@ -4531,14 +4528,27 @@
       const method = role === 'files' ? 'chooseInputFiles' : role === 'input' ? 'chooseInputFolder' : 'chooseOutputFolder';
       const navigation = workspaceNavigationRevision;
       await settleWorkspaceSettings();
-      const folder = aggregateSnapshot ? await api[method]({ operation: lane }) : await api[method]();
+      const state = operationSnapshot(aggregateSnapshot ?? snapshot, lane);
+      const retain = aggregateSnapshot && !afterCompletion && (role === 'output' || role === 'files')
+        && state.phase === 'ready' && state.planId && (state.backgroundEncode || lane === 'remux');
+      const before = displayedOperation === lane ? captureOperationView() : operationViews.get(lane);
+      const addToGrant = !afterCompletion && role === 'files' && !retain && before?.inputFolder?.picked && state.phase === 'idle';
+      const selector = { operation: lane, ...(retain && role === 'files' ? { extendPlanId: state.planId }
+        : addToGrant ? { extendInputId: before.inputFolder.id, includeSubfolders: Boolean(before.includeSubfolders) } : {}) };
+      const folder = aggregateSnapshot ? await api[method](selector) : await api[method]();
       if (!folder) return false;
-      if (lane === 'encode' && role !== 'output') resetEncodeIntake();
+      if (retain) intakeViews.set(lane, { ids: new Set(state.items.map(item => item.id)),
+        filter: before.batchFilter, focus: before.focusedFileId });
+      if (!retain && role !== 'output') {
+        intakeViews.delete(lane);
+        if (lane === 'encode') resetEncodeIntake();
+        else remuxSelection?.reset(true);
+      }
       editOperationView(lane, view => {
-        view[role === 'output' ? 'outputFolder' : 'inputFolder'] = folder;
+        view[role === 'output' ? 'outputFolder' : 'inputFolder'] = role === 'output' ? folder : { ...folder, picked: true };
         if (role !== 'output') {
           view.includeSubfolders = false;
-          if (lane === 'encode') view.batchFilter = 'all';
+          if (lane === 'encode' && !retain) view.batchFilter = 'all';
         }
         view.preparedFolderPair = null;
         view.selectedIds.clear();
@@ -4558,16 +4568,44 @@
   byId('welcome-folder').addEventListener('click', () => chooseOperationSource('input'));
   byId('welcome-files').addEventListener('click', () => chooseOperationSource('files'));
   byId('workbench-open-activity').addEventListener('click', () => activateWorkspace('jobs', true));
-  byId('choose-input').addEventListener('click', () => chooseOperationSource('input'));
+  const replaceDialog = byId('replace-sources');
+  let replaceRequest = null;
+  const cancelReplace = () => {
+    replaceRequest = null;
+    closeWorkbenchDialog(replaceDialog);
+  };
+  replaceDialog.addEventListener('close', () => finishWorkbenchDialog(replaceDialog));
+  replaceDialog.addEventListener('cancel', event => { event.preventDefault(); cancelReplace(); });
+  byId('replace-cancel').addEventListener('click', cancelReplace);
+  byId('replace-confirm').addEventListener('click', () => {
+    const request = replaceRequest;
+    cancelReplace();
+    if (!request || request.lane !== currentOperation() || snapshot.operationDraft?.id !== request.draftId
+        || request.revision !== snapshot.operationDraft.revision || isBusy()) return;
+    return chooseOperationSource('input');
+  });
+  byId('choose-input').addEventListener('click', () => {
+    if (aggregateSnapshot && snapshot.phase === 'ready' && snapshot.operationDraft && snapshot.items?.length
+        && !hasOperationEdits() && (automaticEncode() || isRemux())) {
+      replaceRequest = { lane: currentOperation(), draftId: snapshot.operationDraft.id, revision: snapshot.operationDraft.revision };
+      openWorkbenchDialog(replaceDialog, byId('choose-input'), byId('replace-cancel'));
+      return;
+    }
+    return chooseOperationSource('input');
+  });
   byId('add-input-files').addEventListener('click', () => chooseOperationSource('files'));
   byId('choose-output').addEventListener('click', () => chooseOperationSource('output'));
   byId('include-subfolders').addEventListener('change', () => {
+    if (manualSelection() && snapshot.phase === 'ready') intakeViews.set(displayedOperation, {
+      ids: new Set(snapshot.items.map(item => item.id)), filter: batchFilter, focus: focusedFileId,
+    });
     includeSubfolders = byId('include-subfolders').checked;
     invalidatePreview();
     if (directRemux() && isRemux()) return command(inspectRemuxSelection, { followRemuxCheck: true });
     if (canLoadEncodeFiles()) return command(prepareEncodeSelection);
   });
   function resetEncodeIntake() {
+    intakeViews.delete('encode');
     chooseAllEncodeFiles(true);
     clearTimeout(encodeSettingsTimer);
     encodeSettingsTimer = null;
@@ -4600,6 +4638,7 @@
     if (!settingsValid() || !inputFolder?.id || !outputFolder?.id || inputFolder.available === false || outputFolder.available === false) throw new Error(t('Choose both folders and valid encoding settings.'));
     if (hasOperationEdits()) throw new Error(t('Apply or discard pending processing edits before preparing encoder settings.'));
     const folders = encodeFolders();
+    const retainedDraft = intakeViews.get('encode');
     const resolution = workbenchResolutionChoice ?? rememberedEncodeResolution;
     const requestedResolution = nextResolution;
     const settings = currentSettings();
@@ -4623,7 +4662,7 @@
     try {
       const next = keepDraft
         ? await api.reprepareEncodingSettings({ planId: latest.planId, draftId: draft.id, revision: draft.revision, settings, ...edits })
-        : await api.prepareBatch({ ...folders, settings, ...(resolution !== null ? { batchOverrides: { resolution } } : {}) });
+        : await api.prepareBatch({ ...folders, settings, ...(!retainedDraft && resolution !== null ? { batchOverrides: { resolution } } : {}) });
       const accepted = operationSnapshot(next, lane);
       if (nextResolution === requestedResolution) {
         nextResolution = undefined;
@@ -4760,11 +4799,12 @@
       syncSelection();
       return;
     }
+    manualSelection()?.reset(true);
     const generatedIds = (snapshot.items || []).filter(canAuthorize).map(item => item.id);
     return command(() => authorizeReencode(generatedIds, { selectAllReady: true }));
   });
   byId('clear-selection').addEventListener('click', () => {
-    if (automaticEncode()) chooseAllEncodeFiles(false);
+    manualSelection()?.reset(false);
     selectedIds.clear();
     syncSelection();
   });

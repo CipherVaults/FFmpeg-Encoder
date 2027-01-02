@@ -61,3 +61,8 @@
 #expert-panel .expert-adjust + .hint { margin-block: .5rem .75rem; font-size: .94rem; }
 #expert-runtime > details { margin: .55rem 0 0; padding: 0; border: 0; background: transparent; }
 #expert-runtime summary { font-size: .94rem; color: var(--recipe-text); }
+
+#replace-sources { inline-size: min(30rem, 92vw); padding: 1.5rem; }
+#replace-sources h2 { font-size: 1.28rem; }
+#replace-sources p { color: var(--muted); margin-block: 1rem 1.5rem; line-height: 1.5; }
+#replace-sources footer { justify-content: end; }

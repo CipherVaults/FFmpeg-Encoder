@@ -191,10 +191,10 @@ class WorkspaceCoordinator extends EventEmitter {
     return result;
   }
 
-  async registerInputFiles(paths, selector) {
+  async registerInputFiles(paths, selector, extension) {
     const operation = operationOf(selector);
     this.#requireWorkspace(operation);
-    const result = await this.#lanes[operation].registerInputFiles(paths);
+    const result = await this.#lanes[operation].registerInputFiles(paths, extension);
     this.#scopedFolders.set(operation + 'input', result.id);
     this.#retainLegacyFolder('input', result, operation, true);
     return result;

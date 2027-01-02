@@ -399,6 +399,14 @@
        <div class="action-row"><button id="view-peer-operation" class="subtle" type="button">View operation</button><button id="cancel-peer-operation" class="danger" type="button">Cancel operation</button></div>
      </div>
      <div id="cancel-bar" class="cancel-bar active-job-bar" role="region" aria-label="Current operation" hidden><div class="active-job-information"><p id="active-job-summary">Waiting for main-owned operation state…</p><progress id="active-job-progress" max="100" aria-label="Current operation progress"></progress><p id="cancel-explanation">Cancellation stops this operation and the remaining queue.</p></div><div class="active-job-actions"><button id="view-jobs" class="subtle" type="button">Current Jobs</button><button id="cancel-batch" class="danger" type="button">Cancel batch</button></div></div>
+    <dialog id="replace-sources" class="workbench-dialog" aria-labelledby="replace-heading" aria-describedby="replace-warning">
+      <h2 id="replace-heading">Replace this list?</h2>
+      <p id="replace-warning">Choosing a new folder clears the current selection, cuts and file settings. To keep them, use Add files.</p>
+      <footer class="action-row">
+        <button type="button" id="replace-cancel" class="subtle">Cancel</button>
+        <button type="button" id="replace-confirm" class="primary">Choose another folder</button>
+      </footer>
+    </dialog>
     <dialog id="advanced-encoding-dialog" class="workbench-dialog advanced-encoding-dialog" aria-labelledby="advanced-encoding-heading">
       <section id="expert-panel" hidden>
         <header class="expert-title">

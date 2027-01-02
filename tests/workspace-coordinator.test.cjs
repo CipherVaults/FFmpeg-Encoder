@@ -365,8 +365,9 @@ test('a ready peer source remains protected when another workspace prepared that
 test('native multiple file selection shares the chooser gate and stays in its operation', async () => {
   const encode = new ControlledLane('encode'), remux = new ControlledLane('remux');
   const service = new WorkspaceCoordinator({ encode, remux });
-  let accepted;
-  remux.registerInputFiles = async paths => {
+  let accepted, extension;
+  remux.registerInputFiles = async (paths, extendPlanId) => {
+    extension = extendPlanId;
     accepted = paths;
     return { id: 'remux-files-fixture', path: '2 chosen files', kind: 'files', count: 2 };
   };
@@ -384,12 +385,18 @@ test('native multiple file selection shares the chooser gate and stays in its op
   const pick = handlers.get('encoder:input-files');
   assert.equal((await pick(event)).error.code, 'INVALID_REQUEST');
   assert.equal((await pick(event, { operation: 'other' })).error.code, 'INVALID_REQUEST');
-  const selection = pick(event, { operation: 'remux' });
+  const extendPlanId = 'e738ca28-e2b3-420e-806e-65419ac89319';
+  for (const extra of [{ extendPlanId, paths: ['fake'] }, { extendPlanId: undefined },
+    { extendPlanId: 'not an id' }, { extendPlanId: [extendPlanId] }]) {
+    assert.equal((await pick(event, { operation: 'remux', ...extra })).error.code, 'INVALID_REQUEST');
+  }
+  const selection = pick(event, { operation: 'remux', extendPlanId });
   assert.deepEqual((await opened.promise).properties, ['openFile', 'multiSelections']);
   assert.equal((await handlers.get('encoder:output-folder')(event, { operation: 'encode' })).error.code, 'BUSY');
   respond.release({ canceled: false, filePaths: ['fixture/selected-one', 'fixture/selected-two'] });
   assert.deepEqual((await selection).value, { id: 'remux-files-fixture', path: '2 chosen files', kind: 'files', count: 2 });
   assert.deepEqual(accepted, ['fixture/selected-one', 'fixture/selected-two']);
+  assert.equal(extension, extendPlanId);
   assert.equal(encode.calls.length, 0);
   unregister();
 });

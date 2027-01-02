@@ -683,6 +683,20 @@ class EncoderService extends EventEmitter {
     return clone(this.capabilityResult);
   }
 
+  // Keep ordinary choices and source evidence, never prepared argv, job
+  // permissions, output paths or omission/clock grants. The old draft's
+  // admission token is revoked even if the picker chose the same location.
+  intakeContinuation(input, exact = true) {
+    const plan = this.plan;
+    if (!input || !plan?.draft || this.state.phase !== 'ready' || !plan.intakeInput) return null;
+    const sources = new Map(this.state.items.map(item => [path.join(plan.input, item.name), {
+      id: item.id, name: item.name, stamp: plan.baseline.get(item.name)?.identity,
+      blocked: plan.changedInputs?.has(item.name) === true,
+    }]));
+    return { input, sources, operation: plan.operation, draft: plan.draft, recursive: plan.recursive, exact,
+      facts: plan.encodeFacts, previousGrant: plan.intakeInput };
+  }
+
   async registerFolder(folder, role) {
     if (!['input', 'output'].includes(role)) throw fail('INVALID_FOLDER', 'Invalid folder role.');
     return this.mutatePreferences(async () => {
@@ -695,28 +709,49 @@ class EncoderService extends EventEmitter {
       this.folders.set(token, { path: canonical, role });
       this.rememberedFolders[role] = { id: token, path: canonical, available: true };
       if (this.rememberFolders) await this.preferences.rememberFolder(role, canonical);
-      // Changing just the destination keeps facts for the same input token.
-      // A new plan will still reserve names and validate the source identities.
-      if (role === 'input') this.pendingEncodeFacts = null;
-      else if (this.plan?.encodeFacts && this.state.phase === 'ready') {
-        this.pendingEncodeFacts = { input: this.plan.encodeInput, facts: this.plan.encodeFacts };
-      }
+      if (role === 'input') this.pendingIntake = null;
+      else if (this.plan?.intakeInput) this.pendingIntake = this.intakeContinuation(this.plan.intakeInput);
       this.invalidatePlan();
       await this.finishRemuxPreparationResources();
       return { id: token, path: canonical };
     });
   }
 
-  registerInputFiles(paths) {
+  registerInputFiles(paths, extension) {
     return this.mutatePreferences(async () => {
       await this.initializePreferences();
-      const selection = await selectedInputFiles(paths);
+      const extending = typeof extension === 'string';
+      const retained = [];
+      if (extending) {
+        if (!this.plan?.intakeInput || this.state.phase !== 'ready' || extension !== this.plan.id) {
+          throw fail('STALE_PLAN', 'The file list changed. Choose the files to add again.');
+        }
+        for (const item of this.state.items) retained.push(path.join(this.plan.input, item.name));
+      } else if (extension !== undefined) {
+        // Before an output folder is chosen there may only be an input grant.
+        // Collect just the same top-level or explicit recursive media set.
+        objectKeys(extension, ['inputId', 'operation', 'recursive']);
+        const grant = this.folders.get(id(extension.inputId));
+        if (!grant || grant.role !== 'input' || this.state.phase === 'ready' || this.pendingIntake
+            || typeof extension.recursive !== 'boolean' || !['encode','remux'].includes(extension.operation)) {
+          throw fail('STALE_PLAN', 'The file list changed. Choose the files to add again.');
+        }
+        const allowed = extension.operation === 'remux' ? REMUX_EXTENSIONS : EXTENSIONS;
+        const entries = await inputEntries(grant, extension.recursive, new AbortController().signal);
+        for (const entry of entries) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (grant.files || (entry.isFile() || entry.isSymbolicLink())
+              && (allowed.has(ext) || (extension.operation === 'remux' && ext === '.mp3'))) retained.push(path.join(grant.path, entry.name));
+        }
+      }
+      const selection = await selectedInputFiles(paths, retained);
       const token = randomUUID();
       for (const [key, entry] of this.folders) if (entry.role === 'input') this.folders.delete(key);
-      this.folders.set(token, { ...selection, role: 'input' });
+      const grant = { ...selection, role: 'input' };
+      this.folders.set(token, grant);
       const input = { id: token, path: selection.path, kind: 'files', count: selection.files.length };
       this.rememberedFolders.input = { ...input, available: true };
-      this.pendingEncodeFacts = null;
+      this.pendingIntake = extending ? this.intakeContinuation(grant) : null;
       this.invalidatePlan();
       await this.finishRemuxPreparationResources();
       return input;
@@ -878,6 +913,7 @@ class EncoderService extends EventEmitter {
       await this.initializePreferences();
       await this.preferences.forget();
       this.folders.clear();
+      this.pendingIntake = null;
       this.rememberedFolders = { input: null, output: null };
       this.invalidatePlan();
       return this.preferencesSnapshot();
@@ -1135,6 +1171,7 @@ class EncoderService extends EventEmitter {
         item.inspectionMethod = 'fresh'; progress.inspected++;
         return;
       }
+      if (preparedPlan.changedInputs?.has(item.name)) throw fail('INPUT_CHANGED', 'This source changed. Choose the folder or files again before using it.');
       if (baseline.error) throw fail('UNSAFE_SOURCE', baseline.error);
       // These facts live only for this input selection. They are never a
       // prepared command, a permission or a substitute for Start's checks.
@@ -1564,7 +1601,17 @@ class EncoderService extends EventEmitter {
     // A native batch has no draft and already holds its capabilities, so it
     // reaches begin() synchronously after its token capture (record 37 §3.2).
     const appDefaults = native ? null : await this.getAppSettings();
-    const draft = native ? null : new OperationDraft({ operation, appDefaults: appDefaults.defaults, appDefaultsRevision: appDefaults.revision });
+    const recursive = request.includeSubfolders === true;
+    // An output change or Add uses a closed set of filenames. An explicit
+    // change to recursion may discover new names, still keeping known edits.
+    const pending = this.pendingIntake;
+    const carry = pending?.input === input && pending.operation === operation ? pending
+      : this.state.phase === 'ready' && this.plan?.intakeInput === input
+        && this.plan.operation === operation && this.plan.recursive !== recursive
+        ? this.intakeContinuation(input, false) : null;
+    const exact = carry?.exact && (input.files || carry.recursive === recursive);
+    const draft = native ? null : carry ? carry.draft.continueIntake()
+      : new OperationDraft({ operation, appDefaults: appDefaults.defaults, appDefaultsRevision: appDefaults.revision });
     if (Object.hasOwn(request, 'batchOverrides')) draft.setBatchOverrides({ draftId: draft.id, revision: 0, overrides: request.batchOverrides });
     if (remux) draft.setBatchOverrides({ draftId: draft.id, revision: 0, overrides: { remuxTarget: request.target } });
     const caps = remux ? null : native ? native.caps : await this.getCapabilities();
@@ -1577,11 +1624,7 @@ class EncoderService extends EventEmitter {
       throw fail('UNAVAILABLE_RECIPE', 'The named recipe cannot initialize with its complete settings on this computer. Choose standard options explicitly to continue.');
     }
     // Expanding the same folder must only inspect the new recordings.
-    // The grant object changes on an explicit new input selection.
-    const recursive = request.includeSubfolders === true;
-    const carriedFacts = this.pendingEncodeFacts?.input === input ? this.pendingEncodeFacts.facts
-      : this.state.phase === 'ready' && this.plan?.encodeInput === input && this.plan.recursive !== recursive
-        ? this.plan.encodeFacts : null;
+    const carriedFacts = carry?.facts;
     this.state.items = [];
     this.state.settings = settings;
     this.state.operation = operation;
@@ -1597,13 +1640,16 @@ class EncoderService extends EventEmitter {
       remuxAudioOffers: new Map(), remuxAudioChoices: new Map(), id: randomUUID(), input: input.path, output: output.path, settings, sameFolder, draft, entries: new Map(),
       baseline: new Map(), reservedPaths: new Set(), reservedIdentities: new Set(), overrides: new Map(), ambiguities: new Map(),
       generated: new Map(), reencodeAuthorizations: new Map() };
-    if (this.backgroundEncode && operation === 'encode') {
-      this.plan.encodeInput = input;
+    if (remux || this.backgroundEncode && operation === 'encode') {
+      this.plan.intakeInput = input;
       this.plan.recursive = recursive;
+      this.plan.changedInputs = new Set();
+    }
+    if (this.backgroundEncode && operation === 'encode') {
       this.plan.encodeFacts = new Map();
       this.plan.nextProgress = 0;
     }
-    this.pendingEncodeFacts = null;
+    this.pendingIntake = carry;
     if (native) this.plan.nativeSelection = native.token;
     this.state.planId = this.plan.id;
     const receiptIds = { batchId: this.state.batchId, planId: this.plan.id };
@@ -1615,7 +1661,9 @@ class EncoderService extends EventEmitter {
         await this.verifyFolders();
         if (native) await requireNativeOutputFolder(this.plan.output);
         await this.initializeInspectionCache(signal);
-        const entries = await inputEntries(input, recursive, signal);
+        const entries = exact && input === carry.previousGrant
+          ? await inputEntries({ path: input.path, files: [...carry.sources.values()].map(row => row.name) }, false, signal)
+          : await inputEntries(input, recursive, signal);
         const discoverMp3 = remux && this.remuxOperations?.allowsStandaloneMp3?.(request.target) === true;
         const allowedExtensions = remux ? REMUX_EXTENSIONS : EXTENSIONS;
         const sortByName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: false }) || a.name.localeCompare(b.name);
@@ -1657,15 +1705,29 @@ class EncoderService extends EventEmitter {
         }
         const profile = remux || native ? null : catalogProfile(settings.profileId);
         this.state.items = files.map(entry => ({ id: randomUUID(), name: entry.name, outputName: this.plan.inspectionOnly?.has(entry.name) || this.plan.unsupportedPicked?.has(entry.name) ? '' : remux ? remuxOutputName(entry.name, request.target) : encodeOutputName(path.basename(entry.name), native ? native.token.request.profileId : profile.suffix), status: 'pending', reason: '', reencodeAuthorized: false }));
-        draft?.addSources(this.state.items.map(item => ({ fileId: item.id, identityRevision: 0 })));
-        this.state.operationDraft = draft ? draft.snapshot() : null;
+        if (carry) for (const item of this.state.items) {
+          const pathname = path.join(input.path, item.name);
+          const old = carry.sources.get(pathname);
+          if (!old) continue;
+          const stamp = this.plan.baseline.get(item.name)?.identity;
+          if (!old.blocked && sameStamp(old.stamp, stamp)) item.id = old.id;
+          else if (exact || old.blocked || carry.draft.hasFileEdits(old.id)) {
+            // A changed file must not inherit a trim or fall back to Full.
+            this.plan.changedInputs.add(item.name);
+            this.plan.encodeFacts?.delete(pathname);
+          }
+        }
+        this.state.operationDraft = draft ? draft.addSources(
+          this.state.items.map(item => ({ fileId: item.id, identityRevision: 0 })), carry?.draft) : null;
         this.state.preparation = { total: files.length, resolved: 0, reused: 0, inspected: 0, active: 0, workers: [], stage: 'identity', fileId: null,
           notice: native && this.cacheWarning ? NATIVE_MESSAGES.NATIVE_FILE_INSPECTION_REUSE_UNAVAILABLE : this.cacheWarning };
-        const context = { input, output, settings, profile, caps, signal, owner: this.state.batchId };
+        const context = { input, output, settings, profile, caps, signal, owner: this.state.batchId,
+          settingsOnly: Boolean(exact && carriedFacts) };
         await this.prepareWithWorkers(context);
         this.markConflicts();
         if (native) requireNativeSelection.call(this, native.token);
         this.state.phase = 'ready';
+        this.pendingIntake = null;
       } catch (error) {
         const terminalPhase = this.preparationFailure ? 'failed' : signal.aborted || error.code === 'CANCELLED' ? 'cancelled' : 'failed';
         this.state.phase = 'preparing';

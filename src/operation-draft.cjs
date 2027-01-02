@@ -55,7 +55,15 @@ class OperationDraft {
     }
     return [...fileIds];
   }
-  addSources(sources) {
+  // Main keeps file IDs only for unchanged source identities. This creates
+  // a distinct editable draft without transferring any prepared authority.
+  continueIntake() {
+    if (this.#locked) fail('FROZEN_DRAFT', 'A queued batch cannot accept new sources.');
+    const draft = new OperationDraft({ operation: this.operation, appDefaults: this.#app.defaults, appDefaultsRevision: this.#app.revision });
+    draft.#defaults = this.#defaults;
+    return draft;
+  }
+  addSources(sources, previous = null) {
     if (this.#locked || this.#files.size) fail('FROZEN_DRAFT', 'Create a new workspace to replace its admitted sources.');
     if (!Array.isArray(sources) || !sources.length || sources.length > MAX_FILES) fail('INVALID_DRAFT_SOURCES', 'Source admission must be a bounded nonempty list.');
     const next = new Map();
@@ -65,6 +73,14 @@ class OperationDraft {
         fail('INVALID_DRAFT_SOURCES', 'Source IDs and identity revisions must be distinct main-issued values.');
       }
       next.set(source.fileId, source.identityRevision);
+    }
+    if (previous) {
+      if (previous.operation !== this.operation || previous.#locked || previous === this) fail('FROZEN_DRAFT', 'The prior workspace cannot supply these edits.');
+      for (const [fileId, revision] of next) {
+        if (previous.#files.get(fileId) !== revision) continue;
+        const overrides = previous.#overrides.get(fileId);
+        if (overrides) this.#overrides.set(fileId, overrides);
+      }
     }
     this.#files = next;
     return this.snapshot();
@@ -76,6 +92,7 @@ class OperationDraft {
         overrides: structuredClone(this.#overrides.get(fileId) || {}) })) });
   }
   fileRequest(fileId) { return this.#request(fileId); }
+  hasFileEdits(fileId) { return Object.keys(this.#overrides.get(fileId) || {}).length !== 0; }
   invalidateEncodingSettings(request) { return this.invalidatePreparedChoices(request); }
   invalidatePreparedChoices(request) {
     exact(request, ['draftId', 'revision']); this.#editable(request);

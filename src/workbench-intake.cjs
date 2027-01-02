@@ -17,9 +17,11 @@ const inside = (parent, child) => {
 
 // Only paths returned by the native picker reach this function. The common
 // directory anchors names and identity checks. It is never enumerated for a file grant.
-async function selectedInputFiles(paths) {
+async function selectedInputFiles(paths, retained = []) {
   if (!Array.isArray(paths) || !paths.length || paths.length > MAX_FILES) throw refuse('Choose between one and ' + MAX_FILES + ' files.');
-  const selected = [];
+  // Retained names came from the last main-owned intake. They are checked
+  // again at admission. Never enumerate the parent of a picker selection.
+  const selected = [...retained];
   for (const file of paths) {
     if (typeof file !== 'string' || !path.isAbsolute(file) || /[\x00-\x1f]/.test(file)) throw refuse('Select a local media file.');
     const absolute = path.resolve(file);
@@ -34,7 +36,9 @@ async function selectedInputFiles(paths) {
     if (!samePath(path.parse(directory).root, path.parse(file).root)) throw refuse('Choose files from one drive for this batch.');
     while (!inside(directory, file)) directory = path.dirname(directory);
   }
-  return { path: directory, files: [...new Set(selected.map(file => path.relative(directory, file)))] };
+  const files = [...new Set(selected.map(file => path.relative(directory, file)))];
+  if (files.length > MAX_FILES) throw refuse('Choose between one and ' + MAX_FILES + ' files.');
+  return { path: directory, files };
 }
 
 function intakeOptions(request) {

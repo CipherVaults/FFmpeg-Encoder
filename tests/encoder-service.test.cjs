@@ -1990,3 +1990,77 @@ test('storage pressure aborts the real owned runner and refuses publication', as
   assert.deepEqual(await fs.readdir(h.output), []);
   assert(guardClosed);
 });
+
+test('Windows intake appends only actual picks, keeps exact edits across roots and changes destination without new probes', async t => {
+  const h = await harness(t, { backgroundEncode: true, names: ['keep.mp4', 'other.mkv'] });
+  const extra = path.join(h.root, 'sibling'), output = path.join(h.root, 'alternate');
+  await fs.mkdir(extra); await fs.mkdir(output);
+  await fs.writeFile(path.join(extra, 'keep.mp4'), 'another source');
+  await fs.writeFile(path.join(extra, 'untouched.mkv'), 'not picked');
+  const batch = await h.service.prepareBatch({ ...h.request, batchOverrides: { resolution: '1080' } });
+  const keep = batch.items.find(i => i.name === 'keep.mp4');
+  const overrides = { range: { startUs: 100001, endUs: 1200002 }, resolution: '720' };
+  const edited = await h.service.updateFileOperations({ planId: batch.planId, draftId: batch.operationDraft.id,
+    revision: batch.operationDraft.revision, fileIds: [keep.id], overrides });
+  const before = h.inspections.length;
+  const selected = [path.join(h.input,'other.mkv'), path.join(extra,'keep.mp4')];
+  await assert.rejects(h.service.registerInputFiles(selected, batch.planId), {code:'STALE_PLAN'});
+  await assert.rejects(h.service.registerInputFiles([path.join(extra,'absent.mkv')], edited.planId));
+  assert.equal(h.service.snapshot().planId, edited.planId);
+  const grant = await h.service.registerInputFiles(selected, edited.planId);
+  assert.equal(grant.count, 3);
+  const request = { ...h.request, inputFolderId: grant.id };
+  const added = await h.service.prepareBatch(request);
+  const preserved = plan => {
+    assert.equal(plan.items.length, 3);
+    assert.equal(plan.items.some(i => i.name.endsWith('untouched.mkv')), false);
+    assert.deepEqual(plan.operationDraft.files.find(f => f.fileId === keep.id)?.overrides, overrides);
+    assert.equal(plan.operationDraft.batchDefaults.values.resolution, '1080');
+    for (const file of plan.operationDraft.files.filter(f => f.fileId !== keep.id)) assert.deepEqual(file.overrides, {});
+  };
+  preserved(added);
+  assert.notEqual(edited.operationDraft.id, added.operationDraft.id);
+  assert.equal(h.inspections.length, before + 1);
+  assert.equal(added.preparation.reused, 2);
+  await fs.writeFile(path.join(output, 'other_H265-CPU.mkv'), 'preserve');
+  const destination = await h.service.registerFolder(output, 'output');
+  const moved = await h.service.prepareBatch({ ...request, outputFolderId: destination.id });
+  preserved(moved);
+  assert.equal(moved.items.find(i => i.name.endsWith('other.mkv')).status, 'skipped');
+  assert.equal(h.inspections.length, before + 1);
+  assert.equal(moved.preparation.reused, 3);
+  assert.throws(() => h.service.startBatch({planId:added.planId,fileIds:[keep.id]}), {code:'STALE_PLAN'});
+  assert.equal(h.calls.length, 0);
+});
+
+test('a new source at a prior name cannot inherit the first file’s cut or silently run as Full', async t => {
+  const h = await harness(t, { backgroundEncode: true, names: ['edited.mp4', 'untouched.mp4'] });
+  const batch = await h.prepare(), keep = batch.items[0];
+  const edited = await h.service.updateFileOperations({ planId: batch.planId, draftId:batch.operationDraft.id,
+    revision:batch.operationDraft.revision, fileIds:[keep.id], overrides:{range:{startUs:5000,endUs:1000000}} });
+  const output = path.join(h.root, 'second'); await fs.mkdir(output);
+  const target = await h.service.registerFolder(output, 'output');
+  await fs.appendFile(path.join(h.input, keep.name), 'new contents');
+  await fs.writeFile(path.join(h.input, 'late-file.mkv'), 'not requested');
+  const moved = await h.service.prepareBatch({...h.request,outputFolderId:target.id});
+  const changed = moved.items.find(i=>i.name===keep.name);
+  assert.equal(moved.items.length,2);
+  assert.equal(changed.reasonCode,'INPUT_CHANGED');
+  assert.notEqual(changed.status,'ready');
+  assert.equal(moved.items[1].id,edited.items[1].id);
+  assert.equal(h.calls.length,0);
+});
+
+test('adding files before choosing a destination keeps only the granted media and explicit picks', async t => {
+  const h = await harness(t,{backgroundEncode:true, names:['one.mp4','two.mov','unrelated.txt']});
+  const folder = path.join(h.input,'not enumerated'); await fs.mkdir(folder);
+  const pick = path.join(folder,'add.mp4'); await fs.writeFile(pick,'new');
+  await fs.writeFile(path.join(folder,'private.mp4'),'never picked');
+  const extension = {inputId:h.request.inputFolderId,operation:'encode',recursive:false};
+  const selected = await h.service.registerInputFiles([pick],extension);
+  assert.equal(selected.count,3);
+  await assert.rejects(h.service.registerInputFiles([pick],extension),{code:'STALE_PLAN'});
+  const batch = await h.service.prepareBatch({...h.request,inputFolderId:selected.id});
+  assert.deepEqual(batch.items.map(i=>path.basename(i.name)).sort(),['add.mp4','one.mp4','two.mov']);
+  assert.equal(h.inspections.length,3);
+});

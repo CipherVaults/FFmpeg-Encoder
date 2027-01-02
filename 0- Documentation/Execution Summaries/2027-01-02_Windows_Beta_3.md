@@ -319,6 +319,12 @@ The affected tests passed 428 checks, then 215 overlapping interface and locale 
 
 A fresh prospective Resolve check compared all 110 producers. Eight changed. It independently verified the output, warnings and decision revocation with 74 closed tool calls. The regular Windows interface then did the same through restart. The loose review `resolve-retry-maintenance.json` has SHA-256 `d2f9eea1b71cff8b86c144387cb74d86d91072fa3ba351c89591c342c05bc519`. This staging source explicitly withdraws the first package approval until the replacement archive earns its own.
 
+## Recheck the replacement package
+
+[Both hosted systems passed at 61aa25a](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53267962292). The application archive contained 163 exact members. Its unapproved Windows reader returned zero Resolve rows. In that same executable it accepted the proposed projection and refused missing authorization, the raw source manifest and a changed reader identity. The test-only service with the exact extracted files and the packaged runtime verified approval, revocation and a fresh choice. All 74 tool calls closed. Independent decoding again verified the 240 frames and identical 384,000 audio samples per channel. The saved record retained both notices.
+
+`resolve-packaged-retry-proof.json` has SHA-256 `50428656367528650c556c83fe678d70984fa93e9b95d722fdfa2594b4ecdaef`. Only the production catalog decision changes inside the archive. Its projection binds the same 110 reviewed inputs, transformed package manifest, reader, engine pair and Electron 44.7.0. The production projection test is identical to the first approved test apart from this evidence digest. All 12 affected policy checks and seven inventory checks passed. The final rebuild still needs a real application save and verification of the installer and ZIP.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

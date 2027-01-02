@@ -368,7 +368,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
-   'src/encode-preservation-catalog.cjs': [20013,'eb7c037fa11b9fa23793fe5c1d88a20981dccee61c5edef13c555ac51e7ef766'],
+   'src/encode-preservation-catalog.cjs': [20813,'c4aab10deca69a02011cb58e53ef8be5e4b9f08cedf35d243083752871199366'],
    'src/encode-preservation.cjs': [18079,'5d0652bd50ea94eb31bcc8cf069d568d1a0aa2f2f619890f4872f23eb19fea23'],
    'src/source-catalog-seals.cjs': [2762,'ad8615574d13b8c7174492291311338a6545569c7df0b167f1867ef7bef434bd'],
    'src/remux-evidence.cjs': [131300,'4d133e3175846e2f74180d700b798d029f06c5f59d192ad00a312668d20df27c'],

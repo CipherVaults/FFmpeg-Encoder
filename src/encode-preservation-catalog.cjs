@@ -187,8 +187,19 @@ const RESOLVE_BETA3_MAINTENANCE = '961058aeab7cb41cd646c6633a37d8bcfad59387a69f4
 const RESOLVE_ENCODE_PRESERVATION_POLICY_ID = 'regular-windows-9.1-resolve-color-v3:beta3-sha256:'
   + RESOLVE_BETA3_MAINTENANCE;
 
-// Only an independently verified packaged artifact can justify filling this reviewed source slot.
-const RESOLVE_PACKAGED_APPROVAL = null;
+// Independent Windows package projection and media proof. The reader
+// verifies this scoped set on every packaged load, including its own bytes.
+const RESOLVE_PACKAGED_APPROVAL = Object.freeze({
+  "schema": 1,
+  "runtimeIdentity": "faea502a4addd1dde4b74f1a63ae454d3615c7c04fac7d9b20b85a77c74b5590",
+  "electronVersion": "44.7.0",
+  "policyIdentity": "regular-windows-9.1-resolve-color-v3:beta3-sha256:961058aeab7cb41cd646c6633a37d8bcfad59387a69f43d11d7b4d6b4f846d50",
+  "sourcePinsSha256": "8fc35bbf90657b05909b35a3b61dab8c68b4041fdee8a000fa256b71f509be64",
+  "packagedManifestSha256": "483e9f3cbcdb4bef9cb1acecddb5ebf326daa036d6b1a1662222a488475a66f4",
+  "packagedReaderSha256": "089e0370505c78e2234aab6cd049404422cc5857543096f4f6d06ba78454918b",
+  "projectionSha256": "4223dc2a703ee201d2a01fed88fc3471265ef7179713c178f2c40fcd7cf14f47",
+  "packagedEvidenceSha256": "750650d747b09f32ec77ce4eb2de0f736d5d0c73e6c389a550582339fa67f44b"
+});
 
 function loadResolveEncodePolicies() {
   const electronMain = process.type === 'browser' && Boolean(process.versions.electron);

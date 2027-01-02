@@ -39,7 +39,7 @@ async function fixture(t, mutateStage = () => {}, useStockScope = false) {
   const packager = await import(pathToFileURL(packagerPath).href);
   const asar = await import(pathToFileURL(createRequire(packagerPath).resolve('@electron/asar')).href);
   await fsp.mkdir(resourcesPath);
-  // Preserve the exact earlier input. The current Beta 2 manifest is a different producer.
+  // Preserve the exact earlier input. The current Beta 3 manifest is a different producer.
   const raw = await fsp.readFile(path.join(__dirname, 'fixtures', 'resolve-alpha1-manifest.json'));
   const approvedHash = expectedPackagedManifest(raw, packager.defaultSanitizePackageJson);
   assert.equal(sha(raw), productionPins['package.json'], 'The original alpha manifest still matches the sealed raw pin.');
@@ -153,8 +153,8 @@ test('read-only inspector independently checks the portable report and every rea
   const asar = await import(pathToFileURL(createRequire(packagerPath).resolve('@electron/asar')).href);
   await fsp.mkdir(path.dirname(archive), { recursive: true });
   const raw = await fsp.readFile(path.join(regularSource, 'package.json'));
-  assert.equal(JSON.parse(raw).version, '0.7.0-beta.2');
-  assert.notEqual(sha(raw), productionPins['package.json'], 'The older Resolve seal must stay closed for Beta 2.');
+  assert.equal(JSON.parse(raw).version, '0.7.0-beta.3');
+  assert.notEqual(sha(raw), productionPins['package.json'], 'The older Resolve seal must stay closed for Beta 3.');
   const names = ['main.js','preload.js','package.json','ui/index.html','ui/renderer.js','ui/styles.css',
     'ui/locale.js','ui/locale-catalog.js','ui/desktop.js','ui/desktop.css','assets/app-icon/app-icon.ico','assets/app-icon/app-icon-256.png',
     'assets/app-icon/app-icon.svg','assets/app-icon/LICENSE.txt','assets/app-icon/PROVENANCE.md'];
@@ -187,7 +187,7 @@ test('read-only inspector independently checks the portable report and every rea
     await asar.createPackage(stage, archive);
     await fsp.writeFile(launcher, 'inert launcher identity');
     const pin = async file => { const bytes = await fsp.readFile(file); return { sizeBytes: bytes.length, sha256: sha(bytes) }; };
-    const content = Buffer.from(JSON.stringify({ status: 'build-verified-runtime-acceptance-pending', version: '0.7.0-beta.2',
+    const content = Buffer.from(JSON.stringify({ status: 'build-verified-runtime-acceptance-pending', version: '0.7.0-beta.3',
       runtimeSelection: { enginePair: REGULAR_WINDOWS_PAIR }, tools: { electron: '44.7.0', '@electron/packager': '20.3.0' },
       git: { commit: 'a'.repeat(40) }, packageDir: directory, asar: { ...await pin(archive), files }, executable: await pin(launcher) }));
     await fsp.writeFile(reportFile, content);

@@ -62,10 +62,10 @@
 #expert-runtime > details { margin: .55rem 0 0; padding: 0; border: 0; background: transparent; }
 #expert-runtime summary { font-size: .94rem; color: var(--recipe-text); }
 
-#replace-sources { inline-size: min(30rem, 92vw); padding: 1.5rem; }
-#replace-sources h2 { font-size: 1.28rem; }
-#replace-sources p { color: var(--muted); margin-block: 1rem 1.5rem; line-height: 1.5; }
-#replace-sources footer { justify-content: end; }
+:is(#replace-sources,#reset-options) { inline-size: min(30rem, 92vw); padding: 1.5rem; }
+:is(#replace-sources,#reset-options) h2 { font-size: 1.28rem; }
+:is(#replace-sources,#reset-options) p { color: var(--muted); margin-block: 1rem 1.5rem; line-height: 1.5; }
+:is(#replace-sources,#reset-options) footer { justify-content: end; }
 
 /* Windows studio. All colour and type decisions also apply to dialogs.
    Native window controls stay at the physical edge in both directions. */
@@ -123,7 +123,7 @@
     padding-right: calc(.5rem + 100% - env(titlebar-area-x,0px) - env(titlebar-area-width,100%));
     app-region: drag; user-select: none;
     .app-header, .workspace-navigation { display: contents; }
-    .app-brand { grid-area: brand; color: inherit; display: flex; align-items: center; gap: .55rem;
+    .app-brand { grid-area: brand; color: var(--text); display: flex; align-items: center; gap: .55rem;
       padding-inline-end: var(--pad); border-inline-end: var(--line); margin-inline-end: .65rem; }
     .brand-mark { width: 1.75rem; height: 1.75rem; }
     .app-brand h1 { font-size: 1.1rem; font-weight: 680; }
@@ -1142,5 +1142,135 @@
     #compare-next::before { content: "→"; padding-inline-end: .65rem; }
     &:dir(rtl) #compare-next::before { content: "←"; }
     footer { justify-content: end; }
+  }
+}
+
+/* The navigation column stays in place as the user moves through settings.
+   Secondary windows use the same desktop scale as the media workbench. */
+:root[data-workbench="regular"][data-studio="true"] {
+  #workspace-settings, #workspace-help { max-width: 89rem; margin: 0 auto; }
+  #workspace-settings {
+    display: grid; grid-template-columns: clamp(13rem,23.5vw,19rem) minmax(0,1fr);
+    grid-template-areas: "title title" "nav page";
+    align-items: start; gap: clamp(1rem,4.5vh,2.6rem) 0; padding: .6rem .25rem 1rem;
+  }
+  #settings-titlebar {
+    grid-area: title; display: flex; align-items: center; gap: 1.85rem;
+    .workspace-title { margin: 0; font-size: 1.7rem; }
+    button { min-height: 2.6rem; font-size: 1rem; }
+  }
+  #settings-back { display: inline-flex; gap: .6rem; align-items: center; min-width: 7.5rem; padding: .4rem .85rem; }
+  #settings-back svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; }
+  &:dir(rtl) #settings-back svg { transform: scaleX(-1); }
+  #settings-unsaved { margin-inline-start: auto; color: var(--orange); }
+  #settings-nav {
+    grid-area: nav; display: grid; align-content: start; gap: .45rem;
+    min-height: min(63vh,31rem); padding: .55rem 1.05rem .5rem 0; border-inline-end: var(--line);
+    padding-inline: 0 1.05rem; position: sticky; top: 1rem;
+    button {
+      text-align: start; border: 1px solid transparent; color: var(--muted); font-size: 1.03rem;
+      background: transparent; font-weight: 450; min-height: 2.95rem; padding: .6rem 1.2rem;
+    }
+    button:hover { background: var(--row-hover); color: var(--text); }
+    button[aria-current="page"] { background: var(--focus-fill); color: var(--key); font-weight: 600; }
+  }
+  #settings-compact { display: none; }
+  #workspace-settings > .panel {
+    grid-area: page; margin: 0; padding: .8rem 2rem 1.25rem; width: 100%;
+    border: 0; background: transparent; box-shadow: none;
+    h2 { font: 650 1.43rem/1.35 var(--desk-font); margin: 0; }
+    h3 { font-size: 1.1rem; margin: 0; }
+    h2 + p, p + .action-row { margin-block-start: .85rem; }
+    button, select { font-size: 1rem; min-height: 2.55rem; }
+    .hint, p, label, summary, .appearance-description { font-size: .95rem; line-height: 1.46; }
+    summary { padding: .35rem 0; }
+    p, .appearance-description { margin: .6rem 0; color: var(--muted); }
+    p:empty { margin: 0; }
+    .eyebrow, .scope-label { display: none; }
+  }
+  #workspace-settings .appearance-layout { display: grid; align-items: start;
+    grid-template-columns: repeat(2,minmax(0,17rem)); gap: 1rem; margin-top: 1.25rem; }
+  #workspace-settings .appearance-layout #size-setting { grid-column: auto; }
+  #workspace-settings .appearance-description { grid-column: 1 / -1; }
+  #workspace-settings #appearance-description { padding-top: 1.5rem; border-top: var(--line); }
+  #workspace-settings .appearance-layout p:empty, #workspace-settings #language-status:empty { display: none; }
+  #workspace-settings #language-choice { width: min(100%,25rem); margin-top: 1rem; }
+  #workspace-settings #app-language { height: auto; padding: .25rem; overflow-y: auto; }
+  #app-language option { padding: .37rem .65rem; color: var(--text); }
+  #app-language option:checked { background-color: var(--focus-fill); color: var(--key); }
+  #workspace-settings .defaults-grid {
+    grid-template-columns: repeat(2, minmax(0,1fr)); gap: .9rem 1.1rem;
+  }
+  #workspace-settings :is(.defaults-grid,.appearance-layout) select { width: 100%; }
+  #workspace-settings #app-settings-fields { border: none; padding: .25rem 0; margin-top: .8rem; }
+  #defaults-actions { position: sticky; bottom: 0; background: var(--background); border-block: var(--line);
+    padding: .75rem 0; justify-content: flex-end; z-index: 1; }
+  #app-settings-reset { order: -1; margin-inline-end: auto; }
+  &:dir(rtl) #workspace-help #about-panel :is(.about-identity, #runtime-information) dd[dir="ltr"] { text-align: right; }
+  #workspace-history .history-scroll th.selection-cell { width: 5.5rem; }
+  #places-current dl { margin: 1.6rem 0; }
+  #places-current dl div { margin-block: 1.25rem; }
+  #places-current dt { color: var(--muted); font-size: .95rem; }
+  #places-current dd { margin: .25rem 0; text-align: start; overflow-wrap: anywhere; user-select: text; }
+  #workspace-settings .local-option { border-top: var(--line); padding: 1.1rem 0; margin-top: 1rem; }
+  #privacy-clear { margin-top: .85rem; }
+  #workspace-help #about-panel {
+    background: transparent; border: 0; box-shadow: none; max-width: 70rem;
+    padding: 0 clamp(.2rem,3vw,3.3rem) 1rem; margin: 0 auto;
+    > .section-heading { display: flex; flex-direction: column-reverse; gap: clamp(1rem,5vh,3.3rem); align-items: start; }
+    #about-back { min-height: 2.55rem; font-size: 1rem; padding-inline: .95rem; }
+    .about-heading { gap: .95rem; }
+    .brand-mark { width: 2.4rem; height: 2.4rem; }
+    #help-heading { font-size: clamp(1.55rem,2.8vw,2.25rem); line-height: 1.2; margin: 0; }
+    #about-build-label { font-size: 1.08rem; color: var(--key); font-weight: 600; margin: .5rem 0 0; }
+    #about-description { font-size: 1.06rem; margin: 1rem 0 1.55rem; margin-inline-start: 3.35rem; color: var(--muted); }
+    .about-identity { margin: .4rem 0 1.4rem; padding-inline-start: 3.35rem; background: transparent; }
+    .about-identity > div { border: none; padding: 0; background: transparent; }
+    > details { margin: 0; padding: 0; border-top: var(--line); }
+    > details > summary {
+      display: grid; gap: 1rem; grid-template-columns: minmax(0,.84fr) minmax(0,1.16fr) auto;
+      align-items: center; padding: 1rem 1.3rem; padding-inline-start: 3.35rem; min-height: 3.8rem;
+      font: 600 1.07rem/1.4 var(--desk-font); color: var(--text); cursor: pointer;
+    }
+    > details > summary:hover { background: var(--row-hover); }
+    > details > summary::after {
+      content: ''; width: .5rem; height: .5rem; border-style: solid;
+      border-width: 2px 2px 0 0; border-color: var(--muted); transform: rotate(45deg);
+    }
+    > details[open] > summary::after { transform: rotate(135deg); }
+    > details > .about-hint, .about-hint { display: block; font-size: 1rem; color: var(--muted); font-weight: 400; }
+    > details[open] > :not(summary) { margin-block: .75rem; margin-inline: 1rem; }
+    #runtime-information dd, dd, #runtime-locations { overflow-wrap: anywhere; user-select: text; min-width: 0; }
+    #runtime-information dd { margin: 0; }
+    #runtime-refresh { margin-inline-start: 1rem; }
+    #engine-summary { font-size: 1.1rem; font-weight: 600; color: var(--key); }
+  }
+  &:dir(rtl) #workspace-help #about-panel > details:not([open]) > summary::after { transform: rotate(-135deg); }
+  &[data-theme="classic"] #settings-nav button { border: 2px outset #e4e1db; background: var(--inset); color: var(--text); }
+  &[data-theme="classic"] #settings-nav button[aria-current="page"] { border-style: inset; color: white; background: #10296a; }
+  @media (max-width: 920px), (max-height: 565px) {
+    #workspace-settings { display: block; padding-top: 0; }
+    #settings-titlebar { gap: .8rem; flex-wrap: wrap; }
+    #settings-titlebar .workspace-title { font-size: 1.35rem; }
+    #settings-back { min-width: auto; }
+    #settings-nav { display: none; }
+    #settings-compact { display: block; margin: .4rem 0; }
+    #settings-choice { width: min(100%,26rem); }
+    #workspace-settings > .panel { padding: .3rem; }
+    #defaults-actions { position: static; }
+    #workspace-help #about-panel .about-identity { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    #workspace-help #about-panel { padding-inline: .5rem; }
+    #workspace-help #about-panel > details > summary { padding-inline: .2rem .8rem; }
+    #workspace-help #about-panel #about-description, #workspace-help #about-panel .about-identity { padding-inline-start: 0; margin-inline: 0; }
+  }
+  @media (max-width: 680px) {
+    #workspace-settings .appearance-layout, #workspace-settings .defaults-grid { grid-template-columns: minmax(0,1fr); }
+    #workspace-help #about-panel > details > summary { grid-template-columns: minmax(0,1fr) auto; }
+    #workspace-help #about-panel > details > summary .about-hint { display: none; }
+    #workspace-help #about-panel .about-identity { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (forced-colors: active) {
+    #settings-nav button { border: 1px solid ButtonText; }
+    #settings-nav button[aria-current="page"] { border-color: Highlight; text-decoration: underline; }
   }
 }

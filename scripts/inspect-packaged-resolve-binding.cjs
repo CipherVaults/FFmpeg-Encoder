@@ -30,7 +30,7 @@ function getResolvePolicyIdentity(catalog) {
 
 function expectedPackagedManifest(raw, sanitize) {
   const source = JSON.parse(raw.toString('utf8'));
-  assert(source.main === 'main.js' && source.type === 'commonjs' && ['0.7.0-alpha.1', '0.7.0-beta.2'].includes(source.version));
+  assert(source.main === 'main.js' && source.type === 'commonjs' && ['0.7.0-alpha.1', '0.7.0-beta.2', '0.7.0-beta.3'].includes(source.version));
   const sanitized = sanitize(structuredClone(source));
   // The current official inputs have only scripts and devDependencies removed.
   const expected = structuredClone(source);
@@ -45,7 +45,7 @@ async function inspect({ sourceRoot, reportFile, reportSha256 }) {
   const built = await readBoundedJson(reportFile, 256 * 1024, reportSha256);
   assert(path.basename(reportFile) === 'build-report.json');
   assert.equal(built.status, 'build-verified-runtime-acceptance-pending');
-  assert(['0.7.0-alpha.1', '0.7.0-beta.2'].includes(built.version));
+  assert(['0.7.0-alpha.1', '0.7.0-beta.2', '0.7.0-beta.3'].includes(built.version));
   assert.equal(built.runtimeSelection.enginePair, REGULAR_WINDOWS_PAIR);
   assert.equal(built.tools.electron, ELECTRON_VERSION);
   assert.equal(built.tools['@electron/packager'], '20.3.0');

@@ -5297,3 +5297,62 @@ test('a primed audio clock cannot move video progress backwards at the first enc
   const copy = { fileId: row.id, stage: 'remuxing', frame: 0, seconds: 0.41, etaSeconds: 1, percent: 25 };
   assert.equal(progressView({ ...base, operation: 'remux', progress: copy }).progress, copy);
 });
+
+test('Windows Settings holds an unsaved default across panels and About, and discards without saving', async () => {
+  const { api } = autoEncodeFixture(), h = await harness(api);
+  const by = h.byId;
+  await by('studio-settings').click();
+  await by('settings-defaults').click();
+  by('default-resolution').value = '1080';
+  await by('default-resolution').emit('change');
+  await by('settings-appearance').click();
+  assert.equal(by('settings-unsaved').hidden, false);
+  assert.equal(by('options-defaults').hidden, true);
+  await by('settings-about').click();
+  assert.equal(by('about-panel').hidden, false);
+  await by('about-back').click();
+  assert.equal(by('options-appearance').hidden, false);
+  await by('settings-unsaved').click();
+  assert.equal(by('options-defaults').hidden, false);
+  for (const id of ['app-settings-reset', 'app-settings-reload']) {
+    await by(id).click();
+    assert.equal(h.document.activeElement, by('reset-cancel'));
+    await by('reset-options').emit('cancel');
+    assert.equal(by('default-resolution').value, '1080');
+  }
+  await by('app-settings-discard').click();
+  assert.equal(by('default-resolution').value, defaults().defaults.resolution);
+  assert.equal(by('settings-unsaved').hidden, true);
+  assert.equal(h.calls.filter(c => ['resetAppSettings','saveAppSettings','prepareBatch'].includes(c.name)).length, 0);
+  await by('settings-back').click();
+  assert.equal(by('workspace-encode').hidden, false);
+});
+
+test('Windows Forget explains both lanes, preserves manual selection on cancel and refuses while a peer runs', async () => {
+  const { api, state } = autoEncodeFixture();
+  const h = await harness({ ...api, forgetPreferences: async () => ({ settingsByProfile: {}, inputFolder: null, outputFolder: null, profileId: profile.id }) });
+  const by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  await by('clear-selection').click();
+  const count = by('selected-count').textContent;
+  await by('studio-settings').click();
+  await by('settings-folders').click();
+  assert.equal(by('places-input').textContent, 'inputs');
+  await by('forget-preferences').click();
+  assert.match(by('reset-warning').textContent, /Encode and Remux/);
+  await by('reset-cancel').click();
+  await by('settings-back').click();
+  assert.equal(by('selected-count').textContent, count);
+  await by('studio-settings').click();
+  await by('forget-preferences').click();
+  h.update({ ...state(8, 'ready'), activeOperations: ['remux'] });
+  assert.equal(by('forget-preferences').disabled, true);
+  await by('reset-confirm').click();
+  assert.equal(h.calls.some(c => c.name === 'forgetPreferences'), false);
+  h.update(state(9, 'idle'));
+  await by('forget-preferences').click();
+  await by('reset-confirm').click();
+  assert.equal(h.calls.filter(c => c.name === 'forgetPreferences').length, 1);
+  assert.equal(by('places-input').textContent, 'No folder selected');
+});

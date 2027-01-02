@@ -406,13 +406,13 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    historicalOnly++;
    continue;
   }else if(name==='package.json'){
-   // Beta 2 changes only the version. Keep the original calibration identity
+   // Beta 3 changes only the version. Keep the original calibration identity
    // and compare the two exact inputs, including the full dependency list.
    const prior=fs.readFileSync(path.join(__dirname,'fixtures','resolve-alpha1-manifest.json'));
    assert.equal(hash,'b5678dc133c1e5fb8da250bfe828c9da55f50d89dac3728af1f0870693e69a82');
    assert.equal(crypto.createHash('sha256').update(prior).digest('hex'),hash);
-   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:990,sha256:'b591c9401125cde0af3d40c34f17988cff11682af5adeb1893a2d27e3ef3fcf3'});
-   assert.deepEqual(JSON.parse(bytes),{...JSON.parse(prior),version:'0.7.0-beta.2'});
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:990,sha256:'551d1abefba9c49b826dbe06bfa9ff854e98d7f81cbe8011a2b8fe8be5aa6975'});
+   assert.deepEqual(JSON.parse(bytes),{...JSON.parse(prior),version:'0.7.0-beta.3'});
    changed++;
   }else if(name==='linux-blue/workbench-long-range-calibration.cjs'){
    // Only the import changed to a pathless copy of the same arithmetic.

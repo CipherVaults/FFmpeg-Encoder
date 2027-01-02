@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerIpc } = require('../src/ipc.cjs');
-function harness(serviceOverrides = {}, appearance = { load() {}, set() {} }) {
+function harness(serviceOverrides = {}, appearance = { load() {}, set() {} }, localBuildInfo) {
   const handlers = new Map();
   const frame = { url: 'file:///app/ui/index.html' };
   const window = { isDestroyed: () => false, webContents: { mainFrame: frame } };
   const event = { sender: window.webContents, senderFrame: frame };
   let starts = 0;
   const unregister = registerIpc({ ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), removeHandler: channel => handlers.delete(channel) }, window,
-    service: { snapshot: () => ({ phase: 'idle' }), startBatch: () => { starts++; return {}; }, ...serviceOverrides }, appearance, dialog: {}, entryUrl: frame.url });
+    service: { snapshot: () => ({ phase: 'idle' }), startBatch: () => { starts++; return {}; }, ...serviceOverrides }, appearance, localBuildInfo, dialog: {}, entryUrl: frame.url });
   return { handlers, event, window, unregister, starts: () => starts };
 }
 
@@ -274,4 +274,18 @@ test('delayed request diagnostic cannot open picker after busy or window close',
   assert.deepEqual(pickerMarkers(h).map(x=>x.context.outcome),['requested','admission-rejected']);
   assert.ok(pickerMarkers(h).every(x=>!x.reason.includes('OPENED')));
  }
+});
+
+test('About accepts no path, reads its own package only for this window and never decorates service diagnostics', async () => {
+  let reads = 0;
+  const original = Object.freeze({ appVersion: '0.7.0-beta.3' });
+  const desktop = { kind: 'portable-folder', data: 'local data', archiveSha256: 'c'.repeat(64) };
+  const { handlers, event } = harness({ getRuntimeInformation: () => original }, undefined, async () => { reads++; return desktop; });
+  const about = handlers.get('encoder:runtime-information');
+  assert.equal((await about(event, 'other-path')).error.code, 'INVALID_REQUEST');
+  assert.equal((await about({ ...event, sender: {} })).error.code, 'UNTRUSTED_SENDER');
+  assert.equal(reads, 0);
+  assert.deepEqual(await about(event), { ok: true, value: { ...original, desktop } });
+  assert.equal(reads, 1);
+  assert.equal(Object.hasOwn(original, 'desktop'), false);
 });

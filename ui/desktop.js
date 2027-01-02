@@ -102,6 +102,69 @@
       measuredFileSizes, liveTotals, historyTotals });
   })();
 
+  // Settings are part of the existing window. Moving a control between
+  // sections preserves the same form element and pending preference writes.
+  function settingsSurface({ byId, visible, back, about, history, t, put, setDisabled }) {
+    const names = ['appearance', 'language', 'defaults', 'folders', 'privacy'];
+    const choice = byId('settings-choice');
+    const navigation = names.map(name => byId('settings-' + name));
+    const pages = names.map(name => byId('options-' + name));
+    let current = 0;
+    for (const id of ['settings-titlebar', 'settings-nav', 'settings-compact', 'places-current',
+      'app-settings-discard', 'about-description', 'about-support']) visible(id, true);
+    visible('legacy-settings-title', false);
+    for (const id of ['appearance-language', 'language-status']) byId('language-choice').append(byId(id));
+    byId('privacy-clear').append(byId('clear-inspection-cache'));
+    byId('remembered-workflow').open = true;
+    byId('app-language').setAttribute('size', '8');
+
+    function select(n, focus = false) {
+      const button = navigation[n];
+      if (!button) return;
+      current = n;
+      choice.value = names[n];
+      for (const [k, pane] of pages.entries()) {
+        navigation[k].setAttribute('aria-current', n === k ? 'page' : 'false');
+        navigation[k].tabIndex = n === k ? 0 : -1;
+        pane.hidden = n !== k;
+      }
+      byId('workspace-viewport').scrollTop = 0;
+      if (focus) button.focus();
+    }
+    for (const [n, button] of navigation.entries()) {
+      button.addEventListener('click', () => select(n));
+      button.addEventListener('keydown', event => {
+        const last = names.length - 1;
+        const next = { ArrowUp: n ? n - 1 : last, ArrowDown: n === last ? 0 : n + 1, Home: 0, End: last };
+        if (!Object.hasOwn(next, event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
+        event.preventDefault();
+        select(next[event.key], true);
+      });
+    }
+    choice.addEventListener('change', () => {
+      if (choice.value === 'about') { choice.value = names[current]; about(choice); }
+      else select(names.indexOf(choice.value));
+    });
+    byId('settings-about').addEventListener('click', () => about(byId('settings-about')));
+    byId('settings-back').addEventListener('click', back);
+    byId('settings-unsaved').addEventListener('click', () => {
+      select(names.indexOf('defaults')); byId('default-full-audio').focus();
+    });
+    byId('settings-history').addEventListener('click', () => history(false));
+    for (const id of ['settings-report','about-report']) byId(id).addEventListener('click', () => history(true));
+    select(current);
+
+    function refresh({ dirty, input, output, canDiscard }) {
+      visible('settings-unsaved', dirty);
+      setDisabled(byId('app-settings-discard'), !canDiscard);
+      put('places-input', input || t('No folder selected'));
+      put('places-output', output || t('No folder selected'));
+      put('remembered-heading', t('Remembered encoding settings'));
+      put('remembered-details', t('Forgetting locations and settings clears both file lists. Saved videos and history stay on this PC.'));
+    }
+    return Object.freeze({ refresh });
+  }
+
   function expertEditor({ byId, t, isolate, describe, current, commit, close }) {
     const preset = byId('expert-preset'), quality = byId('expert-quality');
     const slider = byId('expert-slider');
@@ -571,5 +634,5 @@
     return Object.freeze({ arrange, describe, queue, facts, monitor, results, remuxFile, leaf });
   }
 
-  window.encoderDesktop = Object.freeze({ batchModel, expertEditor, sourceSelection, cutEditor, setupSurface });
+  window.encoderDesktop = Object.freeze({ batchModel, settingsSurface, expertEditor, sourceSelection, cutEditor, setupSurface });
 })();

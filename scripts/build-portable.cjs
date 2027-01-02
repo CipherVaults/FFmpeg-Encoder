@@ -18,8 +18,8 @@ function selectPortableRuntime(packageJson) {
   if (/^0\.6\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(packageJson.version)) {
     return { mode: 'legacy-0.6', electronVersion: '44.2.0', manifestName: 'binary-manifest.json' };
   }
-  assert(['0.7.0-alpha.1', '0.7.0-beta.2'].includes(packageJson.version),
-    'Expected approved legacy 0.6.x or local Windows 0.7.0-alpha.1 / 0.7.0-beta.2 candidate.');
+  assert(['0.7.0-alpha.1', '0.7.0-beta.2', '0.7.0-beta.3'].includes(packageJson.version),
+    'Expected approved legacy 0.6.x or local Windows 0.7.0-alpha.1 / 0.7.0-beta.2 / 0.7.0-beta.3 candidate.');
   return { mode: 'candidate-0.7', electronVersion: '44.7.0', manifestName: MANIFEST_NAME };
 }
 

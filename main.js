@@ -185,6 +185,34 @@ try {
   startupFailed(error);
 }
 
+// Local About information, never a trust decision. Read the program archive
+// only on demand. No renderer-supplied path, process launch or remote lookup.
+let desktopBuild;
+async function localBuildInfo() {
+  if (desktopBuild) return desktopBuild;
+  const info = { kind: app.isPackaged ? 'package' : 'development', data: stateDir, archiveSha256: null };
+  if (app.isPackaged && process.platform === 'win32') {
+    const base = path.dirname(app.getPath('exe'));
+    const setup = path.join(base, 'Uninstall.exe');
+    try {
+      const entry = await fs.promises.lstat(setup);
+      if (entry.isFile() && !entry.isSymbolicLink()) info.kind = 'installed-folder';
+    } catch (error) { if (error.code === 'ENOENT') info.kind = 'portable-folder'; }
+    try {
+      // Electron's usual fs treats the archive itself as a directory.
+      const raw = require('original-fs');
+      if (path.basename(root) === 'app.asar' && path.dirname(root) === process.resourcesPath) {
+        const stat = await raw.promises.lstat(root);
+        if (stat.isFile() && !stat.isSymbolicLink() && stat.size > 0 && stat.size <= 32 * 1024 * 1024) {
+          info.archiveSha256 = require('node:crypto').createHash('sha256').update(await raw.promises.readFile(root)).digest('hex');
+        }
+      }
+    } catch { /* Keep the version and folder available if identity cannot be read. */ }
+  }
+  desktopBuild = Object.freeze(info);
+  return desktopBuild;
+}
+
 async function createWindow() {
   let nativeFilesFailure = null;
   let batchResults;
@@ -264,7 +292,7 @@ async function createWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-frame-navigate', event => event.preventDefault());
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  ipcRegistration = registerIpc({ ipcMain, window, service, appearance: appearanceFacade, language, dialogText, dialog, entryUrl, batchResults, preferenceDrainMs: 3000 });
+  ipcRegistration = registerIpc({ ipcMain, window, service, localBuildInfo: batchResults ? localBuildInfo : null, appearance: appearanceFacade, language, dialogText, dialog, entryUrl, batchResults, preferenceDrainMs: 3000 });
   service.on('update', snapshot => {
     if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('encoder:update', snapshot);
   });

@@ -239,6 +239,16 @@ The desktop batch model now resolves the running file by ID and queue position, 
 
 The real desktop trace replayed without a window. The first 38 events contained three premature estimates. In the corrected trace of 39 updates, all three premature estimates stayed hidden, eight later estimates stayed available and all three saves showed validation separately. Both batches reported 23.1 MB to 21.6 MB, 1.5 MB saved, three successes and one blocked two-video-track input. The editor never covered the live monitor. Local evidence includes the failing `monitor-stale-control` and `startup-eta-control`, then `monitor-desktop1`, `monitor-desktop2` and 238 passing affected tests in `monitor-all`.
 
+## Give Settings and About a Windows layout and a safe return
+
+The [monitor checkpoint passed both hosted platforms](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53253841600). The Windows build now identifies itself as 0.7.0-beta.3. It remains a private test candidate. The version change grants no preservation policy or package acceptance.
+
+Settings groups appearance, language, batch defaults, files and folders, and privacy. Back returns to the working tab. A pending change stays visible across sections, including a visit to About. Discard restores the stored values. Forget explains that it resets both sets of folders and selections. It defaults to Cancel and clears both views only after the coordinator confirms. About displays the observed engines, versions, credits, notices and local data folder. A packaged build also attempts to show its own archive hash on demand. A folder label is descriptive only.
+
+The isolated Windows walk saved 1080p and MP4, changed languages and themes, restarted with Classic and Arabic and checked both saved values. The first screenshots exposed low contrast in the Classic title and a reordered version in Arabic. The corrected walk covered 58 states with no horizontal overflow in the measured controls. The narrow layout scrolls vertically where needed. The text check sampled 1,555 instances with opaque backgrounds, excluding disabled controls and complex backgrounds. It is separate from Narrator and physical input tests.
+
+Local checks include 377 affected cases, then 212 overlapping renderer and locale cases after visual corrections, and seven separate source inventory checks. The initial test parser required an explicit SVG closing tag. Local evidence includes `settings-focus1`, `settings-focus2`, `settings-dev3`, `settings-final-render`, `settings-final` and `options1` through `options3`.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

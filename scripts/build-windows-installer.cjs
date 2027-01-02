@@ -13,8 +13,8 @@ const { verifyRegularWindowsRuntime } = require('../src/regular-windows-runtime.
 const { hashFile, packageManifest, inventoryPackage } = require('./build-portable.cjs');
 
 const APP = 'FFmpeg Encoder.exe';
-const VERSION = '0.7.0-beta.2';
-const PRODUCT = 'FFmpeg Encoder 0.7 Beta 2';
+const VERSION = '0.7.0-beta.3';
+const PRODUCT = 'FFmpeg Encoder 0.7 Beta 3';
 const SETUP = 'FFmpeg-Encoder-' + VERSION + '-Setup-win32-x64.exe';
 const KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FFmpegEncoder070RegularCandidate';
 // The installed profile is stored beside the application. Retain the original
@@ -81,9 +81,9 @@ function renderSetup({ rows, stage, out, icon }) {
     'Unicode true', '!include "LogicLib.nsh"', '!include "x64.nsh"', 'Name ' + quote(PRODUCT), 'OutFile ' + quote(path.join(out, SETUP)),
     'Icon ' + quote(icon), 'UninstallIcon ' + quote(icon),
     'RequestExecutionLevel user', 'CRCCheck force', 'SetCompressor /SOLID lzma', 'SetCompressorDictSize 16',
-    'VIProductVersion 0.7.0.2', 'VIAddVersionKey "ProductName" ' + quote(PRODUCT),
+    'VIProductVersion 0.7.0.3', 'VIAddVersionKey "ProductName" ' + quote(PRODUCT),
     'VIAddVersionKey "FileVersion" ' + quote(VERSION), 'VIAddVersionKey "ProductVersion" ' + quote(VERSION),
-    'VIAddVersionKey "FileDescription" "FFmpeg Encoder 0.7 Beta 2 setup"',
+    'VIAddVersionKey "FileDescription" "FFmpeg Encoder 0.7 Beta 3 setup"',
     'VIAddVersionKey "CompanyName" "FFmpeg Encoder project"', 'VIAddVersionKey "LegalCopyright" "See bundled notices"',
     'InstallDir ' + q(ROOT), 'ShowInstDetails show', 'ShowUninstDetails show',
     'Page instfiles', 'UninstPage uninstConfirm', 'UninstPage instfiles',

@@ -6,7 +6,7 @@ const PREFERENCE_DRAIN_DONE = 'encoder:encode-preferences-drained';
 
 // Each channel has one purpose. Both WebContents and its top-level frame must
 // match; a compromised subframe must not inherit the application's privileges.
-function registerIpc({ ipcMain, window, service, appearance, language, dialogText = text => text, dialog, entryUrl, workbenchSession, batchResults, preferenceDrainMs = 0 }) {
+function registerIpc({ ipcMain, window, service, localBuildInfo, appearance, language, dialogText = text => text, dialog, entryUrl, workbenchSession, batchResults, preferenceDrainMs = 0 }) {
   let preferenceClientReady = false, drainingPreferences = false, preferenceDrain;
   let pickingFolder = false, inFlight = 0, registered = true, accepting = true;
   const settlementWaiters = [], settlementFailures = [];
@@ -80,7 +80,10 @@ function registerIpc({ ipcMain, window, service, appearance, language, dialogTex
     'encoder:app-settings': [0, () => service.getAppSettings()],
     'encoder:save-app-settings': [1, payload => service.saveAppSettings(payload)],
     'encoder:reset-app-settings': [1, payload => service.resetAppSettings(payload)],
-    'encoder:runtime-information': [0, () => service.getRuntimeInformation()],
+    'encoder:runtime-information': [0, async () => {
+      const observed = await service.getRuntimeInformation();
+      return localBuildInfo ? { ...observed, desktop: await localBuildInfo() } : observed;
+    }],
     'encoder:open-completed-output': [1, payload => service.openCompletedOutput(payload)],
     'encoder:save-settings': [1, payload => service.saveSettings(payload)],
     'encoder:remember-encode-resolution': [1, payload => service.rememberEncodeResolution(payload)],

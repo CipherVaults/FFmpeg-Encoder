@@ -386,6 +386,7 @@
 
   let lastPrimaryWorkspace = 'encode';
   let aboutReturnWorkspace = 'help';
+  let settingsReturn = 'encode', settingsView = null, runtimeInfo = null;
   let aboutReturnControl = null;
   let activeWorkspace = 'encode';
   let workspaceNavigationRevision = 0;
@@ -755,7 +756,7 @@
     activateWorkspace('help');
     visible('help-topics', false);
     visible('about-panel', true);
-    put('about-back', returnWorkspace === 'help' ? t('Back to Help') : t('Back to workbench'));
+    put('about-back', t(returnWorkspace === 'help' ? 'Back to Help' : returnWorkspace === 'settings' ? 'Back to Settings' : 'Back to workbench'));
     byId('help-heading').focus();
   }
 
@@ -770,6 +771,8 @@
     if (!workspaceNames.includes(name)) return;
     workspaceNavigationRevision++;
     const switched = name !== activeWorkspace;
+    if (name === 'settings' && switched && activeWorkspace !== 'help') settingsReturn = activeWorkspace;
+    else if (name === 'settings' && activeWorkspace === 'help' && byId('about-panel').hidden) settingsReturn = lastPrimaryWorkspace;
     activeWorkspace = name;
     if (primaryWorkspaces.includes(name)) lastPrimaryWorkspace = name;
     else if (name === 'history') lastPrimaryWorkspace = 'jobs';
@@ -906,6 +909,7 @@
     byId('app-settings-save').disabled = !appDefaults || defaultsLoading || !defaultsDirty || defaultsNeedsReload || Boolean(appDefaults.persistence?.resetRequired);
     byId('app-settings-reset').disabled = !appDefaults || defaultsLoading || defaultsNeedsReload;
     byId('app-settings-reload').disabled = defaultsLoading;
+    refreshSettingsView();
   }
 
   function showAppDefaults(result, message = '') {
@@ -962,13 +966,16 @@
     } finally { defaultsLoading = false; renderDefaultActions(); }
   }
 
-  async function loadRuntimeInformation() {
-    const request = ++runtimeRequest;
-    byId('runtime-refresh').disabled = true;
-    localError('runtime-error', null); put('runtime-status', t('Reading reported runtime versions…'));
-    try {
-      const information = await api.getRuntimeInformation();
-      if (request !== runtimeRequest) return;
+  function showRuntimeInformation(information) {
+      const desktop = information.desktop;
+      const kind = { development: 'Source build', 'installed-folder': 'Installed folder',
+        'portable-folder': 'Portable folder', package: 'Windows package' }[desktop?.kind];
+      if (kind) put('about-build-label', ['Windows', information.architecture, t(kind)].filter(Boolean).join(' · '));
+      const engines = ['ffmpeg','ffprobe'].map(name => {
+        const media = information.media?.[name];
+        return name + ' ' + (media?.status === 'observed' && media.version ? media.version : t('Not reported'));
+      });
+      put('engine-summary', engines.join(' · '));
       put('about-app-version', information.appVersion || '—');
       for (const name of ['ffmpeg', 'ffprobe']) {
         const media = information.media?.[name];
@@ -976,6 +983,9 @@
       }
       const rows = [['Application', information.appVersion], ['Electron', information.electron], ['Chromium', information.chromium],
         ['Node.js', information.node], ['Platform / architecture', [information.platform, information.architecture].filter(Boolean).join(' / ')]];
+      if (kind) rows.push(['Build', t(kind)]);
+      if (desktop?.archiveSha256) rows.push(['ASAR SHA-256', desktop.archiveSha256]);
+      if (desktop?.data) rows.push(['App data', desktop.data]);
       for (const name of ['ffmpeg', 'ffprobe']) {
         const media = information.media?.[name];
         rows.push([name, media?.status === 'observed' && media.version ? media.version : t('Not yet observed in this session')]);
@@ -984,9 +994,24 @@
       for (const [label, value] of rows) {
         const term = document.createElement('dt'); term.textContent = t(label);
         const detail = document.createElement('dd'); detail.textContent = value || t('Not reported by this runtime');
+        if (label === 'App data' || label === 'ASAR SHA-256' || label === 'Application') {
+          detail.dir = 'ltr';
+          detail.setAttribute('data-i18n-raw', '');
+        }
         list.append(term, detail);
       }
       put('runtime-locations', ['ffmpeg', 'ffprobe'].map(name => `${name}: ${information.media?.[name]?.executable || t('Not reported')}`).join('\n'));
+  }
+
+  async function loadRuntimeInformation() {
+    const request = ++runtimeRequest;
+    byId('runtime-refresh').disabled = true;
+    localError('runtime-error', null); put('runtime-status', t('Reading reported runtime versions…'));
+    try {
+      const information = await api.getRuntimeInformation();
+      if (request !== runtimeRequest) return;
+      runtimeInfo = information;
+      showRuntimeInformation(information);
       put('runtime-status', t('Reported by the running application. A version observation does not establish encoder or device availability.'));
     } catch (error) { if (request === runtimeRequest) { localError('runtime-error', error); put('runtime-status', t('Current runtime information is unavailable. Any previous display below has not been refreshed.')); } }
     finally { if (request === runtimeRequest) byId('runtime-refresh').disabled = false; }
@@ -2071,8 +2096,29 @@
   const studioEnabled = () => aggregateSnapshot?.workspaces?.encode?.backgroundEncode === true && !developerPreview;
   const studioReview = () => studioEnabled() && document.documentElement.dataset.review === 'true';
   const searches = new Map();
+  function refreshSettingsView() {
+    if (!settingsView || activeWorkspace !== 'settings') return;
+    const folders = displayedOperation === 'encode' ? { inputFolder, outputFolder } : operationViews.get('encode');
+    settingsView.refresh({ input: folders?.inputFolder?.path, output: folders?.outputFolder?.path,
+      dirty: defaultsDirty, canDiscard: appDefaults && defaultsDirty && !defaultsLoading && !defaultsNeedsReload });
+  }
+
+  function openSavedActivity(diagnostics) {
+    activateWorkspace('history', true);
+    if (diagnostics) {
+      byId('history-log').open = true;
+      byId('history-log-label').focus();
+    }
+  }
+
   function arrangeSurface(reviewing, ready) {
     if (!studioEnabled()) return;
+    settingsView ||= window.encoderDesktop.settingsSurface({ byId, t, visible, put, setDisabled,
+      back: () => {
+        activateWorkspace(settingsReturn);
+        if (!focusAvailable(byId('studio-settings'))) focusAvailable(byId('app-menu-trigger'));
+      }, about: opener => showAbout(opener, 'settings'), history: openSavedActivity });
+    refreshSettingsView();
     surface ||= window.encoderDesktop.setupSurface({ byId, t, duration, resultBytes, isolate, outputDimensions });
     cut ||= window.encoderDesktop.cutEditor({ byId, t, exactSeconds, secondsText, duration,
       modify(entry, field, value) {
@@ -4148,7 +4194,7 @@
     put('phase-badge', t(returningToEncodeSetup && !cancelPending ? 'Ready' : currentJobLabel()));
     if (aggregateSnapshot) {
       put('toggle-encoder-settings', t(automaticEncode() ? 'Expert' : 'Advanced…'));
-      put('about-build-label', t('Windows preview'));
+      if (!runtimeInfo?.desktop) put('about-build-label', t('Windows preview'));
       put('archive-standard-guide', t('Each mode remembers its own preset and quality. Switch off to restore Standard.'));
     }
     put('compact-encode-settings', settingsValid(false) ? describeSettings(currentSettings()) : '');
@@ -4403,7 +4449,9 @@
     visible('recipe-unavailable', unavailableRecipe);
     const recipeRefusal = activeRecipe?.reason || candidate?.reason;
     put('recipe-unavailable', unavailableRecipe ? [t(activeRecipe?.label || candidate?.label || selectedRecipeId), ownedText(recipeRefusal) || t('Recipe unavailable on this computer.'), t(selectedRecipeId ? 'Select Use standard options or Tested Default to review a batch without this recipe.' : 'Standard settings and Tested Default remain available.')].filter(Boolean).join(' · ') : '');
-    for (const id of ['forget-preferences', 'clear-inspection-cache']) byId(id).disabled = locked || !capabilities;
+    const maintenanceBlocked = locked || !capabilities || Boolean(aggregateSnapshot?.activeOperations?.length)
+      || [...operationCommandCounts.values()].some(count => count > 0);
+    for (const id of ['forget-preferences', 'clear-inspection-cache']) setDisabled(byId(id), maintenanceBlocked);
     syncPrepareButton(locked);
     byId('new-batch').disabled = locked || !terminal;
     put('new-batch', t(regularEncode ? 'Set up a new batch' : 'Choose files for another batch'));
@@ -4803,7 +4851,24 @@
   byId('open-about').addEventListener('click', () => showAbout(byId('app-menu-trigger')));
   byId('help-open-about').addEventListener('click', () => showAbout(byId('help-open-about'), 'help'));
   byId('help-open-history').addEventListener('click', () => activateWorkspace('history', true));
-  byId('about-back').addEventListener('click', () => { activateWorkspace(aboutReturnWorkspace); aboutReturnControl?.focus(); });
+  byId('about-back').addEventListener('click', () => {
+    activateWorkspace(aboutReturnWorkspace);
+    if (!focusAvailable(aboutReturnControl) && aboutReturnWorkspace === 'settings') {
+      if (!focusAvailable(byId('settings-choice'))) focusAvailable(byId('settings-about'));
+    }
+  });
+  byId('about-help').addEventListener('click', () => activateWorkspace('help', true));
+  byId('app-settings-discard').addEventListener('click', () => {
+    if (!appDefaults || !defaultsDirty || defaultsLoading || defaultsNeedsReload) return;
+    for (const [field, id] of Object.entries(defaultFields)) {
+      if (field === 'previewExpanded') byId(id).checked = appDefaults.defaults[field] === true;
+      else byId(id).value = appDefaults.defaults[field];
+    }
+    defaultsDirty = false;
+    renderDefaultActions();
+    renderDefaultsStatus();
+    byId('default-full-audio').focus();
+  });
   byId('app-menu').addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !byId('app-menu').open) return;
     event.preventDefault(); closeAppMenu(); byId('app-menu-trigger').focus();
@@ -4849,9 +4914,39 @@
   });
   byId('view-jobs').addEventListener('click', () => activateWorkspace('jobs', true));
   byId('jobs-open-encode').addEventListener('click', () => activateWorkspace(currentOperation(), true));
-  byId('app-settings-reload').addEventListener('click', () => { void loadAppDefaults(); });
+  // These actions affect stored choices or unsaved work. Give focus to
+  // Cancel, keep both drafts on dismissal and recheck availability on OK.
+  const resetDialog = byId('reset-options');
+  let resetRequest = null;
+  function cancelReset() {
+    resetRequest = null;
+    closeWorkbenchDialog(resetDialog);
+  }
+  function confirmReset(opener, heading, warning, label, action) {
+    if (!studioEnabled()) return action();
+    if (resetRequest || opener.disabled) return;
+    resetRequest = { opener, action };
+    put('reset-heading', t(heading));
+    put('reset-warning', t(warning));
+    put('reset-confirm', t(label));
+    openWorkbenchDialog(resetDialog, opener, byId('reset-cancel'));
+  }
+  resetDialog.addEventListener('close', () => finishWorkbenchDialog(resetDialog));
+  resetDialog.addEventListener('cancel', event => { event.preventDefault(); cancelReset(); });
+  byId('reset-cancel').addEventListener('click', cancelReset);
+  byId('reset-confirm').addEventListener('click', () => {
+    const request = resetRequest;
+    cancelReset();
+    if (request && !request.opener.disabled && activeWorkspace === 'settings') return request.action();
+  });
+  byId('app-settings-reload').addEventListener('click', () => defaultsDirty
+    ? confirmReset(byId('app-settings-reload'), 'Reload stored defaults?', 'Any unsaved changes to the defaults will be lost.',
+      'Reload stored defaults', loadAppDefaults)
+    : loadAppDefaults());
   byId('app-settings-form').addEventListener('submit', event => { event.preventDefault(); void saveAppDefaults(); });
-  byId('app-settings-reset').addEventListener('click', () => { void saveAppDefaults(true); });
+  byId('app-settings-reset').addEventListener('click', () => confirmReset(byId('app-settings-reset'),
+    'Restore factory defaults?', 'This replaces the defaults for new batches. Prepared and running jobs keep their settings.',
+    'Restore factory defaults', () => saveAppDefaults(true)));
   for (const [field, id] of Object.entries(batchOperationFields)) byId(id).addEventListener('change', () => {
     if (!editableOperationDraft()) return;
     batchOperationEdits.add(field); setOperationNotice(byId('batch-operation-notice'), null); syncSelection();
@@ -5019,7 +5114,11 @@
   }
   byId('clear-recipe').addEventListener('click', () => preferenceCommand(useStandard)
     .then(() => { if (!selectedRecipeId) focusAvailable(byId('archive-quality')); }));
-  byId('forget-preferences').addEventListener('click', () => preferenceCommand(async () => {
+  byId('forget-preferences').addEventListener('click', () => confirmReset(byId('forget-preferences'),
+    'Forget locations and encoding settings?',
+    'Both Encode and Remux will lose their current file lists, selections and edits. Your videos, saved results and batch defaults stay unchanged.',
+    'Forget settings', forgetWorkflow));
+  const forgetWorkflow = () => preferenceCommand(async () => {
     // Drain pending writes before forgetting, so an older debounce cannot
     // restore locations/settings after the explicit reset has completed.
     drainPendingSave(); await saveChain;
@@ -5028,8 +5127,24 @@
     saveFailure = null;
     applyPreferences(result, 'Remembered locations/settings forgotten. Output provenance and media were preserved.');
     resetEncodeIntake();
+    if (aggregateSnapshot) {
+      // The main coordinator revokes both sets of folder tokens together.
+      // Do not offer an old token from the other tab after its reset.
+      intakeViews.clear();
+      searches.clear();
+      for (const lane of laneKeys) editOperationView(lane, view => {
+        view.inputFolder = view.outputFolder = view.preparedFolderPair = null;
+        view.includeSubfolders = false;
+        view.dirty = view.editing = true;
+        view.selectedIds.clear();
+        view.reencodeChoices.clear();
+        view.batchOperationEdits.clear();
+        view.focusedFileId = view.displayedFileId = null;
+        view.batchFilter = 'all';
+      });
+    }
     invalidatePreview();
-  }));
+  });
   byId('clear-inspection-cache').addEventListener('click', () => command(async () => {
     await flushSettings();
     const result = await api.clearInspectionCache();
@@ -5652,6 +5767,7 @@
       if (historyRecord) renderHistoryRecord(historyRecord);
       if (historyExportNotice) renderHistoryExportNotice();
       if (savedBatchResult) renderSavedBatchResult();
+      if (runtimeInfo) showRuntimeInformation(runtimeInfo);
       render();
     });
     field.addEventListener('change', () => { put('language-status', ''); });

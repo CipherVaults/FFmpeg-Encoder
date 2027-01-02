@@ -1,33 +1,38 @@
-FFmpeg Encoder 0.7.0-beta.2 — Windows x64 portable preview
+FFmpeg Encoder 0.7.0-beta.3 — Private Windows x64 candidate
 
 Getting started
-Extract the entire ZIP into a new writable folder and open FFmpeg Encoder.exe.
+Extract the entire ZIP into a fresh writable folder and open FFmpeg Encoder.exe.
 Keep the executable and its resources together. Settings and batch history
-live in the data folder beside the executable. This preview leaves the
-installed 0.7 Candidate and its saved settings alone.
+live in the data folder beside the executable. An isolated portable folder
+leaves the installed 0.7 Beta 2 and its saved settings alone. Close one build
+before opening another. Use the portable copy first if you are trying Beta 3.
 
 Encode
-Add files or choose a folder. Include subfolders is optional. Choose your
-output folder and profile, then inspect the files. Review the selection and
-the output names before starting. Existing files are preserved.
+Choose a folder or add files. Choose a destination. One background check
+selects eligible videos, including earlier conversions. To exclude a file,
+clear its checkbox. Select a name to see the source, set the range or adjust
+audio. Filters do not clear selections. Review before Start. Existing output
+names are protected. Keep source is the default. Size limits only reduce
+larger video on supported combinations.
 
-With a compatible NVIDIA GPU, select AV1 and Archive Quality in Encode
-settings. Detail (CQ 30) is the starting point. Try Balanced (32) for a
-smaller archive, or Smaller (36) when space matters more than fine detail.
-Compare a short sample from your own footage. These are starting points,
-and the results depend on the scene. Preset and CQ stay editable. Advanced
-encoding shows the exact video options. To remove the extra Archive options
-and keep those two values, choose Standard. Tested Default resets the profile.
+On a supported NVIDIA device use Ada / Blackwell beside the encoder. AV1
+offers Detail 30, Balanced 32 and Smaller 36. H.265 starts at CQ 29 and
+H.264 at CQ 28 in this mode. Fine detail can cost time. Actual file size
+varies by scene. Switch off to restore Standard. Each mode remembers the
+preset and quality separately. Expert shows the exact video options.
 
-While encoding, the monitor shows the current file, source, output settings
-and measurements. The final size is an estimate until the file is saved.
-Use Set up a new batch to return to the folders, files and settings.
+Activity shows current work and saved results. During a batch, estimated
+numbers are provisional. Only confirmed saves count. Size comparisons exclude
+trims and files without both measurements. New batch returns to setup.
+If a save is uncertain, inspect the destination before trying again and keep
+all working copies. Let cancellation finish before removing a drive.
 
-Other tools
-Remux checks files automatically when you choose a source and destination.
-Activity shows running operations and saved batches. Use App menu to change
-interface size, theme, language or defaults, or to see Help and About.
-Allow jobs and cancellations to finish before removing a drive.
+Remux
+Choose a target container and folders to copy supported streams without
+re-encoding. A timing shift or removed track requires your explicit choice.
+Use separate destinations for simultaneous jobs. Open Settings to change
+the theme, language, interface size or defaults. The app menu has Help
+and About. Review any diagnostic export locally before sharing it.
 
 Bundled engines and notices
 Electron 44.7.0 and FFmpeg/ffprobe 9.1 are included. No global Node, FFmpeg or

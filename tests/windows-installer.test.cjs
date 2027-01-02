@@ -76,13 +76,13 @@ test('installer uses one isolated current-user location, preserves state, and re
   assert(remove.indexOf('Delete "$INSTDIR\\' + APP + '"') < remove.indexOf('  Delete "$SMPROGRAMS'));
 });
 
-test('the Beta 2 installer updates the labels and keeps the original 0.7 data directory', () => {
+test('the Beta 3 installer updates the labels and keeps the original 0.7 data directory', () => {
   const script = renderSetup({ rows: rowsFor(), ...locations });
   assert.equal(VERSION, require('../package.json').version);
-  assert.equal(VERSION, '0.7.0-beta.2');
-  assert.equal(PRODUCT, 'FFmpeg Encoder 0.7 Beta 2');
-  assert.equal(SETUP, 'FFmpeg-Encoder-0.7.0-beta.2-Setup-win32-x64.exe');
-  assert(script.includes('VIProductVersion 0.7.0.2'));
+  assert.equal(VERSION, '0.7.0-beta.3');
+  assert.equal(PRODUCT, 'FFmpeg Encoder 0.7 Beta 3');
+  assert.equal(SETUP, 'FFmpeg-Encoder-0.7.0-beta.3-Setup-win32-x64.exe');
+  assert(script.includes('VIProductVersion 0.7.0.3'));
   assert(script.includes('VIAddVersionKey "ProductVersion" "' + VERSION + '"'));
   assert(script.includes('InstallDir "$LOCALAPPDATA\\Programs\\FFmpeg Encoder 0.7 Candidate"'));
   assert(script.includes('CreateShortCut "$SMPROGRAMS\\' + PRODUCT + '.lnk"'));

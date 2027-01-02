@@ -2174,8 +2174,8 @@
 
   function renderFocusedFile() {
     if (studioReview() && !fileDialog.open && (!itemRows.has(focusedFileId) || itemRows.get(focusedFileId).row.hidden)) {
-      const pendingAudio = isRemux() && snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden && item.remux?.audioShift && !item.remux.audioShift.approved);
-      focusedFileId = pendingAudio?.id || snapshot.items?.find(item => !itemRows.get(item.id)?.row.hidden)?.id || null;
+      const pendingAudio = isRemux() && snapshot.items?.find(item => itemRows.get(item.id)?.row.hidden === false && item.remux?.audioShift && !item.remux.audioShift.approved);
+      focusedFileId = pendingAudio?.id || snapshot.items?.find(item => itemRows.get(item.id)?.row.hidden === false)?.id || null;
     }
     const previous = itemRows.get(displayedFileId);
     const entry = itemRows.get(focusedFileId);
@@ -3517,8 +3517,13 @@
       ? [snapshot.planId, snapshot.phase, snapshot.operationDraft?.id, snapshot.operationDraft?.revision, locale?.current()] : null;
     // Keep each row and native details element alive as statuses change. That
     // preserves focus, expansion and scroll without virtualizing this file scale.
-    for (const [index, item] of items.entries()) {
+    let index = 0;
+    for (const item of items) {
       let entry = itemRows.get(item.id);
+      // A pending source has no controls or decisions to display. Build its
+      // editor on the first verdict instead of constructing hundreds of
+      // hidden forms on the first frame. Existing editors never lose state.
+      if (!entry && intake && items.length >= 32 && item.status === 'pending') continue;
       if (!entry) { entry = createItemRow(item); itemRows.set(item.id, entry); }
       entry.item = item;
       // Populate the Windows list as decisions arrive. Broadcasting hundreds
@@ -3527,6 +3532,7 @@
       const hidden = Boolean(intake && item.status === 'pending') || !matchesFilter(item);
       if (entry.row.hidden !== hidden) entry.row.hidden = hidden;
       if (tbody.children[index] !== entry.row) tbody.insertBefore(entry.row, tbody.children[index] || null);
+      index++;
       const intakeKey = intake && JSON.stringify([intake, item, draftFiles.get(item.id)]);
       if (intakeKey && entry.intakeKey === intakeKey) continue;
       entry.intakeKey = intakeKey;
@@ -3559,7 +3565,9 @@
         entry.key = key;
         entry.checkbox.setAttribute('aria-label', t('{operation} {name}', { operation: operationName(), name: isolate(item.name) }));
         entry.name.dir = 'auto';
-        entry.name.textContent = item.name;
+        entry.name.textContent = surface && studioReview() ? surface.leaf(item.name) : item.name;
+        if (entry.name.textContent !== item.name) entry.name.setAttribute('aria-label', item.name);
+        else entry.name.removeAttribute('aria-label');
         entry.inspect.title = t('Inspect {name} without changing selection', { name: isolate(item.name) });
         const meta = item.summary;
         entry.dimensions.textContent = outputDimensions(meta) || '—';
@@ -3634,6 +3642,7 @@
             entry.caption.textContent = '';
           }
           if (terminalPhases.has(snapshot.phase) && item.status === 'success' && item.outputDisposition?.published) {
+            entry.name.removeAttribute('aria-label');
             entry.name.textContent = item.outputName || item.name;
             entry.name.title = entry.name.textContent;
             entry.caption.textContent = savedWarning ? (item.result && savedFileNotes(item.result)) || entry.reason.textContent || t('Saved with warning') : '';

@@ -266,8 +266,12 @@
       const kept = right === null || problem ? '—' : duration((right - left) / 1e6)
         + (secondsText(right - left).includes('.') ? '.' + secondsText(right - left).split('.')[1] : '');
       byId('cut-caption').textContent = t(whole ? 'Full video' : 'Trim');
-      byId('cut-duration').textContent = kept;
-      byId('cut-limit').textContent = limit ? t('End excluded') : t('source end');
+      // A container duration helps identify the whole recording, but only
+      // a verified video limit may drive the handles or fill either boundary.
+      const estimate = entry.item.summary?.durationSeconds;
+      byId('cut-duration').textContent = whole && !limit && Number.isFinite(estimate) && estimate > 0
+        ? '≈ ' + duration(estimate) : kept;
+      byId('cut-limit').textContent = t('End excluded');
       byId('cut-limit').title = limit ? t('Latest range end: {time} s.', { time: secondsText(limit) }) : '';
       byId('cut-audio').textContent = audio;
       reset.hidden = whole; reset.disabled = !current.editable;
@@ -293,6 +297,15 @@
     const show = (id, yes) => { byId(id).hidden = !yes; };
     const join = parts => parts.filter(Boolean).join('  ·  ');
     const leaf = path => path?.split(/[\\/]/).filter(Boolean).pop() || '';
+    function sourceName(prefix, relative) {
+      const file = leaf(relative);
+      const directory = file && relative.slice(0, -file.length).replace(/[\\/]+$/, '');
+      write(prefix + '-name', file || t('No files match this filter.'));
+      byId(prefix + '-name').title = relative || '';
+      write(prefix + '-parent', directory);
+      byId(prefix + '-parent').title = directory;
+      show(prefix + '-parent', Boolean(directory));
+    }
     const displayCodec = value => ({ h264: 'H.264', hevc: 'H.265' })[value] || value?.toUpperCase();
     const numeric = value => Number.isFinite(value) && value > 0;
     function facts(summary) {
@@ -341,7 +354,7 @@
         write('show-file-details', t('File details'));
         show('studio-cut', false); show('studio-source', false);
         write('studio-output', ''); write('studio-extension', ''); write('studio-overrides', '');
-        byId('studio-output').title = '';
+        byId('studio-output').title = byId('studio-extension').title = '';
       }
     }
 
@@ -360,12 +373,12 @@
       write('studio-output', dot > 0 ? name.slice(0, dot) : name);
       write('studio-extension', dot > 0 ? name.slice(dot) : '');
       byId('studio-output').title = entry?.item.outputName || '';
+      byId('studio-extension').title = byId('studio-output').title;
       write('studio-overrides', request?.origins?.audioPolicy === 'file' ? join([t('File override'), visibleAudio]) : '');
       if (!entry) return;
       const { item } = entry;
       const [line1, line2] = facts(item.summary);
-      write('studio-name', leaf(item.name));
-      byId('studio-name').title = item.name;
+      sourceName('studio', item.name);
       write('studio-status', entry.status.textContent);
       byId('studio-status').dataset.state = item.status;
       write('studio-facts', line1);
@@ -383,7 +396,7 @@
     function queue({ count, total, cuts, remux, target, output, needs, hidden }) {
       write('batch-heading', t(total === 1 ? '1 source' : '{count} sources', { count: total }));
       write('clear-selection', t('Clear'));
-      write('start-batch', t(remux ? count === 1 ? 'Remux 1 file' : 'Remux {count} files'
+      write('start-batch', !count ? t(remux ? 'Start Remux' : 'Start encoding') : t(remux ? count === 1 ? 'Remux 1 file' : 'Remux {count} files'
         : count === 1 ? 'Encode 1 file' : 'Encode {count} files', { count }));
       write('studio-queue', join([t('{count} selected', { count }),
         cuts > 0 && t(cuts === 1 ? '1 trim' : '{count} trims', { count: cuts }),
@@ -438,8 +451,7 @@
       const item = entry?.item;
       const ready = item?.status === 'ready';
       byId('remux-info').dataset.state = ready ? 'ready' : audio ? 'choice' : 'blocked';
-      write('remux-name', item?.name || t('No files match this filter.'));
-      byId('remux-name').title = item?.name || '';
+      sourceName('remux', item?.name);
       write('remux-prior', prior || '');
       const summary = item?.summary;
       const streams = item?.remux?.streams || [];
@@ -457,7 +469,7 @@
       write('remux-allow', audio ? audio.approved ? t('Remove audio shift choice') :
         t('Allow {milliseconds} ms earlier', { milliseconds: audio.milliseconds }) : '');
     }
-    return Object.freeze({ arrange, describe, queue, facts, monitor, results, remuxFile });
+    return Object.freeze({ arrange, describe, queue, facts, monitor, results, remuxFile, leaf });
   }
 
   window.encoderDesktop = Object.freeze({ expertEditor, sourceSelection, cutEditor, setupSurface });

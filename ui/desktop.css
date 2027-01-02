@@ -419,7 +419,16 @@
     .delivery-title::before { content: "→"; position: absolute; inset-inline-start: 0; inset-block-start: 0;
       color: var(--muted); font-size: 1.13rem; }
     .output-line { display: flex; font-weight: 620; align-items: baseline; font-size: 1.02rem; }
-    #studio-extension { font: inherit; }
+    #studio-extension { font: inherit; flex: none; }
+    @media (min-height: 721px) and (min-width: 990px) {
+      .delivery-title .output-line {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.34;
+        overflow: hidden; overflow-wrap: anywhere; font-size: .96rem; text-wrap: balance;
+      }
+      .delivery-title #studio-output {
+        display: inline; white-space: normal; font-size: inherit;
+      }
+    }
     #studio-output { font-weight: 620; font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; display: block; white-space: nowrap; }
     #workbench-resolution-geometry { display: block; padding-top: .2rem; font-size: .89rem; }
     #studio-overrides { color: var(--key); font-size: .84rem; }
@@ -441,6 +450,11 @@
     button { min-height: 2.78rem; min-width: min(16.5vw,14rem); font-size: 1rem; padding: .56rem 1rem; }
     #start-batch { order: 1; color: var(--primary-text); background: var(--orange); border-color: transparent; font-weight: 670; }
     #start-batch:hover:enabled { background: var(--primary-hover); }
+    @media (min-width: 1200px) {
+      #start-batch:enabled::before { content: ""; display: inline-block; width: .67rem; height: .84rem;
+        margin-inline-end: .54rem; vertical-align: -.075rem; background: currentColor;
+        clip-path: polygon(6% 0, 100% 50%, 6% 100%, 6% 0, 21% 21%, 21% 79%, 75% 50%, 21% 21%, 6% 0); }
+    }
     #review-selected { font-weight: 560; }
     #selected-review { display: none; }
     #selected-review[open] {
@@ -1101,5 +1115,17 @@
     #saved-batch-detail #saved-batch-new { margin-block: .12rem .65rem; }
     #saved-batch-detail .recovery-strip { margin-block: .75rem; }
     #saved-batch-files > li:last-child { scroll-margin-block: 3rem; }
+  }
+}
+
+:root[data-studio="true"] {
+  :is(#studio-parent, #remux-parent) {
+    font-size: .88rem; line-height: 1.4; color: var(--muted); max-width: 36%;
+    min-width: 0; margin-inline-end: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding-inline-start: .72rem; border-inline-start: var(--line);
+  }
+  #studio-source #studio-name, .remux-identity #remux-name { min-width: 0; }
+  #studio-footer #preview-actions #start-batch:disabled {
+    background: var(--chip); border-color: var(--edge); color: var(--muted); opacity: 1;
   }
 }

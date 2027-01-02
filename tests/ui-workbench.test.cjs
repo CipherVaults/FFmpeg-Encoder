@@ -5152,3 +5152,46 @@ test('Recovery keeps an uncertain name out of Open and takes the user to the exa
   assert.equal(by('saved-batch-output-notice').textContent,'');
   assert.equal(by('saved-batch-metrics').dataset.sizes,'false');
 });
+
+test('Desktop lists the filename first and never uses an approximate duration as a cut boundary', async () => {
+  const { api, items } = autoEncodeFixture();
+  items[0].name = 'Course\\Section A\\Lesson.mp4';
+  items[0].summary = { durationSeconds: 85 };
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  assert.equal(by('studio-name').textContent, 'Lesson.mp4');
+  assert.equal(by('studio-parent').textContent, 'Course\\Section A');
+  const name = by('batch-items').children[0].querySelector('.file-name');
+  assert.equal(name.textContent, 'Lesson.mp4');
+  assert.equal(name.title, items[0].name);
+  assert.equal(name.getAttribute('aria-label'), items[0].name);
+  assert.equal(by('cut-duration').textContent, '≈ 01:25');
+  assert.equal(by('cut-track').hidden, true);
+  assert.equal(by('cut-end').value, '');
+  await by('clear-selection').click();
+  assert.equal(by('start-batch').textContent, 'Start encoding');
+  assert.equal(by('start-batch').disabled, true);
+  await by('batch-items').children[1].querySelector('summary').click();
+  assert.equal(by('studio-parent').hidden, true);
+});
+
+test('Large background intake mounts decided rows in source order and preserves the focused editor', async () => {
+  const { api, items, state } = autoEncodeFixture();
+  const pending = Array.from({ length: 50 }, (_, i) =>
+    ({ ...items[0], id: 'pending-' + i, name: 'Lesson ' + i, status: 'pending' }));
+  api.prepareBatch = async () => state(3, 'preparing', { items: [pending[0], items[0], ...pending.slice(1)] });
+  const h = await harness(api), by = h.byId;
+  await by('welcome-folder').click();
+  await by('prepare-batch').click();
+  const rows = by('batch-items').children;
+  assert.equal(rows.length, 1);
+  const first = rows[0];
+  h.update(state(4, 'preparing', { items: [items[1], items[0], ...pending.slice(1)] }));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1], first);
+  h.update(state(5, 'ready', { items: [items[1], items[0]] }));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1], first);
+  assert.equal(by('selected-count').textContent, '2 selected · 2 found');
+});

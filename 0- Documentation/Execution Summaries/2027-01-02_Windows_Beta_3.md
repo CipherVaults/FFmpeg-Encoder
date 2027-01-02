@@ -196,6 +196,12 @@ All four new runs kept 461 unique ready and selected files, every previous cache
 
 Two early tests exposed parallel wakeups exceeding the pending limit. Both ordinary completion and cancellation now exercise the strict bound. The next focused run passed 195 of 196 checks. A test failed whichever write linked fourth, which could be the final sequence and leave no interior gap. Targeting a specific middle record instead verified that recovery can detect a gap before the terminal record, and all 45 journal tests passed. Receipts `inspect-groups-a` through `inspect-groups-f`, `obs-408-2`, `obs-408-3`, `obs-hot2` and `obs-hot3` are retained locally.
 
+## Source list and first paint
+
+The previous [hosted checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53248719737) passed on both systems for d55b4a4. The desktop now waits for each file's first inspection result before building its editor on new large lists. Existing editors keep identity and arrive in directory order even when a later file finishes first. The list shows filenames, the active title includes a separate folder and the accessible name retains the relative path. Full-video time can show an estimate when the exact video timeline is missing. Only a verified video bound can set either slider.
+
+In a read-only Windows desktop repeat with the same 461 warm entries, the longest recorded UI task fell from 465 ms to 75 ms. All 461 distinct sources were enabled in 14.554 s, with byte-matching cache records, no media probes, Starts or outputs. A deliberate exclusion survived a switch back to Standard. This is one observation, with the accessibility tree off. The subsequent filename wrapping, action icon and cut label were checked separately on a disposable four-source folder in six window sizes from 640 × 480 through 1536 × 849. Private receipts are obs-hot3, obs-hot4 and source-window1/2. The first layout stranded the extension at the opposite edge. The second keeps it with the wrapped name. No personal filenames, recordings or screenshots are in the source checkpoint.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

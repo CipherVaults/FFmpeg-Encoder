@@ -291,7 +291,12 @@ test('publication uncertainty keeps precedence over a simultaneous actual cumula
   fs.lstat = async (...args) => {
     if (committed && !denied && args[0] === h.destination) {
       denied = true; h.data.growthFile = path.join(h.data.jobDirectory, 'publication-observation-growth.bin'); await sized(h.data.growthFile, 65 * MiB);
-      const signal = h.data.lastSignal; if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      // Bound the injected hold to the test lifetime as well. If this test times
+      // out, its after-hook must still be able to await service shutdown.
+      const signal = h.data.lastSignal;
+      const release = AbortSignal.any([signal, t.signal]);
+      if (!release.aborted) await new Promise(resolve => release.addEventListener('abort', resolve, { once: true }));
+      t.signal.throwIfAborted();
       throw Object.assign(new Error('Synthetic exact-destination observation denied after commit and monitor abort.'), { code: 'EACCES' });
     }
     return originalLstat(...args);
@@ -299,6 +304,7 @@ test('publication uncertainty keeps precedence over a simultaneous actual cumula
   let result;
   try { result = await h.finish(plan); } finally { fs.link = originalLink; fs.lstat = originalLstat; }
   const item = result.items[0]; assert.equal(committed, true); assert.equal(denied, true); assert.equal(h.data.active, 0);
+  assert.equal(h.data.lastSignal.aborted, true);
   assert.equal(item.status, 'failed', item.reason); assert.equal(item.reasonCode, 'PUBLICATION_UNCERTAIN');
   assert.equal(item.outputDisposition.kind, 'publication-uncertain'); assert.equal(item.outputDisposition.published, null);
   assert.equal(item.outputDisposition.file, h.destination); assert.equal(item.outputDisposition.validationCurrent, false);

@@ -140,8 +140,12 @@ test('vendor path does not call native backend/discovery/file modules or consume
 
 test('main composition passes the check and otherwise keeps the native construction intact', () => {
   const main = fs.readFileSync(path.resolve(__dirname, '../main.js'), 'utf8');
-  assert.match(main, /vendorCapabilities: checkVendorCapabilities/);
-  assert.match(main, /const \{ checkVendorCapabilities \} = require\('\.\/src\/vendor-capabilities\.cjs'\)/);
+  const workspace = fs.readFileSync(path.resolve(__dirname, '../src/windows-workspace.cjs'), 'utf8');
+  assert.match(main, /const \{ createWindowsWorkspace \} = require\('\.\/src\/windows-workspace\.cjs'\)/);
+  assert.match(main, /service, batchResults, nativeFilesFailure \} = createWindowsWorkspace\(/);
+  assert.match(workspace, /const \{ checkVendorCapabilities \} = require\('\.\/vendor-capabilities\.cjs'\)/);
+  const encode = workspace.slice(workspace.indexOf('const encode = new EncoderService('), workspace.indexOf('const batchResults = encode.batchResults'));
+  assert.match(encode, /vendorCapabilities: checkVendorCapabilities/);
 });
 
 const serviceFile = path.resolve(__dirname, '../src/encoder-service.cjs');

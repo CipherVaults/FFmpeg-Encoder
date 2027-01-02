@@ -37,7 +37,7 @@ const shared = [
   'tests/windows-hosted-archive-check.test.cjs',
   'tests/windows-hosted-diagnostics.test.cjs',
 ];
-const linux = ['tests/linux-mov-qualification.test.cjs', 'tests/linux-product-remux-service.test.cjs', 'tests/aac-range-qualification.test.cjs', 'tests/aac-range-binding.test.cjs', 'tests/linux-unified-service.test.cjs', 'linux-blue/ui-policy.test.cjs', 'tests/linux-runtime-staging.test.cjs', 'tests/linux-product-proposal.test.cjs'];
+const linux = ['tests/linux-ordinary-service.test.cjs', 'tests/linux-mov-qualification.test.cjs', 'tests/linux-product-remux-service.test.cjs', 'tests/aac-range-qualification.test.cjs', 'tests/aac-range-binding.test.cjs', 'tests/linux-unified-service.test.cjs', 'linux-blue/ui-policy.test.cjs', 'tests/linux-runtime-staging.test.cjs', 'tests/linux-product-proposal.test.cjs'];
 
 function run(args) {
   const result = spawnSync(process.execPath, args, {
@@ -59,6 +59,8 @@ console.log(`Node ${process.version}; platform ${process.platform}; syntax files
 for (const file of files) run(['--check', file]);
 console.log('Shared unit contracts: media settings/argv, container clocks, remux assessment and validation, resource forecasts and portable timing/track evidence, appearance, app settings, main shutdown, process cancellation/closure, completed-output retention/access, and injected Windows adapter/archive/startup safeguards.');
 run(['--test', ...shared]);
+run(['--test', '--test-name-pattern=^(a late collision |an unconfirmed saved name |main composition passes the check )',
+  'tests/encoder-service.test.cjs', 'tests/vendor-capabilities-service.test.cjs']);
 if (process.platform === 'linux') {
   console.log('Additional Linux UI admission-policy, inert staging and internal-product composition unit contracts.');
   run(['--test', ...linux]);

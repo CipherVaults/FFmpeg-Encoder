@@ -249,6 +249,14 @@ The isolated Windows walk saved 1080p and MP4, changed languages and themes, res
 
 Local checks include 377 affected cases, then 212 overlapping renderer and locale cases after visual corrections, and seven separate source inventory checks. The initial test parser required an explicit SVG closing tag. Local evidence includes `settings-focus1`, `settings-focus2`, `settings-dev3`, `settings-final-render`, `settings-final` and `options1` through `options3`.
 
+## Settle each file before continuing the queue
+
+The [Settings revision passed the shared checks](https://github.com/CipherVaults/FFmpeg-Encoder/actions/runs/53255844399). Two new two-file tests on that revision found unsafe continuation. A late collision bypassed a failed disk-guard close. A destination that disappeared after publication also allowed the next file to run. Both conditions now stop the queue. A normal collision with a confirmed close still leaves the next file usable. The service has one queue and private steps for each file, from admission to final identity and recovery. Only the service may write. The retained evidence and source checks still precede publication.
+
+In the Windows app a controlled replacement after a real encode produced zero successes, a clear unconfirmed save, retained checked bytes and recovery with no output button for the stranger. Local controls are `collision-drain-control`, `uncertain-drain-control` and `owner-uncertain1`. The source comparison is `job-equivalence1`.
+
+The mixed Windows test run `file-owner1` stays failed. The same 30 Linux guards also rejected Windows at the prior source. The Ubuntu job now checks ordinary service composition in addition to the existing Linux Remux and unified service tests. Two timing cases missed their deadlines during concurrent disk work and one injected observation required stopping its isolated test process. Both affected suites passed all 27 cases on temporary SSD storage with unchanged deadlines. The held observation now releases on test timeout. A stale assertion now follows the Windows composition from main into its own module. The storage and composition checks passed 32 cases, including overlap. The four selected hosted regressions and seven inventory checks passed locally. See `job-owner-run-control`, `owner-deadlines-ssd1`, `file-owner-fix2`, `job-owner-hosted-new` and `job-owner-final`.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

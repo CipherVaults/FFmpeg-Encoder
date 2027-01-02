@@ -2099,3 +2099,55 @@ for (const cancel of [false, true]) test('large intake drains bounded pending re
   if (!cancel) assert.equal(total, names.length);
   assert.equal(h.calls.length, 0);
 });
+
+for (const rejectClose of [true, false]) {
+  test('a late collision ' + (rejectClose ? 'must not hide a failed workspace close or launch the next file' : 'leaves the next file usable after a clean close'), async t => {
+    let entered = 0, closed = 0;
+    const workspaceStorage = { async enter() {
+      const ordinal = ++entered;
+      return {
+        signal: new AbortController().signal,
+        async onStage() { assert.notEqual(ordinal, 1); },
+        async beforePublish() { assert.notEqual(ordinal, 1); },
+        async close() {
+          closed++;
+          if (ordinal === 1 && rejectClose) throw failure('WORKSPACE_STORAGE_CLOSE', 'Storage close unconfirmed.');
+        },
+      };
+    } };
+    const h = await harness(t, { workspaceStorage });
+    const plan = await h.prepare();
+    const first = path.join(h.output, plan.items[0].outputName);
+    await fs.writeFile(first, 'unrelated winner', { flag: 'wx' });
+    const done = await h.finish(plan);
+    assert.equal(await fs.readFile(first, 'utf8'), 'unrelated winner');
+    assert.equal(done.items[0].status, 'skipped');
+    assert.equal(done.phase, rejectClose ? 'failed' : 'completed');
+    assert.equal(done.items[1].status, rejectClose ? 'unprocessed' : 'success');
+    assert.equal(entered, rejectClose ? 1 : 2);
+    assert.equal(closed, entered);
+    if (rejectClose) {
+      assert.match(done.error, /close unconfirmed/);
+      assert.deepEqual(await fs.readdir(h.output), [plan.items[0].outputName]);
+    }
+  });
+}
+
+test('an unconfirmed saved name stops the queue before the second file and preserves the checked bytes', async t => {
+  const h = await harness(t);
+  const plan = await h.prepare();
+  const first = path.join(h.output, plan.items[0].outputName);
+  const record = h.service.recordIncident.bind(h.service);
+  h.service.recordIncident = async event => {
+    const out = await record(event);
+    if (event.reason === 'OUTPUT_PUBLISHED' && event.context.destination === first) await fs.unlink(first);
+    return out;
+  };
+  const result = await h.finish(plan);
+  assert.equal(result.items[0].outputDisposition.kind, 'publication-uncertain');
+  assert.equal(result.items[0].outputDisposition.published, null);
+  assert.equal(await fs.readFile(result.items[0].cleanup.file, 'utf8'), 'Encoded output a.mp4');
+  assert.equal(result.items[1].status, 'unprocessed');
+  assert.equal(result.phase, 'failed');
+  await assert.rejects(fs.stat(path.join(h.output, plan.items[1].outputName)), { code: 'ENOENT' });
+});

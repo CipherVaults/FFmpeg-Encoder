@@ -2383,837 +2383,9 @@ class EncoderService extends EventEmitter {
           if (outcome === 'cancelled') break;
           continue;
         }
-        let stage, muxerStage, resolveStageSeal, restorationBytes = 0, checkingAacRestoration = false;
-        let ordinaryGuard = null, ordinaryGuardClosureFailure = false, workspaceGuard = null;
-        let invocationId;
-        let publishedIdentity, pendingPublication = false, reservedResult = false;
-        let encoderProgress;
-        let validatingSource = false;
-        let operationTimer;
-        let operationController;
-        let operationExpired = false, remuxFailure = null, remuxGroup = null;
-        let advanceRemux = () => {};
-        let storage, storageReservation, storageMonitor, storageFailure, telemetry, subRipCarrier, subRipSeal, aacCarrier, aacRangeProof, chapterCarrier, chapterProof;
-        let storageWatch = Promise.resolve();
-        try {
-          const qualificationOwner = entry.remux ? this.remuxOperations : entry.hdr ? this.hdrOperations : this.operationQualifications;
-          const sourceFingerprint = entry.remux ? probe => remuxProbeFingerprint(probe, entry.remuxAssessment.inputFamily)
-            : entry.hdr ? fingerprintHdrProbe : fingerprintEncodeSource;
-          const qualificationBindings = () => ({ ...entry.qualificationBindings, settings: this.plan.settings,
-            sourceIdentity: entry.fingerprint, sourceProbeFingerprint: sourceFingerprint(entry.inspection.probe),
-            runtimeIdentity: this.runtimeIdentity,
-            ...(this.requirePreparedEncodeControls(entry) || { budget: this.operationEvidenceBudget, executionBudgetMs: this.operationDeadlineMs }),
-            environment: entry.operationRuntimeToken ? this.operationRuntime.snapshot(entry.operationRuntimeToken).environment
-              : this.operationEnvironment ? clone(this.operationEnvironment()) : null });
-          const requireQualification = () => {
-            if (entry.remux) requireRemuxGrants.call(this, entry);
-            requireEncodePreservation.call(this, entry);
-            return entry.qualificationSelection ? qualificationOwner.requireCurrent(entry.qualificationSelection, qualificationBindings()) : null;
-          };
-          const qualified = requireQualification();
-          if (this.ordinaryJobGuard) {
-            if (qualified || entry.remux || entry.hdr || entry.vendor || entry.operationPlan?.compatibilityPath !== true)
-              throw fail('ORDINARY_ROUTE_REQUIRED', 'This explicit ordinary service cannot execute changed or vendor operations.');
-            ordinaryGuard = await this.ordinaryJobGuard({ signal, outputDirectory: this.plan.output,
-              inspection: entry.inspection, settings: this.plan.settings, request: item.operationRequest,
-              sourceIdentity: entry.fingerprint });
-            if (!(ordinaryGuard?.signal instanceof AbortSignal) || !['onStage', 'beforePublish', 'close'].every(key => typeof ordinaryGuard[key] === 'function'))
-              throw fail('ORDINARY_GUARD_INVALID', 'Ordinary resource guard is incomplete.');
-          }
-          const costLimits = operationCostLimits(entry, qualified);
-          let evidenceRemainingBytes = costLimits.evidenceReserveBytes;
-          const observeEvidenceGrowth = async () => {
-            const current = await storage.observeGrowth(storageReservation);
-            if (entry.remux && Array.isArray(current.jobs)) {
-              const job = current.jobs.find(value => value.id === storageReservation.id);
-              if (!job || !Number.isSafeInteger(job.remainingBytes) || job.remainingBytes < 0 || job.remainingBytes > costLimits.evidenceReserveBytes)
-                throw fail('REMUX_STORAGE', 'Remux evidence reservation accounting is incomplete.');
-              evidenceRemainingBytes = job.remainingBytes;
-            }
-            return current;
-          };
-          const protectedReceipt = qualified || requireEncodePreservation.call(this, entry);
-          operationController = qualified ? new AbortController() : null;
-          const baseJobSignal = operationController ? AbortSignal.any([signal, operationController.signal]) : signal;
-          if (observeWorkspace) {
-            const owner = entry.remux ? 'remux' : 'encode';
-            // For retained evidence use the actual production storage root.
-            // Its independent job reservation and evidence verification follow.
-            const auxiliaryDirectory = qualified && this.operationStorage
-              ? path.join(this.stateDir, 'operation-evidence') : this.stateDir;
-            if (qualified && this.operationStorage) await this.operationStore();
-            workspaceGuard = await this.workspaceStorage.enter({ operation: owner, outputDirectory: this.plan.output,
-              auxiliaryDirectory, signal, evidenceReserveBytes: qualified ? costLimits.evidenceReserveBytes : 0,
-              remux: entry.remux ? { outputReserveBytes: costLimits.outputReserveBytes,
-                evidenceReserveBytes: costLimits.evidenceReserveBytes, maxOutputBytes: qualified.budget.maxOutputBytes,
-                restoration: Boolean(entry.aacTail || entry.obsMp4) } : null });
-          }
-          const jobSignal = AbortSignal.any([baseJobSignal, ...[ordinaryGuard, workspaceGuard].filter(Boolean).map(guard => guard.signal)]);
-          // Review/queued time does not consume an active job's cost envelope.
-          // Policy/source/runtime freshness is checked independently above.
-          const activeDeadline = qualified ? Date.now() + costLimits.executionBudgetMs : null;
-          if (entry.remux) {
-            const clock = createRemuxProgressClock(costLimits.stallMs, activeDeadline);
-            advanceRemux = clock.advance;
-            // Periodic checking avoids signed-32-bit timer overflow. Only actual
-            // copy/verification advancement renews the idle clock, never logs.
-            operationTimer = setInterval(() => {
-              remuxFailure ||= clock.check();
-              if (remuxFailure) operationController.abort();
-            }, 1000);
-            operationTimer.unref();
-          } else if (qualified) operationTimer = setTimeout(() => { operationExpired = true; operationController.abort(); }, costLimits.executionBudgetMs);
-          const observeRemuxOutput = async () => {
-            if (!entry.remux) return;
-            try {
-              const free = await fs.statfs(this.plan.output, { bigint: true });
-              if (typeof free.bavail !== 'bigint' || typeof free.bsize !== 'bigint' || free.bavail < 0n || free.bsize <= 0n)
-                throw fail('REMUX_STORAGE', 'Remux output free space is unknown.');
-              let actualBytes = 0n;
-              for (const currentStage of [stage, muxerStage].filter(Boolean)) {
-                const cap = muxerStage && currentStage === stage ? restorationBytes : qualified.budget.maxOutputBytes;
-                try { const current = await fs.lstat(currentStage.file, { bigint: true });
-                  if (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1n || current.size > BigInt(cap))
-                    throw fail('REMUX_STORAGE', 'Remux stage exceeded its source-derived output budget or changed kind.');
-                  actualBytes += current.size;
-                } catch (error) { if (error.code !== 'ENOENT') throw error; }
-              }
-              const outputStat = await fs.stat(this.plan.output, { bigint: true });
-              const evidenceStat = storageReservation ? await fs.stat(storageReservation.directory, { bigint: true }) : null;
-              // Same-volume admission must cover both reservations. The retained
-              // evidence store independently monitors actual spool growth.
-              const evidenceReserve = evidenceStat?.dev === outputStat.dev ? BigInt(evidenceRemainingBytes) : 0n;
-              requireRemuxOutputSpace({ freeBytes: free.bavail * free.bsize, actualBytes,
-                maxOutputBytes: qualified.budget.maxOutputBytes + restorationBytes,
-                outputReserveBytes: costLimits.outputReserveBytes + restorationBytes, evidenceReserveBytes: Number(evidenceReserve) });
-            } catch (error) {
-              if (error.code === 'REMUX_STORAGE') throw error;
-              throw Object.assign(fail('REMUX_STORAGE', 'Remux output storage could not be observed.'), { cause: error });
-            }
-          };
-          let operationChildren = 0, evidenceBytes = 0;
-          const pipeBytes = { stdout: 0, stderr: 0 };
-          if (qualified && this.operationStorage) {
-            storage = await this.operationStore();
-            try { storageReservation = await storage.admit({ forecastBytes: costLimits.evidenceReserveBytes,
-              ...(entry.remux ? { remuxAllowance: createRemuxStorageAllowance(entry.remuxAssessment, entry.fingerprint.size, qualified.verificationMethod) } : {}) }); }
-            catch (error) { storageReservation = error.storageReservation; throw error; }
-            const observe = async () => { await storage.assertReservation(storageReservation); const current = await observeEvidenceGrowth(); if (entry.remux) await observeRemuxOutput(); return current; };
-            let watching = false;
-            storageMonitor = setInterval(() => {
-              if (watching || storageFailure) return;
-              watching = true;
-              storageWatch = observe().catch(error => { storageFailure = error; operationController.abort(); }).finally(() => { watching = false; });
-            }, 200);
-          }
-          // The runner does not release ownership until child close and stdout
-          // sink drainage. The aggregate deadline is independent of per-child
-          // collector limits; an exhausted job never falls back to legacy proof.
-          const run = qualified ? async (executable, args, options = {}) => {
-            requireQualification();
-            if (++operationChildren > costLimits.maxChildren) throw fail('OPERATION_CHILD_LIMIT', 'The changed operation exceeded its child-process budget.');
-            const remaining = activeDeadline - Date.now();
-            if (remaining <= 0 || operationController.signal.aborted) throw fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline.');
-            advanceRemux('child-' + operationChildren, 0);
-            const chunk = options.onStdoutChunk;
-            try {
-              if (storage) await observeEvidenceGrowth();
-              if (entry.remux) await observeRemuxOutput();
-              const runner = entry.operationRuntimeToken
-                ? (executable, argv, options) => {
-                  const tool = executable === this.ffmpeg ? 'ffmpeg' : executable === this.ffprobe ? 'ffprobe' : null;
-                  if (!tool) throw fail('OPERATION_RUNTIME_UNBOUND', 'The invocation does not use an observed fixed tool.');
-                  return remuxGroup ? this.operationRuntime.invokeRemux(remuxGroup, tool, argv, options)
-                    : this.operationRuntime.invoke(entry.operationRuntimeToken, tool, argv, options);
-                } : (executable, argv, options) => this.run(executable, argv, options);
-              const result = await runner(executable, args, { ...options, signal: jobSignal,
-                timeoutMs: Math.min(options.timeoutMs || remaining, remaining),
-                stdoutLimit: options.stdoutLimit || 16 * 1024 * 1024,
-                onOutputBytes: ({ stream, bytes }) => {
-                  pipeBytes[stream] += bytes;
-                  if (pipeBytes.stdout + pipeBytes.stderr > costLimits.pipeBytes) throw fail(entry.remux ? 'REMUX_PROPORTIONAL_BUDGET' : 'OPERATION_PIPE_LIMIT', 'The aggregate stdout/stderr pipe-byte allowance was exhausted.');
-                  options.onOutputBytes?.({ stream, bytes });
-                },
-                ...(chunk ? { onStdoutChunk: async (bytes, pipe) => {
-                  evidenceBytes += bytes.length;
-                  if (evidenceBytes > costLimits.evidenceBytes) throw fail(entry.remux ? 'REMUX_PROPORTIONAL_BUDGET' : 'OPERATION_EVIDENCE_LIMIT', 'The total evidence stdout budget was exceeded.');
-                  advanceRemux('evidence-child-' + operationChildren, evidenceBytes);
-                  return chunk(bytes, pipe);
-                } } : {}) });
-              if (storage) {
-                // A successful child can still be followed by a failed disk
-                // observation. Retain its close diagnostics without retaining
-                // an entire metadata/stdout payload as an error cause.
-                const closed = Object.assign(new Error('The owned tool closed before the retained-storage observation failed.'),
-                  { code: 'OWNED_CHILD_COMPLETED', ...boundedToolStderr(result), exitCode: result.exitCode,
-                    ...(result.stdoutCapture ? { stdoutCapture: result.stdoutCapture } : {}) });
-                if (storageFailure) throw operationFailure(storageFailure, closed);
-                try { await observeEvidenceGrowth(); }
-                catch (error) { throw operationFailure(error, closed); }
-              }
-              advanceRemux('child-' + operationChildren + '-closed', 1);
-              if (entry.remux) await observeRemuxOutput();
-              return result;
-            } catch (error) {
-              if (remuxFailure && !signal.aborted) throw operationFailure(remuxFailure, error);
-              if (storageFailure && !signal.aborted) throw operationFailure(storageFailure, error);
-              if (!signal.aborted && (operationExpired || Date.now() >= activeDeadline)) {
-                throw operationFailure(fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline; its child and sinks have settled.'), error);
-              }
-              throw error;
-            }
-          } : entry.encodePreservation ? async (executable, args, options = {}) => {
-            // The exact Full-route runtime and consent stay current for every
-            // helper, including the measured Resolve picture/audio checks.
-            requireEncodePreservation.call(this, entry);
-            const tool = executable === this.ffmpeg ? 'ffmpeg' : executable === this.ffprobe ? 'ffprobe' : null;
-            if (!tool || !entry.operationRuntimeToken) throw fail('OPERATION_RUNTIME_UNBOUND', 'Full preservation requires the observed fixed tool pair.');
-            if (++operationChildren > 8) throw fail('OPERATION_CHILD_LIMIT', 'The Full preservation workflow exceeded its bounded helper count.');
-            return this.operationRuntime.invoke(entry.operationRuntimeToken, tool, args, { ...options, signal: jobSignal });
-          } : (executable, args, options) => this.run(executable, args, options);
-          await this.verifyFolders();
-          if (await exists(entry.destination)) { item.status = 'skipped'; item.reason = 'Output appeared since preview.'; continue; }
-          if (this.plan.reservedPaths.has(entry.destination.toLowerCase())) throw fail('PROTECTED_SOURCE', 'The destination belonged to the baseline input snapshot. It remains protected after disappearance.');
-          validatingSource = true;
-          await this.assertSourceMatches(entry, jobSignal, 'before-encode', 'Source identity changed since preview.');
-          if (entry.mp3Source) await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });
-          const currentProbe = this.inspect === inspectInput
-            ? await inspectMetadata(entry.file, { ffprobe: this.ffprobe, signal: jobSignal, run,
-              ...(entry.mp3Source ? { remux: true, standaloneMp3: true } : {}) })
-            : (await this.inspect(entry.file, { ffprobe: this.ffprobe, signal: jobSignal, run })).probe;
-          if (qualified && sourceFingerprint(currentProbe) !== entry.qualificationBindings.sourceProbeFingerprint) {
-            throw fail('OPERATION_QUALIFICATION_STALE', 'The current media evidence no longer matches the prepared qualification.');
-          }
-          requireEncodePreservation.call(this, entry, currentProbe);
-          const currentMarker = classifyMarker(currentProbe);
-          const currentIndexed = await this.provenanceJournal.lookupIdentity(entry.fingerprint);
-          const generated = currentMarker.kind === 'generated' || Boolean(currentIndexed);
-          if (entry.reencodeAuthorized) {
-            // Never let evidence switch groups between selection and execution.
-            const nameOnly = this.plan.confirmPriorAtStart && item.origin?.kind === 'legacy';
-            const stillMatches = nameOnly
-              ? currentMarker.kind === 'unmarked' && !currentIndexed && !entry.sourceOutputId && historicalSuffix(item.name)
-              : currentMarker.kind !== 'suspicious' && generated && (currentMarker.outputId || currentIndexed?.outputId) === entry.sourceOutputId;
-            if (!stillMatches || !sameIdentity(this.plan.reencodeAuthorizations.get(item.id), entry.fingerprint)) {
-              throw fail('GENERATED_SOURCE', 'The explicit re-encode authorization no longer matches this generated output. Prepare again.');
-            }
-          } else if (currentMarker.kind !== 'unmarked' || currentIndexed) {
-            throw fail('GENERATED_SOURCE', 'This source is now recognized as a generated output; prepare again.');
-          }
-          if (entry.overridden && !sameIdentity(this.plan.overrides.get(item.id), await readSourceIdentity(entry.file, { signal: jobSignal }))) {
-            throw fail('INPUT_CHANGED', 'The explicit original override no longer matches this file.');
-          }
-          await this.assertSourceMatches(entry, jobSignal, 'after-provenance-check', 'Source identity changed during the final provenance check.');
-          if (isProportionalFamilySelection(qualified, entry.operationPlan)) {
-            requireQualification();
-            assertProportionalCollectionSelection(qualified, { plan: entry.operationPlan, sourcePath: entry.file,
-              sourceProbe: currentProbe, budget: qualified.budget, timingQualification: qualified.timingQualification, sourcePolicy: qualified.sourcePolicy });
-          }
-          let resolveWitness, resolveFrameCount;
-          if (protectedReceipt?.decodedEvidenceRequired && entry.encodePreservation) {
-            const video = currentProbe.streams.find(stream => stream.index === entry.operationPlan.expectedOutput.sourceVideoIndex);
-            const audio = currentProbe.streams.find(stream => stream.codec_type === 'audio');
-            resolveFrameCount = Number(video.nb_frames);
-            await verifyResolveContainerColor({ file: entry.file, identity: entry.fingerprint, video, signal: jobSignal });
-            resolveWitness = await collectResolveEncodeMedia({ file: entry.file, identity: entry.fingerprint,
-              video, audio, frameCount: resolveFrameCount, source: true, ffprobe: this.ffprobe, run, signal: jobSignal });
-            await this.assertSourceMatches(entry, jobSignal, 'after-resolve-observation', 'The Resolve source changed during complete frame verification.');
-            requireEncodePreservation.call(this, entry, currentProbe);
-          }
-          validatingSource = false;
-          if (this.plan.settings?.recipeId && this.requireArchiveDevice) {
-            await this.requireArchiveDevice(jobSignal);
-            notCancelled(jobSignal);
-          }
-          await this.provenanceJournal.recordIntent({ outputId: entry.outputId, sourceIdentity: entry.fingerprint,
-            destination: entry.destination, profileId: entry.remux ? `remux-${entry.remuxRequest.target}` : this.plan.settings.profileId, generationDescription: entry.generationDescription },
-          { requireResultRoom: true });
-          reservedResult = true;
-          if (entry.remux) await observeRemuxOutput();
-          stage = await createStage(this.plan.output);
-          if (entry.remux && typeof this.bindCreatedRemuxStage === 'function') {
-            emittedRemuxStages.set(entry, { service: this, stage, plan: this.plan, fileId: item.id, outputId: entry.outputId });
-            try { this.bindCreatedRemuxStage(entry, qualified, stage); }
-            finally { emittedRemuxStages.delete(entry); }
-          }
-          if (ordinaryGuard) await ordinaryGuard.onStage(stage);
-          if (workspaceGuard) await workspaceGuard.onStage(stage);
-          notCancelled(jobSignal);
-          item.status = 'running';
-          const owner = this.state.batchId;
-          let lastProgress = 0;
-          // The owned job continues after FFmpeg closes. These descriptive
-          // stages change presentation only; queue/cancel ownership stays held
-          // through validation, publication and the existing cleanup pipeline.
-          const setJobStage = stageName => {
-            advanceRemux(stageName, 0);
-            item.status = ['encoding', 'remuxing'].includes(stageName) ? 'running' : 'validating';
-            this.state.progress = { fileId: item.id, stage: stageName, duration: operationDuration(entry), percent: null };
-            this.emitState();
-          };
-          const processingStage = entry.remux ? 'remuxing' : 'encoding';
-          setJobStage(processingStage);
-          const args = [...entry.preparedArgs];
-          if (args.at(-1) !== OUTPUT_PLACEHOLDER) throw fail('INVALID_PLAN', 'The prepared output placeholder changed. Prepare again.');
-          args[args.length - 1] = stage.file;
-          if (entry.remux) args.splice(0, args.length, ...this.remuxOperations.resolveInvocation(entry.operationPlan, { output: stage.file }));
-          if (entry.operationPlan.instrumentation) {
-            if (!storageReservation || !entry.operationRuntimeToken) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Instrumented operations require current runtime and admitted evidence storage.');
-            telemetry = await createOperationTelemetry({ stageDirectory: storageReservation.directory, runtimeIdentity: this.runtimeIdentity,
-              planFingerprint: entry.operationPlan.planFingerprint, streams: entry.operationPlan.instrumentation.streams,
-              maxBytes: costLimits.telemetryBytes ?? 4 * 1024 * 1024, maxRecords: costLimits.telemetryRecords ?? 20000 });
-            await assertTelemetryReady(telemetry);
-            if (entry.subRipRange) subRipCarrier=await createEncodeSubRipCarrier(entry.operationPlan,{storage,reservation:storageReservation,signal:jobSignal});
-            if (entry.aacPacketRange) aacCarrier = await createOwnedAacPacketRangeCarrier(entry.aacPacketRange,
-              { storage, reservation: storageReservation, signal: jobSignal });
-            if (entry.chapterRange) chapterCarrier = await createOwnedChapterCarrier(entry.chapterRange,
-              { storage, reservation: storageReservation, signal: jobSignal });
-            args.splice(0, args.length, ...(entry.hdr
-              ? this.hdrOperations.resolveInvocation(entry.operationPlan, { output: stage.file, telemetry })
-              : subRipCarrier ? await resolveEncodeSubRipInvocation(entry.operationPlan,{output:stage.file,telemetry,subRipCarrier,signal:jobSignal})
-                : aacCarrier ? await resolveEncodeAacRangeInvocation(entry.operationPlan,
-                  { stage, outputFolder: this.plan.output, telemetry, aacCarrier, signal: jobSignal })
-                  : chapterCarrier ? await resolveEncodeChapterRangeInvocation(entry.operationPlan,
-                    { stage, outputFolder: this.plan.output, telemetry, chapterCarrier, signal: jobSignal })
-                    : resolveEncodeOperationInvocation(entry.operationPlan, { output: stage.file, telemetry })));
-          }
-          entry.actualArgs = Object.freeze([...args]);
-          invocationId = randomUUID();
-          const invocationRecord = await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_STARTED' : 'ENCODE_STARTED', fileId: item.id, invocationId,
-            context: { executable: this.ffmpeg, argv: args, settings: this.plan.settings,
-              ...(entry.vendor ? { hardwareTier: 'untested' } : {}),
-              operation: describeDiagnosticOperation(entry.operationPlan, item.operationRequest),
-              ...(protectedReceipt ? { planFingerprint: entry.operationPlan.planFingerprint, evidenceIds: protectedReceipt.evidenceIds, policyIdentity: protectedReceipt.policyIdentity } : {}) } });
-          if (protectedReceipt && !invocationRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The prepared invocation and preservation choices could not be recorded; encoding did not start.');
-          if (entry.vendor) {
-            requireVendorArgs(entry);
-            await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
-          }
-          if (entry.obsMp4) {
-            await recheckObsMp4Source(entry.obsMp4, jobSignal, completed => advanceRemux('obs-mp4-source-hash-before-copy', completed));
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (entry.mkvAacClock) {
-            await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (subRipCarrier) {
-            await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (aacCarrier) {
-            validatingSource = true;
-            await requireCurrentAacPacketRangeSource(entry.aacPacketRange, jobSignal);
-            validatingSource = false;
-            await requireCurrentAacPacketRangeCarrier(entry.aacPacketRange, aacCarrier, jobSignal);
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (chapterCarrier) {
-            validatingSource = true;
-            await requireCurrentChapterRange(entry.chapterRange, jobSignal);
-            validatingSource = false;
-            await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
-            requireQualification(); notCancelled(jobSignal);
-          }
-          const encodeResult = await run(this.ffmpeg, args, { signal: jobSignal, timeoutMs: 0, onProgress: record => {
-            advanceRemux(processingStage, Math.max(record.seconds || 0, record.bytes || 0, record.frame || 0));
-            if (entry.vendor) encoderProgress = { frame: record.frame, ended: record.ended };
-            if (owner !== this.state.batchId || item.status !== 'running' || this.state.progress?.stage !== processingStage) return;
-            const duration = operationDuration(entry);
-            const percent = duration > 0 && record.seconds !== null ? Math.min(99, Math.max(0, record.seconds / duration * 100)) : null;
-            this.state.progress = { ...record, fileId: item.id, stage: processingStage, duration, percent, etaSeconds: record.speed > 0 && duration > 0 ? Math.max(0, (duration - (record.seconds || 0)) / record.speed) : null };
-            if (Date.now() - lastProgress > 150) { lastProgress = Date.now(); this.emitState(); }
-          } });
-          if (entry.vendor) vendorGuard('encode-exit', encodeResult.exitCode === 0, 'VENDOR_ENCODE_FAILED');
-          setJobStage('output-validation');
-          await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_CLOSED' : 'ENCODE_CLOSED', fileId: item.id, invocationId, ...diagnosticStderr(encodeResult), context: { exitCode: 0 } });
-          await sealStage(stage);
-          if (entry.aacTail || entry.obsMp4) {
-            item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
-            checkingAacRestoration = true;
-            requireQualification(); notCancelled(jobSignal);
-            await this.assertSourceMatches(entry, jobSignal, 'before-aac-stage-restoration', 'Source identity changed since the AAC tail was prepared.');
-            const restoration = entry.obsMp4 ? await planObsMp4Restoration(stage, entry.obsMp4, jobSignal, qualified.budget.maxOutputBytes,
-                event => advanceRemux(event.stage, event.completed))
-              : await planAacTailRestoration({ original: stage, witness: entry.aacTail,
-              sourceIdentity: entry.fingerprint, ...qualified.budget, signal: jobSignal });
-            if (restoration) {
-              if (restoration.bytes > qualified.budget.maxOutputBytes) throw fail('REMUX_STORAGE', 'The restored stage exceeds the source-derived output budget.');
-              // Keep the first stage read-only and budget both files until the
-              // second stage completes ordinary validation and publication.
-              const corrected = await createStage(this.plan.output);
-              muxerStage = stage;
-              stage = corrected;
-              item.outputDisposition = { kind: 'stage-unverified', published: false, validationCurrent: false };
-              checkingAacRestoration = false;
-              restorationBytes = restoration.bytes;
-              if (workspaceGuard) await workspaceGuard.onStage(stage);
-              await observeRemuxOutput();
-              if (entry.obsMp4) await copyStageWithReplacedTail(stage, muxerStage, {
-                originalIdentity: restoration.originalIdentity,
-                ...(restoration.rewrite ? { rewrite: restoration.rewrite } : { prefixBytes: restoration.prefixBytes, tail: restoration.tail }),
-                maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
-                onProgress: completed => advanceRemux('obs-mp4-clock-restoration', completed) });
-              else await restoreAacTailStage({ plan: restoration, original: muxerStage, stage,
-                maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
-                onProgress: completed => advanceRemux('aac-tail-restoration', completed) });
-              checkingAacRestoration = true;
-              await retainSealedStage(stage, 'The restored stage has not completed independent validation and publication.');
-              checkingAacRestoration = false;
-              requireQualification(); notCancelled(jobSignal);
-              this.remuxOperations.bindRestoredStage(entry.operationPlan, muxerStage, stage);
-            }
-            checkingAacRestoration = false;
-          }
-          if (protectedReceipt) {
-            await retainSealedStage(stage, 'The encoder closed successfully, but changed-operation evidence or publication is incomplete. These bytes are retained without validation authority.');
-            item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
-          }
-          if (telemetry) {
-            setJobStage('encoder-input-check');
-            entry.operationTelemetryReceipt = await collectOperationTelemetry(telemetry, { completion: { childClosed: true, exitCode: 0, cancelled: false }, signal: jobSignal });
-            await storage.assertReservation(storageReservation);
-            await fs.writeFile(path.join(storageReservation.directory, 'encoder-input-receipt.json'),
-              JSON.stringify(entry.operationTelemetryReceipt, null, 2), { flag: 'wx' });
-            await closeOperationTelemetry(telemetry, { childClosed: true }); telemetry = null;
-          }
-          const stagedIdentity = await readFileStamp(stage.file);
-          if (this.plan.reservedIdentities.has(`${stagedIdentity.dev}:${stagedIdentity.ino}`)) throw fail('PROTECTED_SOURCE', 'A temporary output aliases a protected source.');
-          if (signal.aborted) throw fail('CANCELLED', 'Encoding cancelled.');
-          const result = await run(this.ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-show_format', '-show_streams', '-show_chapters',
-            ...(entry.remux || entry.hdr || entry.encodePreservation ? ['-show_programs', '-show_stream_groups'] : []),
-            '-show_data_hash', 'sha256', '-of', 'json', stage.file], { signal: jobSignal });
-          // ffprobe -v error can return success and parseable JSON alongside
-          // a decoding error. Clipped diagnostics are not clean evidence.
-          if (result.stderr?.trim() || result.stderrCapture?.truncated || result.stdoutCapture?.truncated) {
-            throw Object.assign(fail('OUTPUT_PROBE_INCOMPLETE', 'The output check reported an error or incomplete data. No file was saved.'),
-              boundedToolStderr(result));
-          }
-          const outputProbe = parseProbeJson(result.stdout, 'Output validation');
-          const marker = classifyMarker(outputProbe);
-          if (marker.kind !== 'generated' || marker.outputId !== entry.outputId) throw fail('INVALID_PROVENANCE', 'The completed output does not contain its expected application marker and output ID.');
-          if (JSON.stringify(marker.previousGeneration) !== JSON.stringify(entry.generationDescription)) {
-            throw fail('INVALID_PROVENANCE', 'The completed output does not contain its expected resolved generation description.');
-          }
-          let validation;
-          if (qualified) {
-            requireQualification(); setJobStage('evidence-collection');
-            // Evidence has independent retention; it must not keep the media
-            // staging directory nonempty and suppress safe result actions.
-            const evidenceDirectory = storageReservation ? storageReservation.directory : path.join(this.stateDir, 'operation-evidence');
-            await fs.mkdir(evidenceDirectory, { recursive: true });
-            if (entry.remux && qualified.verificationMethod === 'packet-identity-v1' && typeof this.operationRuntime.createRemuxGroup === 'function') {
-              remuxGroup = this.operationRuntime.createRemuxGroup(entry.operationRuntimeToken, entry.remuxAssessment);
-            }
-            if (aacCarrier) aacRangeProof = await verifyAacPacketRangeStage(entry.aacPacketRange, aacCarrier,
-              { stage, maxBytes: AAC_PACKET_RANGE_SOURCE_LIMIT.maxSourceBytes, signal: jobSignal, verifyVideo: true });
-            if (chapterCarrier) {
-              chapterProof = await verifyChapterRangeStage(entry.chapterRange, chapterCarrier,
-                { stage, rawChapters: result.stdout, signal: jobSignal });
-            }
-            const evidence = entry.remux ? await collectRemuxEvidence({ assessment: entry.remuxAssessment,
-              transportPreparation: entry.transportPreparation, sourceEnvelope: entry.operationPlan.sourceEnvelope,
-              ...(entry.aacTail ? { aacTailWitness: entry.aacTail } : {}),
-              runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
-              outputProbe, sourcePath: entry.file, outputPath: stage.file, stageDirectory: evidenceDirectory,
-              ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget, verificationMethod: qualified.verificationMethod, maxConcurrentChildren: remuxGroup ? 2 : 1,
-              ...(remuxGroup ? { isGroupPeerFailure: error => this.operationRuntime.isRemuxGroupPeerFailure?.(remuxGroup, error) === true } : {}),
-              onProgress: record => {
-                advanceRemux(record.stage, record.completed);
-                if (owner !== this.state.batchId || jobSignal.aborted) return;
-                this.state.progress = { fileId: item.id, stage: 'evidence-collection', verificationStage: record.stage,
-                  completed: record.completed, total: record.total, percent: record.total > 0 ? Math.min(99, record.completed / record.total * 100) : null };
-                this.emitState();
-              } })
-              : entry.hdr ? await collectHdrEvidence({ plan: entry.operationPlan,
-                runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
-                outputProbe, sourcePath: entry.file, outputPath: stage.file, stageDirectory: evidenceDirectory,
-                ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget })
-              : await collectOperationEvidence({ plan: entry.operationPlan, sourceProbe: entry.inspection.probe,
-              outputProbe, sourcePath: entry.file, outputPath: stage.file, stageDirectory: evidenceDirectory,
-              ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal,
-              budget: qualified.budget, timingQualification: qualified.timingQualification,
-              ...(aacRangeProof ? { aacRangeProof } : {}),
-              ...(chapterProof ? { chapterProof } : {}),
-              ...(qualified.sourcePolicy ? { sourcePolicy: qualified.sourcePolicy } : {}),
-              ...(isProportionalFamilySelection(qualified, entry.operationPlan) ? { familySelection: qualified } : {}),
-              ...(qualified.qualification.containerDuration === 'matroska-packet-end-plus-codec-delay'
-                || isExplicitAacDiscardClock(qualified.qualification.containerDuration)
-                ? { containerClockPolicy: qualified.qualification.containerDuration } : {}) });
-            if (remuxGroup) { entry.operationRuntimeGroup = await this.operationRuntime.closeRemuxGroup(remuxGroup); remuxGroup = null; }
-            entry.operationEvidence = evidence;
-            if (entry.remux) { item.verificationMethod = evidence.verificationMethod; item.verificationClaim = evidence.verificationClaim; }
-            if ((aacRangeProof || chapterProof) && evidence.status !== 'completed') throw fail(evidence.failure?.code || 'OPERATION_EVIDENCE_INVALID',
-              evidence.failure?.message || (aacRangeProof ? 'Complete packet-aligned range evidence is required.' : 'Complete chapter range evidence is required.'));
-            qualificationOwner.verifyCollectedSource?.(entry.qualificationSelection, evidence);
-            if (entry.operationPlan.instrumentation && (!entry.hdr || evidence.status === 'completed')) {
-              entry.telemetryValidation = entry.hdr
-                ? this.hdrOperations.validateTelemetry(entry.operationPlan, entry.operationTelemetryReceipt, evidence)
-                : validateEncodeOperationTelemetry(entry.operationPlan, entry.operationTelemetryReceipt, evidence);
-            }
-            const receiptRecord = await this.recordIncident({ stage: 'validation', reason: 'OPERATION_EVIDENCE_COLLECTED', fileId: item.id, invocationId,
-              context: { directory: evidence.directory, planFingerprint: evidence.planFingerprint, evidenceIds: qualified.evidenceIds,
-                status: evidence.status, scope: evidence.scope, failure: evidence.failure, children: operationChildren, streamedBytes: evidenceBytes, pipeBytes,
-                ...(entry.remux ? { runtimeGroup: entry.operationRuntimeGroup || null } : {}),
-                telemetryValidation: entry.telemetryValidation,
-                sourceIdentityDisposition: evidence.sourceIdentityDisposition } });
-            if (!receiptRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'Complete evidence was collected but its correlated record could not be saved. Output retained without publication.');
-            // A failed collector deliberately has no validation authority. Keep
-            // its actual acquisition reason, rather than hiding it behind the
-            // genuine-receipt guard in the independent validator.
-            if ((entry.remux || entry.hdr) && evidence.status !== 'completed') {
-              // Cancellation can arrive while recording an already-settled
-              // typed Linux forecast refusal. Keep that receipt private; do not
-              // label a genuinely cancelled job as a verification-limit error.
-              const cancelledLinuxForecast = entry.remux && signal.aborted && evidence.failure?.verificationLimit;
-              throw Object.assign(fail(
-                cancelledLinuxForecast ? 'CANCELLED' : evidence.failure?.code || (entry.hdr ? 'HDR_EVIDENCE_INCOMPLETE' : 'REMUX_EVIDENCE_INCOMPLETE'),
-                cancelledLinuxForecast ? REMUX_VERIFICATION_CANCELLED_MESSAGE
-                  : evidence.failure?.message || 'Complete native preservation evidence could not be collected. Output retained without publication.'),
-              { evidenceDirectory: evidence.directory, evidenceReceipt: evidence });
-            }
-            requireQualification(); setJobStage('output-validation');
-            validation = entry.remux ? this.remuxOperations.validate(entry.operationPlan, outputProbe, evidence)
-              : entry.hdr ? this.hdrOperations.validate(entry.operationPlan, outputProbe, evidence)
-              : validateEncodeOperationOutput(entry.operationPlan, outputProbe,
-                { qualification: qualified.qualification, decodedEvidence: evidence.decodedEvidence, ...(aacRangeProof ? { aacRangeProof } : {}), ...(chapterProof ? { chapterProof } : {}) });
-          } else if (entry.encodePreservation) {
-            requireEncodePreservation.call(this, entry);
-            let resolveEvidence;
-            if (resolveWitness) {
-              setJobStage('evidence-collection');
-              const normalizedOutput = normalizeProbe(outputProbe);
-              resolveStageSeal = await readSealedStageContent(stage, { signal: jobSignal });
-              const stageWitness = await collectResolveEncodeMedia({ file: stage.file, identity: resolveStageSeal.identity,
-                video: normalizedOutput.streams.find(stream => stream.codec_type === 'video'),
-                audio: normalizedOutput.streams.find(stream => stream.codec_type === 'audio'),
-                frameCount: resolveFrameCount, source: false, ffprobe: this.ffprobe, run, signal: jobSignal });
-              resolveEvidence = compareResolveEncodeMedia(resolveWitness, stageWitness, { plan: entry.operationPlan, outputProbe });
-            }
-            validation = validateEncodeOperationOutput(entry.operationPlan, outputProbe, resolveEvidence ? { resolveEvidence } : {});
-          } else validation = this.verify(entry.inspection, outputProbe, entry.vendor ? entry.vendor.twinSettings : this.plan.settings);
-          if (subRipCarrier && validation.valid) {
-            await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
-            subRipSeal=await readSealedStageContent(stage,{signal:jobSignal});
-            const evidence=entry.operationEvidence;
-            if (!sameStamp(subRipSeal.identity,{ ...evidence.outputAfter, canonicalPath:evidence.outputPath }))
-              throw fail('SUBRIP_OUTPUT_UNBOUND','The subtitle stage differs from the independently decoded output.');
-            entry.subRipEvidence=await verifySubRipFileRange({plan:entry.subRipRange,output:stage.file,outputIdentity:subRipSeal.identity,
-              streams:outputProbe.streams,expectedSha256:subRipSeal.sha256,signal:jobSignal});
-            await storage.assertReservation(storageReservation);
-            await fs.writeFile(path.join(storageReservation.directory,'subrip-range-receipt.json'),JSON.stringify(entry.subRipEvidence,null,2),{flag:'wx'});
-          }
-          const validationRecord = await this.recordIncident({ stage: 'validation', reason: 'OUTPUT_CHECKED', fileId: item.id, invocationId,
-            severity: validation.valid ? 'info' : 'error', context: { validation } });
-          if (protectedReceipt && !validationRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The output-validation record could not be saved. Output retained without publication.');
-          if (!validation.valid) throw fail('INVALID_OUTPUT', validation.errors.join(' '));
-          // Changed-path encodes only: a read-only copy of the checked timing,
-          // attached to the item only once the output is published below.
-          // The ordinary and remux result shapes stay exactly as before.
-          const checkedTiming = validation.validation === 'decoded-operation-contract' && validation.timing ? clone(validation.timing) : null;
-          const validationWarnings = mergeWarnings(item.warnings || [], validation.warnings || []);
-          if (validationWarnings.length) item.warnings = validationWarnings;
-          if (entry.vendor) await vendorOutputCheck({ vendor: entry.vendor, outputProbe, encoderProgress,
-            duration: entry.inspection.duration, file: stage.file, ffmpeg: this.ffmpeg, run, signal: jobSignal });
-          await markStageValidated(stage);
-          item.outputDisposition = { kind: 'validated-staged', published: false };
-          validatingSource = true;
-          setJobStage('source-check');
-          const assessment = await this.assessCompletedSource(entry, jobSignal);
-          item.sourceAssessment = assessment;
-          const sourceRecord = await this.recordIncident({ stage: 'validation', reason: 'SOURCE_ASSESSED', fileId: item.id,
-            severity: assessment.kind === 'unchanged' ? 'info' : 'warning', context: { sourceAssessment: assessment } });
-          if (protectedReceipt && !sourceRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The source assessment could not be recorded. Output retained without publication.');
-          if (assessment.kind !== 'unchanged') {
-            item.sourceIdentityDiagnostic = assessment.diagnostic;
-            // Retaining this completed output cannot authorize a later job or
-            // manufacture a fresh generated-source grant/cache identity.
-            item.reencodeAuthorized = false;
-            entry.reencodeAuthorized = false;
-            this.plan.reencodeAuthorizations.delete(item.id);
-            this.plan.overrides.delete(item.id);
-          }
-          if (assessment.kind === 'changed' || assessment.kind === 'incomplete') {
-            const fields = assessment.diagnostic.changedFields.join(', ');
-            throw Object.assign(fail(assessment.kind === 'changed' ? 'INPUT_CHANGED' : 'SOURCE_CHECK_INCOMPLETE',
-              assessment.kind === 'changed'
-                ? `Source identity changed while it was being encoded. Changed identity fields: ${fields || 'stronger content evidence'}. The completed output was retained without publication.`
-                : 'The completed source check was incomplete. The completed output was retained without publication.'),
-            { sourceIdentityDiagnostic: assessment.diagnostic });
-          }
-          if (assessment.kind === 'ctime-only') item.warnings = mergeWarnings(item.warnings || [], [assessment.warning]);
-          validatingSource = false;
-          setJobStage('publication');
-          await this.verifyFolders();
-          // Completion's ctime-only warning does not renew the original source
-          // grant/catalog. Recheck the same frozen qualification, then publish
-          // only through the existing no-overwrite owned stage.
-          requireQualification(); notCancelled(jobSignal);
-          if (entry.operationRuntimeToken) await this.operationRuntime.requireCurrent(entry.operationRuntimeToken, { signal: jobSignal });
-          if (storage) await observeEvidenceGrowth();
-          if (storageFailure) throw storageFailure;
-          if (entry.vendor) await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
-          if (ordinaryGuard) { await ordinaryGuard.beforePublish(stage); notCancelled(jobSignal); }
-          if (subRipSeal) {
-            await requireCurrentEncodeSubRipCarrier(entry.operationPlan, subRipCarrier, jobSignal);
-            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
-            if (currentStage.sha256 !== subRipSeal.sha256 || !sameStamp(currentStage.identity, subRipSeal.identity))
-              throw fail('SUBRIP_OUTPUT_UNBOUND','The checked subtitle stage changed before publication.');
-            // Source assessment samples the file. This route also binds the
-            // complete source used to clip the cues to the publication attempt.
-            validatingSource = true;
-            await requireCurrentSubRipFileRange(entry.subRipRange, jobSignal);
-            validatingSource = false;
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (aacRangeProof) {
-            await requireCurrentAacPacketRangeCarrier(entry.aacPacketRange, aacCarrier, jobSignal);
-            validatingSource = true;
-            await requireCurrentAacPacketRangeSource(entry.aacPacketRange, jobSignal);
-            validatingSource = false;
-            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
-            if (currentStage.sha256 !== aacRangeProof.sha256 || !sameStamp(currentStage.identity, aacRangeProof.identity))
-              throw fail('PACKET_RANGE_AAC_EVIDENCE', 'The checked packet-aligned stage changed before publication.');
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (chapterProof) {
-            await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
-            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
-            if (currentStage.sha256 !== chapterProof.sha256 || !sameStamp(currentStage.identity, chapterProof.identity))
-              throw fail('ENCODE_CHAPTER_STAGE', 'The verified chapter stage changed before publication.');
-            validatingSource = true;
-            await requireCurrentChapterRange(entry.chapterRange, jobSignal);
-            validatingSource = false;
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (resolveStageSeal) {
-            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
-            if (currentStage.sha256 !== resolveStageSeal.sha256 || !sameStamp(currentStage.identity, resolveStageSeal.identity))
-              throw fail('ENCODE_RESOLVE_EVIDENCE', 'The fully checked Resolve output changed before publication.');
-            await this.assertSourceMatches(entry, jobSignal, 'resolve-publication', 'The checked Resolve source changed before publication.');
-            requireEncodePreservation.call(this, entry); notCancelled(jobSignal);
-          }
-          if (entry.mp3Source) {
-            await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });
-            const receipt = entry.operationEvidence;
-            const candidate = await readMp3File(stage.file, { maximumBytes: MAX_MP3_OUTPUT_BYTES,
-              expectedIdentity: receipt.outputAfter, signal: jobSignal });
-            if (candidate.sha256 !== receipt.essenceEvidence.outputFileSha256) {
-              throw fail('MP3_COPY_CHANGED', 'The verified MP3 copy changed before publication.');
-            }
-            requireQualification();
-            notCancelled(jobSignal);
-          }
-          if (entry.obsMp4) {
-            const outputSeal = await readSealedStageContent(stage, { signal: jobSignal, progressStage: 'obs-mp4-output-hash-before-publication',
-              onProgress: event => advanceRemux(event.stage, event.completed) });
-            await requireObsMp4Publication(entry.obsMp4, outputSeal, entry.operationEvidence, jobSignal,
-              completed => advanceRemux('obs-mp4-source-hash-before-publication', completed));
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (entry.remux && qualified.verificationMethod === OBS_METHOD) {
-            const currentStage = await readSealedStageContent(stage, { signal: jobSignal });
-            await requireObsPublication(entry.file, entry.fingerprint, currentStage, entry.operationEvidence, jobSignal);
-            requireQualification();
-            notCancelled(jobSignal);
-          }
-          if (entry.mkvAacClock) {
-            await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
-            await recheckMkvAacStage(stage.file, entry.operationEvidence, jobSignal, entry.mkvAacClock);
-            requireQualification(); notCancelled(jobSignal);
-          }
-          if (workspaceGuard) await workspaceGuard.beforePublish();
-          const assertCurrent = this.publicationCurrentness?.(entry, qualified);
-          const published = await publishOutput(stage, entry.destination, { signal: jobSignal, atomicOnly: this.plan.sameFolder, assertCurrent,
-            ...(entry.remux ? { onProgress: event => advanceRemux(event.stage, event.completed) }
-              : workspaceGuard ? { onProgress() {} } : {}) });
-          await this.recordIncident({ stage: 'publication', reason: published ? 'OUTPUT_PUBLISHED' : 'OUTPUT_COLLISION', fileId: item.id,
-            severity: !published || assessment.kind === 'ctime-only' ? 'warning' : 'info', context: { destination: entry.destination, published, sourceAssessment: assessment } });
-          // Saving is in progress until the verified name survives cleanup.
-          // Other workspace snapshots can be requested at any await below.
-          pendingPublication = published;
-          if (!published) item.status = 'skipped';
-          if (published && checkedTiming) item.timing = checkedTiming;
-          if (!published && entry.subRipRange) delete item.subtitleChanges;
-          if (!published && entry.aacPacketRange) delete item.aacRangeEdges;
-          if (!published && entry.chapterRange) delete item.chapterRangeInfo;
-          if (!published) {
-            item.outcome = 'destination-collision';
-            item.outputDisposition = { kind: 'retained-completed', published: false };
-            item.reason = 'Another output won the publication race.';
-          }
-          if (published) {
-            try {
-              publishedIdentity = await readPublishedOutputIdentity(stage);
-              await this.provenanceJournal.recordPublished(entry.outputId, publishedIdentity);
-            }
-            catch (error) {
-              if (publishedIdentity) item.bookkeepingPending = true;
-              if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_BOOKKEEPING_PENDING', severity: 'warning',
-                fileId: item.id, context: { nativePrivate: vendorRefusal(error).nativePrivate } });
-            }
-          }
-        } catch (error) {
-          if (remuxFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(remuxFailure, error);
-          if (storageFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(storageFailure, error);
-          if (workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(workspaceGuard.failure, error);
-          if (operationExpired && !workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') {
-            error = Object.assign(fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline. No unvalidated output was published.'),
-              { cause: error, evidenceDirectory: error.evidenceDirectory, evidenceReceipt: error.evidenceReceipt,
-                ...diagnosticStderr(error), sourceIdentityDiagnostic: error.sourceIdentityDiagnostic });
-          }
-          // Deletion, empty files and failed identity reads are invalidation
-          // too; an errno must not leave a misleading authorized UI state.
-          if (validatingSource || ['INPUT_CHANGED', 'GENERATED_SOURCE', 'PACKET_RANGE_AAC_STALE', 'ENCODE_CHAPTER_RANGE_STALE'].includes(error.code)) {
-            item.reencodeAuthorized = false;
-            entry.reencodeAuthorized = false;
-            this.plan.reencodeAuthorizations.delete(item.id);
-          }
-          item.status = signal.aborted || error.code === 'CANCELLED' ? 'cancelled' : 'failed';
-          const vendorFailure = entry.vendor ? vendorRefusal(error) : null;
-          item.reason = vendorFailure ? vendorFailure.reason : error.message;
-          item.reasonCode = vendorFailure ? vendorFailure.reasonCode : error.code || 'OPERATION_FAILED';
-          if (!entry.vendor) {
-            item.details = error.stderr?.slice(-4000);
-            if (error.sourceIdentityDiagnostic) item.sourceIdentityDiagnostic = error.sourceIdentityDiagnostic;
-          }
-          await this.recordIncident({ stage: item.status === 'cancelled' ? 'cancellation' : 'encoding', reason: item.status === 'cancelled' ? 'JOB_CANCELLED' : 'JOB_FAILED',
-            severity: item.status === 'cancelled' ? 'info' : 'error', fileId: item.id, message: item.reason, ...diagnosticStderr(error),
-            ...(invocationId ? { invocationId } : {}), context: { code: item.reasonCode, sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
-              exitCode: error.exitCode, signal: error.exitSignal ?? error.signal, evidenceDirectory: error.evidenceDirectory,
-              evidenceFailure: error.evidenceReceipt?.failure, ...(vendorFailure ? { nativePrivate: vendorFailure.nativePrivate } : {}) } });
-          if (item.status === 'cancelled') break;
-          if (sharedFailure(error) || error.code === 'PROVENANCE_CAPACITY' || error.code === 'ARCHIVE_DEVICE_CHANGED'
-              || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
-            stoppedByFailure = true; this.state.error = item.reason; break;
-          }
-        } finally {
-          if (reservedResult) {
-            try { await this.provenanceJournal.releaseResultSlot?.(entry.outputId); }
-            catch { stoppedByFailure = true; this.state.error = 'The output record reservation could not be released.'; }
-          }
-          if (ordinaryGuard) {
-            try { await ordinaryGuard.close(); }
-            catch (error) { ordinaryGuardClosureFailure = true; stoppedByFailure = true;
-              this.state.error = 'Ordinary resource guard closure is unconfirmed.';
-              item.resourceGuardFailure = { code: error.code || 'ORDINARY_GUARD_CLOSE' }; }
-          }
-          if (operationTimer) clearTimeout(operationTimer);
-          if (remuxGroup) { await this.operationRuntime.closeRemuxGroup(remuxGroup); remuxGroup = null; }
-          if (storageMonitor) clearInterval(storageMonitor);
-          await storageWatch;
-          if (telemetry) {
-            try { await closeOperationTelemetry(telemetry, { childClosed: true }); }
-            catch (error) { item.evidenceWarning = 'Encoder telemetry handles could not be closed: ' + error.message; }
-          }
-          let cleanup;
-          try {
-            cleanup = checkingAacRestoration
-              ? { retained: true, directory: stage.directory, file: stage.file, reason: 'AAC restoration did not finish. The closed stage was retained.' }
-              : await cleanupStage(stage, { protectedIdentities: this.plan.reservedIdentities });
-            if (cleanup?.retained) {
-              item.cleanup = cleanup;
-              item.reason = [item.reason, 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');
-            }
-          }
-          catch (error) {
-            stoppedByFailure = true;
-            this.state.error = entry.vendor ? VENDOR_MESSAGES.VENDOR_ENCODE_FAILED : `Could not clean owned temporary output: ${error.message}`;
-            if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_ENCODE_FAILED', severity: 'error',
-              context: { nativePrivate: vendorRefusal(error).nativePrivate } });
-          }
-          let savedIdentity;
-          if (pendingPublication) {
-            if (publishedIdentity && cleanup && !cleanup.publicationUncertain) {
-              try { savedIdentity = await readPublishedOutputIdentity(stage, { afterCleanup: true }); }
-              catch { /* A past receipt cannot confirm what is now at the saved name. */ }
-            }
-            if (!savedIdentity) {
-              item.status = 'failed';
-              item.reasonCode = 'PUBLICATION_UNCERTAIN';
-              item.outcome = 'publication-uncertain';
-              item.outputDisposition = { published: null };
-              item.reason = 'The saved file could not be confirmed. Check the output folder before retrying.'
-                + (cleanup?.reason ? ' ' + cleanup.reason : '');
-              delete item.timing;
-            } else {
-              const bytes = Number(savedIdentity.size);
-              item.status = 'success';
-              item.outputDisposition = { kind: 'published', published: true, file: entry.destination,
-                ...(Number.isSafeInteger(bytes) && bytes > 0 ? { bytes } : {}) };
-              item.reason = [item.warnings?.length && 'Output saved. ' + item.warnings.map(warning => warning.message).join(' '),
-                item.bookkeepingPending && 'Output saved; provenance bookkeeping remains pending.',
-                cleanup.retained && 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');
-              item.outcome = item.reason ? 'saved-with-warning' : 'saved';
-            }
-          }
-          if (entry.subRipRange && !savedIdentity) delete item.subtitleChanges;
-          if (entry.aacPacketRange && !savedIdentity) delete item.aacRangeEdges;
-          if (entry.chapterRange && !savedIdentity) delete item.chapterRangeInfo;
-          if (muxerStage) {
-            try {
-              if (savedIdentity) {
-                const baseline = await cleanupStage(muxerStage, { protectedIdentities: this.plan.reservedIdentities, requireExactSeal: true });
-                if (baseline.retained) item.muxerStageCleanup = baseline;
-              } else {
-                item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
-                  reason: 'The original muxer output was retained because the restored stage did not finish publication.' };
-              }
-            } catch (error) {
-              item.muxerStageCleanup = { retained: true, directory: muxerStage.directory, file: muxerStage.file,
-                reason: 'The original muxer output could not be verified for cleanup.' };
-            }
-          }
-          if (item.outputDisposition && item.outputDisposition.published !== true) {
-            // Validation describes the earlier bound bytes, not whichever file
-            // now occupies a pathname. Reconcile even when cleanup found no file
-            // or could not complete its checks. A committed publication remains
-            // published independently of temporary-directory cleanup failures.
-            const staged = cleanup?.completed
-              ? { kind: cleanup.validationCurrent ? 'retained-completed' : 'retained-changed-stage', published: false,
-                validationCurrent: cleanup.validationCurrent, file: cleanup.file, directory: cleanup.directory }
-              : { kind: cleanup?.retained ? 'retained-unverified' : cleanup?.retained === false ? 'stage-unavailable' : 'stage-unverified',
-                published: false, validationCurrent: false, file: stage?.file, directory: stage?.directory };
-            item.outputDisposition = item.reasonCode === 'PUBLICATION_UNCERTAIN'
-              ? { kind: 'publication-uncertain', published: null, validationCurrent: false, file: entry.destination, stage: staged }
-              : staged;
-          }
-          if (!ordinaryGuardClosureFailure && this.outputAccess && savedIdentity && cleanup?.retained === false) {
-            try {
-              item.outputAccess = await this.outputAccess.issue({ file: savedIdentity.canonicalPath, identity: savedIdentity });
-            } catch (error) {
-              item.outcome = 'saved-with-warning';
-              item.outputAccessWarning = entry.vendor ? 'Output saved, but its open/reveal action could not be bound safely.'
-                : 'Output saved, but its open/reveal action could not be bound safely: ' + error.message;
-              if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_OUTPUT_ACTION_UNAVAILABLE', severity: 'warning',
-                fileId: item.id, context: { nativePrivate: vendorRefusal(error).nativePrivate } });
-            }
-          }
-          if (storage && storageReservation) {
-            try { item.evidenceStorage = await storage.finish(storageReservation,
-              { status: item.status === 'cancelled' ? 'cancelled' : ['success', 'skipped'].includes(item.status) ? 'completed' : 'failed' }); }
-            catch (error) { item.evidenceStorage = { observation: 'unavailable',
-              lastObserved: error.storageSnapshot || null, accounting: error.accounting || null,
-              failure: { code: error.code || 'OPERATION_STORAGE_UNAVAILABLE', message: error.message } };
-              item.evidenceWarning = 'Retained evidence accounting is incomplete: ' + error.message; }
-          }
-          if (workspaceGuard) {
-            try { await workspaceGuard.close(); }
-            catch (error) { stoppedByFailure = true; this.state.error = error.message; }
-          }
-          // A per-file measurement ends after publication and cleanup. It
-          // excludes queue wait and does not replace the whole-batch clock.
-          item.elapsedMs = Math.max(0, Math.round(performance.now() - began));
-          if (entry.vendor && ['failed', 'cancelled'].includes(item.status)) item.reason = vendorRefusal({ code: item.reasonCode }).reason;
-          await this.recordIncident({ stage: 'publication', reason: 'JOB_DISPOSITION', fileId: item.id, context: {
-            name: item.name, outputName: item.outputName, settings: this.plan.settings,
-            operation: describeDiagnosticOperation(entry.operationPlan, item.operationRequest),
-            status: item.status, outcome: item.outcome, outputDisposition: item.outputDisposition, cleanup: item.cleanup,
-            warnings: item.warnings, sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
-            evidenceStorage: item.evidenceStorage, evidenceWarning: item.evidenceWarning } });
-          this.emitState();
-        }
-        if (stoppedByFailure) break;
+        const outcome = await this.#executeFile(item, entry, signal, observeWorkspace, began);
+        if (outcome === 'stop') { stoppedByFailure = true; break; }
+        if (outcome === 'cancelled') break;
       }
     } catch (error) {
       stoppedByFailure = true;
@@ -3262,6 +2434,920 @@ class EncoderService extends EventEmitter {
       this.finishedAt = finishedAt;
       this.emitState();
     }
+  }
+
+  // One file owns its guards and work files until the journal, cleanup and
+  // output identity have settled. Only the queue above may start another file.
+  async #executeFile(item, entry, signal, observeWorkspace, began) {
+    const task = { item, entry, signal, began, stop: false, validatingSource: false,
+      restorationBytes: 0, checkingAacRestoration: false, storageWatch: Promise.resolve() };
+    try {
+      const controls = await this.#admitFile(task, observeWorkspace);
+      const source = await this.#stageFile(task, controls);
+      if (source) {
+        notCancelled(controls.jobSignal);
+        const invocation = await this.#invokeFile(task, controls);
+        await this.#sealFile(task, controls, invocation);
+        const checked = await this.#validateFile(task, controls, invocation, source);
+        await this.#publishFile(task, controls, invocation, checked);
+      }
+    } catch (error) {
+      await this.#recordFileFailure(task, error);
+    } finally {
+      await this.#finishFile(task);
+    }
+    if (task.stop) return 'stop';
+    return item.status === 'cancelled' ? 'cancelled' : 'continue';
+  }
+
+  // The task is local to this call. Assign resources as they are acquired
+  // so a partial admission drains exactly the same way as a completed job.
+  async #admitFile(task, observeWorkspace) {
+    const { item, entry, signal } = task;
+    let advanceRemux = () => {};
+    const qualificationOwner = entry.remux ? this.remuxOperations : entry.hdr ? this.hdrOperations : this.operationQualifications;
+    const sourceFingerprint = entry.remux ? probe => remuxProbeFingerprint(probe, entry.remuxAssessment.inputFamily)
+      : entry.hdr ? fingerprintHdrProbe : fingerprintEncodeSource;
+    const qualificationBindings = () => ({ ...entry.qualificationBindings, settings: this.plan.settings,
+      sourceIdentity: entry.fingerprint, sourceProbeFingerprint: sourceFingerprint(entry.inspection.probe),
+      runtimeIdentity: this.runtimeIdentity,
+      ...(this.requirePreparedEncodeControls(entry) || { budget: this.operationEvidenceBudget, executionBudgetMs: this.operationDeadlineMs }),
+      environment: entry.operationRuntimeToken ? this.operationRuntime.snapshot(entry.operationRuntimeToken).environment
+        : this.operationEnvironment ? clone(this.operationEnvironment()) : null });
+    const requireQualification = () => {
+      if (entry.remux) requireRemuxGrants.call(this, entry);
+      requireEncodePreservation.call(this, entry);
+      return entry.qualificationSelection ? qualificationOwner.requireCurrent(entry.qualificationSelection, qualificationBindings()) : null;
+    };
+    const qualified = requireQualification();
+    if (this.ordinaryJobGuard) {
+      if (qualified || entry.remux || entry.hdr || entry.vendor || entry.operationPlan?.compatibilityPath !== true)
+        throw fail('ORDINARY_ROUTE_REQUIRED', 'This explicit ordinary service cannot execute changed or vendor operations.');
+      task.ordinaryGuard = await this.ordinaryJobGuard({ signal, outputDirectory: this.plan.output,
+        inspection: entry.inspection, settings: this.plan.settings, request: item.operationRequest,
+        sourceIdentity: entry.fingerprint });
+      if (!(task.ordinaryGuard?.signal instanceof AbortSignal) || !['onStage', 'beforePublish', 'close'].every(key => typeof task.ordinaryGuard[key] === 'function'))
+        throw fail('ORDINARY_GUARD_INVALID', 'Ordinary resource guard is incomplete.');
+    }
+    const costLimits = operationCostLimits(entry, qualified);
+    let evidenceRemainingBytes = costLimits.evidenceReserveBytes;
+    const observeEvidenceGrowth = async () => {
+      const current = await task.storage.observeGrowth(task.storageReservation);
+      if (entry.remux && Array.isArray(current.jobs)) {
+        const job = current.jobs.find(value => value.id === task.storageReservation.id);
+        if (!job || !Number.isSafeInteger(job.remainingBytes) || job.remainingBytes < 0 || job.remainingBytes > costLimits.evidenceReserveBytes)
+          throw fail('REMUX_STORAGE', 'Remux evidence reservation accounting is incomplete.');
+        evidenceRemainingBytes = job.remainingBytes;
+      }
+      return current;
+    };
+    const protectedReceipt = qualified || requireEncodePreservation.call(this, entry);
+    const operationController = qualified ? new AbortController() : null;
+    const baseJobSignal = operationController ? AbortSignal.any([signal, operationController.signal]) : signal;
+    if (observeWorkspace) {
+      const owner = entry.remux ? 'remux' : 'encode';
+      // For retained evidence use the actual production storage root.
+      // Its independent job reservation and evidence verification follow.
+      const auxiliaryDirectory = qualified && this.operationStorage
+        ? path.join(this.stateDir, 'operation-evidence') : this.stateDir;
+      if (qualified && this.operationStorage) await this.operationStore();
+      task.workspaceGuard = await this.workspaceStorage.enter({ operation: owner, outputDirectory: this.plan.output,
+        auxiliaryDirectory, signal, evidenceReserveBytes: qualified ? costLimits.evidenceReserveBytes : 0,
+        remux: entry.remux ? { outputReserveBytes: costLimits.outputReserveBytes,
+          evidenceReserveBytes: costLimits.evidenceReserveBytes, maxOutputBytes: qualified.budget.maxOutputBytes,
+          restoration: Boolean(entry.aacTail || entry.obsMp4) } : null });
+    }
+    const jobSignal = AbortSignal.any([baseJobSignal, ...[task.ordinaryGuard, task.workspaceGuard].filter(Boolean).map(guard => guard.signal)]);
+    // Review/queued time does not consume an active job's cost envelope.
+    // Policy/source/runtime freshness is checked independently above.
+    const activeDeadline = qualified ? Date.now() + costLimits.executionBudgetMs : null;
+    if (entry.remux) {
+      const clock = createRemuxProgressClock(costLimits.stallMs, activeDeadline);
+      advanceRemux = clock.advance;
+      // Periodic checking avoids signed-32-bit timer overflow. Only actual
+      // copy/verification advancement renews the idle clock, never logs.
+      task.operationTimer = setInterval(() => {
+        task.remuxFailure ||= clock.check();
+        if (task.remuxFailure) operationController.abort();
+      }, 1000);
+      task.operationTimer.unref();
+    } else if (qualified) task.operationTimer = setTimeout(() => { task.operationExpired = true; operationController.abort(); }, costLimits.executionBudgetMs);
+    const observeRemuxOutput = async () => {
+      if (!entry.remux) return;
+      try {
+        const free = await fs.statfs(this.plan.output, { bigint: true });
+        if (typeof free.bavail !== 'bigint' || typeof free.bsize !== 'bigint' || free.bavail < 0n || free.bsize <= 0n)
+          throw fail('REMUX_STORAGE', 'Remux output free space is unknown.');
+        let actualBytes = 0n;
+        for (const currentStage of [task.stage, task.muxerStage].filter(Boolean)) {
+          const cap = task.muxerStage && currentStage === task.stage ? task.restorationBytes : qualified.budget.maxOutputBytes;
+          try { const current = await fs.lstat(currentStage.file, { bigint: true });
+            if (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1n || current.size > BigInt(cap))
+              throw fail('REMUX_STORAGE', 'Remux stage exceeded its source-derived output budget or changed kind.');
+            actualBytes += current.size;
+          } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        }
+        const outputStat = await fs.stat(this.plan.output, { bigint: true });
+        const evidenceStat = task.storageReservation ? await fs.stat(task.storageReservation.directory, { bigint: true }) : null;
+        // Same-volume admission must cover both reservations. The retained
+        // evidence store independently monitors actual spool growth.
+        const evidenceReserve = evidenceStat?.dev === outputStat.dev ? BigInt(evidenceRemainingBytes) : 0n;
+        requireRemuxOutputSpace({ freeBytes: free.bavail * free.bsize, actualBytes,
+          maxOutputBytes: qualified.budget.maxOutputBytes + task.restorationBytes,
+          outputReserveBytes: costLimits.outputReserveBytes + task.restorationBytes, evidenceReserveBytes: Number(evidenceReserve) });
+      } catch (error) {
+        if (error.code === 'REMUX_STORAGE') throw error;
+        throw Object.assign(fail('REMUX_STORAGE', 'Remux output storage could not be observed.'), { cause: error });
+      }
+    };
+    if (qualified && this.operationStorage) {
+      task.storage = await this.operationStore();
+      try { task.storageReservation = await task.storage.admit({ forecastBytes: costLimits.evidenceReserveBytes,
+        ...(entry.remux ? { remuxAllowance: createRemuxStorageAllowance(entry.remuxAssessment, entry.fingerprint.size, qualified.verificationMethod) } : {}) }); }
+      catch (error) { task.storageReservation = error.storageReservation; throw error; }
+      const observe = async () => { await task.storage.assertReservation(task.storageReservation); const current = await observeEvidenceGrowth(); if (entry.remux) await observeRemuxOutput(); return current; };
+      let watching = false;
+      task.storageMonitor = setInterval(() => {
+        if (watching || task.storageFailure) return;
+        watching = true;
+        task.storageWatch = observe().catch(error => { task.storageFailure = error; operationController.abort(); }).finally(() => { watching = false; });
+      }, 200);
+    }
+    const runtime = { jobSignal, qualified, requireQualification, protectedReceipt, qualificationOwner,
+      sourceFingerprint, observeRemuxOutput, observeEvidenceGrowth, costLimits, advanceRemux };
+    const tools = this.#fileTools(task, runtime, activeDeadline, operationController);
+    return Object.freeze({ ...runtime, ...tools });
+  }
+
+  #fileTools(task, controls, activeDeadline, operationController) {
+    const { entry, signal } = task;
+    const { jobSignal, qualified, requireQualification, costLimits, advanceRemux, observeRemuxOutput, observeEvidenceGrowth } = controls;
+    let operationChildren = 0, evidenceBytes = 0;
+    const pipeBytes = { stdout: 0, stderr: 0 };
+    // The runner does not release ownership until child close and stdout
+    // sink drainage. The aggregate deadline is independent of per-child
+    // collector limits; an exhausted job never falls back to legacy proof.
+    const run = qualified ? async (executable, args, options = {}) => {
+      requireQualification();
+      if (++operationChildren > costLimits.maxChildren) throw fail('OPERATION_CHILD_LIMIT', 'The changed operation exceeded its child-process budget.');
+      const remaining = activeDeadline - Date.now();
+      if (remaining <= 0 || operationController.signal.aborted) throw fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline.');
+      advanceRemux('child-' + operationChildren, 0);
+      const chunk = options.onStdoutChunk;
+      try {
+        if (task.storage) await observeEvidenceGrowth();
+        if (entry.remux) await observeRemuxOutput();
+        const runner = entry.operationRuntimeToken
+          ? (executable, argv, options) => {
+            const tool = executable === this.ffmpeg ? 'ffmpeg' : executable === this.ffprobe ? 'ffprobe' : null;
+            if (!tool) throw fail('OPERATION_RUNTIME_UNBOUND', 'The invocation does not use an observed fixed tool.');
+            return task.remuxGroup ? this.operationRuntime.invokeRemux(task.remuxGroup, tool, argv, options)
+              : this.operationRuntime.invoke(entry.operationRuntimeToken, tool, argv, options);
+          } : (executable, argv, options) => this.run(executable, argv, options);
+        const result = await runner(executable, args, { ...options, signal: jobSignal,
+          timeoutMs: Math.min(options.timeoutMs || remaining, remaining),
+          stdoutLimit: options.stdoutLimit || 16 * 1024 * 1024,
+          onOutputBytes: ({ stream, bytes }) => {
+            pipeBytes[stream] += bytes;
+            if (pipeBytes.stdout + pipeBytes.stderr > costLimits.pipeBytes) throw fail(entry.remux ? 'REMUX_PROPORTIONAL_BUDGET' : 'OPERATION_PIPE_LIMIT', 'The aggregate stdout/stderr pipe-byte allowance was exhausted.');
+            options.onOutputBytes?.({ stream, bytes });
+          },
+          ...(chunk ? { onStdoutChunk: async (bytes, pipe) => {
+            evidenceBytes += bytes.length;
+            if (evidenceBytes > costLimits.evidenceBytes) throw fail(entry.remux ? 'REMUX_PROPORTIONAL_BUDGET' : 'OPERATION_EVIDENCE_LIMIT', 'The total evidence stdout budget was exceeded.');
+            advanceRemux('evidence-child-' + operationChildren, evidenceBytes);
+            return chunk(bytes, pipe);
+          } } : {}) });
+        if (task.storage) {
+          // A successful child can still be followed by a failed disk
+          // observation. Retain its close diagnostics without retaining
+          // an entire metadata/stdout payload as an error cause.
+          const closed = Object.assign(new Error('The owned tool closed before the retained-storage observation failed.'),
+            { code: 'OWNED_CHILD_COMPLETED', ...boundedToolStderr(result), exitCode: result.exitCode,
+              ...(result.stdoutCapture ? { stdoutCapture: result.stdoutCapture } : {}) });
+          if (task.storageFailure) throw operationFailure(task.storageFailure, closed);
+          try { await observeEvidenceGrowth(); }
+          catch (error) { throw operationFailure(error, closed); }
+        }
+        advanceRemux('child-' + operationChildren + '-closed', 1);
+        if (entry.remux) await observeRemuxOutput();
+        return result;
+      } catch (error) {
+        if (task.remuxFailure && !signal.aborted) throw operationFailure(task.remuxFailure, error);
+        if (task.storageFailure && !signal.aborted) throw operationFailure(task.storageFailure, error);
+        if (!signal.aborted && (task.operationExpired || Date.now() >= activeDeadline)) {
+          throw operationFailure(fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline; its child and sinks have settled.'), error);
+        }
+        throw error;
+      }
+    } : entry.encodePreservation ? async (executable, args, options = {}) => {
+      // The exact Full-route runtime and consent stay current for every
+      // helper, including the measured Resolve picture/audio checks.
+      requireEncodePreservation.call(this, entry);
+      const tool = executable === this.ffmpeg ? 'ffmpeg' : executable === this.ffprobe ? 'ffprobe' : null;
+      if (!tool || !entry.operationRuntimeToken) throw fail('OPERATION_RUNTIME_UNBOUND', 'Full preservation requires the observed fixed tool pair.');
+      if (++operationChildren > 8) throw fail('OPERATION_CHILD_LIMIT', 'The Full preservation workflow exceeded its bounded helper count.');
+      return this.operationRuntime.invoke(entry.operationRuntimeToken, tool, args, { ...options, signal: jobSignal });
+    } : (executable, args, options) => this.run(executable, args, options);
+    return { run, usage: () => ({ children: operationChildren, streamedBytes: evidenceBytes, pipeBytes }) };
+  }
+
+  // A collision is an ordinary skip. The attempt still owns its guards
+  // and must finish before the queue decides whether to continue.
+  async #stageFile(task, controls) {
+    const { item, entry } = task;
+    const { jobSignal, run, qualified, sourceFingerprint, protectedReceipt, requireQualification, observeRemuxOutput } = controls;
+    await this.verifyFolders();
+    if (await exists(entry.destination)) { item.status = 'skipped'; item.reason = 'Output appeared since preview.'; return null; }
+    if (this.plan.reservedPaths.has(entry.destination.toLowerCase())) throw fail('PROTECTED_SOURCE', 'The destination belonged to the baseline input snapshot. It remains protected after disappearance.');
+    task.validatingSource = true;
+    await this.assertSourceMatches(entry, jobSignal, 'before-encode', 'Source identity changed since preview.');
+    if (entry.mp3Source) await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });
+    const currentProbe = this.inspect === inspectInput
+      ? await inspectMetadata(entry.file, { ffprobe: this.ffprobe, signal: jobSignal, run,
+        ...(entry.mp3Source ? { remux: true, standaloneMp3: true } : {}) })
+      : (await this.inspect(entry.file, { ffprobe: this.ffprobe, signal: jobSignal, run })).probe;
+    if (qualified && sourceFingerprint(currentProbe) !== entry.qualificationBindings.sourceProbeFingerprint) {
+      throw fail('OPERATION_QUALIFICATION_STALE', 'The current media evidence no longer matches the prepared qualification.');
+    }
+    requireEncodePreservation.call(this, entry, currentProbe);
+    const currentMarker = classifyMarker(currentProbe);
+    const currentIndexed = await this.provenanceJournal.lookupIdentity(entry.fingerprint);
+    const generated = currentMarker.kind === 'generated' || Boolean(currentIndexed);
+    if (entry.reencodeAuthorized) {
+      // Never let evidence switch groups between selection and execution.
+      const nameOnly = this.plan.confirmPriorAtStart && item.origin?.kind === 'legacy';
+      const stillMatches = nameOnly
+        ? currentMarker.kind === 'unmarked' && !currentIndexed && !entry.sourceOutputId && historicalSuffix(item.name)
+        : currentMarker.kind !== 'suspicious' && generated && (currentMarker.outputId || currentIndexed?.outputId) === entry.sourceOutputId;
+      if (!stillMatches || !sameIdentity(this.plan.reencodeAuthorizations.get(item.id), entry.fingerprint)) {
+        throw fail('GENERATED_SOURCE', 'The explicit re-encode authorization no longer matches this generated output. Prepare again.');
+      }
+    } else if (currentMarker.kind !== 'unmarked' || currentIndexed) {
+      throw fail('GENERATED_SOURCE', 'This source is now recognized as a generated output; prepare again.');
+    }
+    if (entry.overridden && !sameIdentity(this.plan.overrides.get(item.id), await readSourceIdentity(entry.file, { signal: jobSignal }))) {
+      throw fail('INPUT_CHANGED', 'The explicit original override no longer matches this file.');
+    }
+    await this.assertSourceMatches(entry, jobSignal, 'after-provenance-check', 'Source identity changed during the final provenance check.');
+    if (isProportionalFamilySelection(qualified, entry.operationPlan)) {
+      requireQualification();
+      assertProportionalCollectionSelection(qualified, { plan: entry.operationPlan, sourcePath: entry.file,
+        sourceProbe: currentProbe, budget: qualified.budget, timingQualification: qualified.timingQualification, sourcePolicy: qualified.sourcePolicy });
+    }
+    let resolveWitness, resolveFrameCount;
+    if (protectedReceipt?.decodedEvidenceRequired && entry.encodePreservation) {
+      const video = currentProbe.streams.find(stream => stream.index === entry.operationPlan.expectedOutput.sourceVideoIndex);
+      const audio = currentProbe.streams.find(stream => stream.codec_type === 'audio');
+      resolveFrameCount = Number(video.nb_frames);
+      await verifyResolveContainerColor({ file: entry.file, identity: entry.fingerprint, video, signal: jobSignal });
+      resolveWitness = await collectResolveEncodeMedia({ file: entry.file, identity: entry.fingerprint,
+        video, audio, frameCount: resolveFrameCount, source: true, ffprobe: this.ffprobe, run, signal: jobSignal });
+      await this.assertSourceMatches(entry, jobSignal, 'after-resolve-observation', 'The Resolve source changed during complete frame verification.');
+      requireEncodePreservation.call(this, entry, currentProbe);
+    }
+    task.validatingSource = false;
+    if (this.plan.settings?.recipeId && this.requireArchiveDevice) {
+      await this.requireArchiveDevice(jobSignal);
+      notCancelled(jobSignal);
+    }
+    await this.provenanceJournal.recordIntent({ outputId: entry.outputId, sourceIdentity: entry.fingerprint,
+      destination: entry.destination, profileId: entry.remux ? `remux-${entry.remuxRequest.target}` : this.plan.settings.profileId, generationDescription: entry.generationDescription },
+    { requireResultRoom: true });
+    task.reservedResult = true;
+    if (entry.remux) await observeRemuxOutput();
+    task.stage = await createStage(this.plan.output);
+    if (entry.remux && typeof this.bindCreatedRemuxStage === 'function') {
+      emittedRemuxStages.set(entry, { service: this, stage: task.stage, plan: this.plan, fileId: item.id, outputId: entry.outputId });
+      try { this.bindCreatedRemuxStage(entry, qualified, task.stage); }
+      finally { emittedRemuxStages.delete(entry); }
+    }
+    if (task.ordinaryGuard) await task.ordinaryGuard.onStage(task.stage);
+    if (task.workspaceGuard) await task.workspaceGuard.onStage(task.stage);
+    notCancelled(jobSignal);
+    return { resolveWitness, resolveFrameCount };
+  }
+
+  async #invokeFile(task, controls) {
+    const { item, entry } = task;
+    const { jobSignal, run, costLimits, protectedReceipt, requireQualification, advanceRemux } = controls;
+    let subRipCarrier, aacCarrier, chapterCarrier, encoderProgress;
+    item.status = 'running';
+    const owner = this.state.batchId;
+    let lastProgress = 0;
+    // The owned job continues after FFmpeg closes. These descriptive
+    // stages change presentation only; queue/cancel ownership stays held
+    // through validation, publication and the existing cleanup pipeline.
+    const setJobStage = stageName => {
+      advanceRemux(stageName, 0);
+      item.status = ['encoding', 'remuxing'].includes(stageName) ? 'running' : 'validating';
+      this.state.progress = { fileId: item.id, stage: stageName, duration: operationDuration(entry), percent: null };
+      this.emitState();
+    };
+    const processingStage = entry.remux ? 'remuxing' : 'encoding';
+    setJobStage(processingStage);
+    const args = [...entry.preparedArgs];
+    if (args.at(-1) !== OUTPUT_PLACEHOLDER) throw fail('INVALID_PLAN', 'The prepared output placeholder changed. Prepare again.');
+    args[args.length - 1] = task.stage.file;
+    if (entry.remux) args.splice(0, args.length, ...this.remuxOperations.resolveInvocation(entry.operationPlan, { output: task.stage.file }));
+    if (entry.operationPlan.instrumentation) {
+      if (!task.storageReservation || !entry.operationRuntimeToken) throw fail('OPERATION_CONTROLS_UNAVAILABLE', 'Instrumented operations require current runtime and admitted evidence storage.');
+      task.telemetry = await createOperationTelemetry({ stageDirectory: task.storageReservation.directory, runtimeIdentity: this.runtimeIdentity,
+        planFingerprint: entry.operationPlan.planFingerprint, streams: entry.operationPlan.instrumentation.streams,
+        maxBytes: costLimits.telemetryBytes ?? 4 * 1024 * 1024, maxRecords: costLimits.telemetryRecords ?? 20000 });
+      await assertTelemetryReady(task.telemetry);
+      if (entry.subRipRange) subRipCarrier=await createEncodeSubRipCarrier(entry.operationPlan,{storage: task.storage,reservation:task.storageReservation,signal:jobSignal});
+      if (entry.aacPacketRange) aacCarrier = await createOwnedAacPacketRangeCarrier(entry.aacPacketRange,
+        { storage: task.storage, reservation: task.storageReservation, signal: jobSignal });
+      if (entry.chapterRange) chapterCarrier = await createOwnedChapterCarrier(entry.chapterRange,
+        { storage: task.storage, reservation: task.storageReservation, signal: jobSignal });
+      args.splice(0, args.length, ...(entry.hdr
+        ? this.hdrOperations.resolveInvocation(entry.operationPlan, { output: task.stage.file, telemetry: task.telemetry })
+        : subRipCarrier ? await resolveEncodeSubRipInvocation(entry.operationPlan,{output:task.stage.file,telemetry: task.telemetry,subRipCarrier,signal:jobSignal})
+          : aacCarrier ? await resolveEncodeAacRangeInvocation(entry.operationPlan,
+            { stage: task.stage, outputFolder: this.plan.output, telemetry: task.telemetry, aacCarrier, signal: jobSignal })
+            : chapterCarrier ? await resolveEncodeChapterRangeInvocation(entry.operationPlan,
+              { stage: task.stage, outputFolder: this.plan.output, telemetry: task.telemetry, chapterCarrier, signal: jobSignal })
+              : resolveEncodeOperationInvocation(entry.operationPlan, { output: task.stage.file, telemetry: task.telemetry })));
+    }
+    entry.actualArgs = Object.freeze([...args]);
+    task.invocationId = randomUUID();
+    const invocationRecord = await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_STARTED' : 'ENCODE_STARTED', fileId: item.id, invocationId: task.invocationId,
+      context: { executable: this.ffmpeg, argv: args, settings: this.plan.settings,
+        ...(entry.vendor ? { hardwareTier: 'untested' } : {}),
+        operation: describeDiagnosticOperation(entry.operationPlan, item.operationRequest),
+        ...(protectedReceipt ? { planFingerprint: entry.operationPlan.planFingerprint, evidenceIds: protectedReceipt.evidenceIds, policyIdentity: protectedReceipt.policyIdentity } : {}) } });
+    if (protectedReceipt && !invocationRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The prepared invocation and preservation choices could not be recorded; encoding did not start.');
+    if (entry.vendor) {
+      requireVendorArgs(entry);
+      await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
+    }
+    if (entry.obsMp4) {
+      await recheckObsMp4Source(entry.obsMp4, jobSignal, completed => advanceRemux('obs-mp4-source-hash-before-copy', completed));
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (entry.mkvAacClock) {
+      await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (subRipCarrier) {
+      await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (aacCarrier) {
+      task.validatingSource = true;
+      await requireCurrentAacPacketRangeSource(entry.aacPacketRange, jobSignal);
+      task.validatingSource = false;
+      await requireCurrentAacPacketRangeCarrier(entry.aacPacketRange, aacCarrier, jobSignal);
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (chapterCarrier) {
+      task.validatingSource = true;
+      await requireCurrentChapterRange(entry.chapterRange, jobSignal);
+      task.validatingSource = false;
+      await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
+      requireQualification(); notCancelled(jobSignal);
+    }
+    const encodeResult = await run(this.ffmpeg, args, { signal: jobSignal, timeoutMs: 0, onProgress: record => {
+      advanceRemux(processingStage, Math.max(record.seconds || 0, record.bytes || 0, record.frame || 0));
+      if (entry.vendor) encoderProgress = { frame: record.frame, ended: record.ended };
+      if (owner !== this.state.batchId || item.status !== 'running' || this.state.progress?.stage !== processingStage) return;
+      const duration = operationDuration(entry);
+      const percent = duration > 0 && record.seconds !== null ? Math.min(99, Math.max(0, record.seconds / duration * 100)) : null;
+      this.state.progress = { ...record, fileId: item.id, stage: processingStage, duration, percent, etaSeconds: record.speed > 0 && duration > 0 ? Math.max(0, (duration - (record.seconds || 0)) / record.speed) : null };
+      if (Date.now() - lastProgress > 150) { lastProgress = Date.now(); this.emitState(); }
+    } });
+    if (entry.vendor) vendorGuard('encode-exit', encodeResult.exitCode === 0, 'VENDOR_ENCODE_FAILED');
+    setJobStage('output-validation');
+    await this.recordIncident({ stage: 'invocation', reason: entry.remux ? 'REMUX_CLOSED' : 'ENCODE_CLOSED', fileId: item.id, invocationId: task.invocationId, ...diagnosticStderr(encodeResult), context: { exitCode: 0 } });
+    return { owner, setJobStage, subRipCarrier, aacCarrier, chapterCarrier, encoderProgress };
+  }
+
+  async #sealFile(task, controls, { setJobStage }) {
+    const { item, entry } = task;
+    const { jobSignal, qualified, protectedReceipt, requireQualification, advanceRemux, observeRemuxOutput } = controls;
+    await sealStage(task.stage);
+    if (entry.aacTail || entry.obsMp4) {
+      item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
+      task.checkingAacRestoration = true;
+      requireQualification(); notCancelled(jobSignal);
+      await this.assertSourceMatches(entry, jobSignal, 'before-aac-stage-restoration', 'Source identity changed since the AAC tail was prepared.');
+      const restoration = entry.obsMp4 ? await planObsMp4Restoration(task.stage, entry.obsMp4, jobSignal, qualified.budget.maxOutputBytes,
+          event => advanceRemux(event.stage, event.completed))
+        : await planAacTailRestoration({ original: task.stage, witness: entry.aacTail,
+        sourceIdentity: entry.fingerprint, ...qualified.budget, signal: jobSignal });
+      if (restoration) {
+        if (restoration.bytes > qualified.budget.maxOutputBytes) throw fail('REMUX_STORAGE', 'The restored stage exceeds the source-derived output budget.');
+        // Keep the first stage read-only and budget both files until the
+        // second stage completes ordinary validation and publication.
+        const corrected = await createStage(this.plan.output);
+        task.muxerStage = task.stage;
+        task.stage = corrected;
+        item.outputDisposition = { kind: 'stage-unverified', published: false, validationCurrent: false };
+        task.checkingAacRestoration = false;
+        task.restorationBytes = restoration.bytes;
+        if (task.workspaceGuard) await task.workspaceGuard.onStage(task.stage);
+        await observeRemuxOutput();
+        if (entry.obsMp4) await copyStageWithReplacedTail(task.stage, task.muxerStage, {
+          originalIdentity: restoration.originalIdentity,
+          ...(restoration.rewrite ? { rewrite: restoration.rewrite } : { prefixBytes: restoration.prefixBytes, tail: restoration.tail }),
+          maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
+          onProgress: completed => advanceRemux('obs-mp4-clock-restoration', completed) });
+        else await restoreAacTailStage({ plan: restoration, original: task.muxerStage, stage: task.stage,
+          maxOutputBytes: qualified.budget.maxOutputBytes, signal: jobSignal,
+          onProgress: completed => advanceRemux('aac-tail-restoration', completed) });
+        task.checkingAacRestoration = true;
+        await retainSealedStage(task.stage, 'The restored stage has not completed independent validation and publication.');
+        task.checkingAacRestoration = false;
+        requireQualification(); notCancelled(jobSignal);
+        this.remuxOperations.bindRestoredStage(entry.operationPlan, task.muxerStage, task.stage);
+      }
+      task.checkingAacRestoration = false;
+    }
+    if (protectedReceipt) {
+      await retainSealedStage(task.stage, 'The encoder closed successfully, but changed-operation evidence or publication is incomplete. These bytes are retained without validation authority.');
+      item.outputDisposition = { kind: 'sealed-unverified', published: false, validationCurrent: false };
+    }
+    if (task.telemetry) {
+      setJobStage('encoder-input-check');
+      entry.operationTelemetryReceipt = await collectOperationTelemetry(task.telemetry, { completion: { childClosed: true, exitCode: 0, cancelled: false }, signal: jobSignal });
+      await task.storage.assertReservation(task.storageReservation);
+      await fs.writeFile(path.join(task.storageReservation.directory, 'encoder-input-receipt.json'),
+        JSON.stringify(entry.operationTelemetryReceipt, null, 2), { flag: 'wx' });
+      await closeOperationTelemetry(task.telemetry, { childClosed: true }); task.telemetry = null;
+    }
+  }
+
+  // Validation reads the actual staged streams. The command description
+  // alone cannot certify a caption, timestamp, audio packet or picture.
+  async #validateFile(task, controls, invocation, source) {
+    const { entry, item, signal } = task;
+    const { jobSignal, run, usage, qualified, qualificationOwner, protectedReceipt, requireQualification, advanceRemux } = controls;
+    const { owner, setJobStage, subRipCarrier, aacCarrier, chapterCarrier, encoderProgress } = invocation;
+    const { resolveWitness, resolveFrameCount } = source;
+    let subRipSeal, aacRangeProof, chapterProof, resolveStageSeal;
+    const stagedIdentity = await readFileStamp(task.stage.file);
+    if (this.plan.reservedIdentities.has(`${stagedIdentity.dev}:${stagedIdentity.ino}`)) throw fail('PROTECTED_SOURCE', 'A temporary output aliases a protected source.');
+    if (signal.aborted) throw fail('CANCELLED', 'Encoding cancelled.');
+    const result = await run(this.ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-show_format', '-show_streams', '-show_chapters',
+      ...(entry.remux || entry.hdr || entry.encodePreservation ? ['-show_programs', '-show_stream_groups'] : []),
+      '-show_data_hash', 'sha256', '-of', 'json', task.stage.file], { signal: jobSignal });
+    // ffprobe -v error can return success and parseable JSON alongside
+    // a decoding error. Clipped diagnostics are not clean evidence.
+    if (result.stderr?.trim() || result.stderrCapture?.truncated || result.stdoutCapture?.truncated) {
+      throw Object.assign(fail('OUTPUT_PROBE_INCOMPLETE', 'The output check reported an error or incomplete data. No file was saved.'),
+        boundedToolStderr(result));
+    }
+    const outputProbe = parseProbeJson(result.stdout, 'Output validation');
+    const marker = classifyMarker(outputProbe);
+    if (marker.kind !== 'generated' || marker.outputId !== entry.outputId) throw fail('INVALID_PROVENANCE', 'The completed output does not contain its expected application marker and output ID.');
+    if (JSON.stringify(marker.previousGeneration) !== JSON.stringify(entry.generationDescription)) {
+      throw fail('INVALID_PROVENANCE', 'The completed output does not contain its expected resolved generation description.');
+    }
+    let validation;
+    if (qualified) {
+      requireQualification(); setJobStage('evidence-collection');
+      // Evidence has independent retention; it must not keep the media
+      // staging directory nonempty and suppress safe result actions.
+      const evidenceDirectory = task.storageReservation ? task.storageReservation.directory : path.join(this.stateDir, 'operation-evidence');
+      await fs.mkdir(evidenceDirectory, { recursive: true });
+      if (entry.remux && qualified.verificationMethod === 'packet-identity-v1' && typeof this.operationRuntime.createRemuxGroup === 'function') {
+        task.remuxGroup = this.operationRuntime.createRemuxGroup(entry.operationRuntimeToken, entry.remuxAssessment);
+      }
+      if (aacCarrier) aacRangeProof = await verifyAacPacketRangeStage(entry.aacPacketRange, aacCarrier,
+        { stage: task.stage, maxBytes: AAC_PACKET_RANGE_SOURCE_LIMIT.maxSourceBytes, signal: jobSignal, verifyVideo: true });
+      if (chapterCarrier) {
+        chapterProof = await verifyChapterRangeStage(entry.chapterRange, chapterCarrier,
+          { stage: task.stage, rawChapters: result.stdout, signal: jobSignal });
+      }
+      const evidence = entry.remux ? await collectRemuxEvidence({ assessment: entry.remuxAssessment,
+        transportPreparation: entry.transportPreparation, sourceEnvelope: entry.operationPlan.sourceEnvelope,
+        ...(entry.aacTail ? { aacTailWitness: entry.aacTail } : {}),
+        runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
+        outputProbe, sourcePath: entry.file, outputPath: task.stage.file, stageDirectory: evidenceDirectory,
+        ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget, verificationMethod: qualified.verificationMethod, maxConcurrentChildren: task.remuxGroup ? 2 : 1,
+        ...(task.remuxGroup ? { isGroupPeerFailure: error => this.operationRuntime.isRemuxGroupPeerFailure?.(task.remuxGroup, error) === true } : {}),
+        onProgress: record => {
+          advanceRemux(record.stage, record.completed);
+          if (owner !== this.state.batchId || jobSignal.aborted) return;
+          this.state.progress = { fileId: item.id, stage: 'evidence-collection', verificationStage: record.stage,
+            completed: record.completed, total: record.total, percent: record.total > 0 ? Math.min(99, record.completed / record.total * 100) : null };
+          this.emitState();
+        } })
+        : entry.hdr ? await collectHdrEvidence({ plan: entry.operationPlan,
+          runtimeIdentity: this.runtimeIdentity, outputId: entry.outputId, sourceProbe: entry.inspection.probe,
+          outputProbe, sourcePath: entry.file, outputPath: task.stage.file, stageDirectory: evidenceDirectory,
+          ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal, budget: qualified.budget })
+        : await collectOperationEvidence({ plan: entry.operationPlan, sourceProbe: entry.inspection.probe,
+        outputProbe, sourcePath: entry.file, outputPath: task.stage.file, stageDirectory: evidenceDirectory,
+        ffmpeg: this.ffmpeg, ffprobe: this.ffprobe, run, signal: jobSignal,
+        budget: qualified.budget, timingQualification: qualified.timingQualification,
+        ...(aacRangeProof ? { aacRangeProof } : {}),
+        ...(chapterProof ? { chapterProof } : {}),
+        ...(qualified.sourcePolicy ? { sourcePolicy: qualified.sourcePolicy } : {}),
+        ...(isProportionalFamilySelection(qualified, entry.operationPlan) ? { familySelection: qualified } : {}),
+        ...(qualified.qualification.containerDuration === 'matroska-packet-end-plus-codec-delay'
+          || isExplicitAacDiscardClock(qualified.qualification.containerDuration)
+          ? { containerClockPolicy: qualified.qualification.containerDuration } : {}) });
+      if (task.remuxGroup) { entry.operationRuntimeGroup = await this.operationRuntime.closeRemuxGroup(task.remuxGroup); task.remuxGroup = null; }
+      entry.operationEvidence = evidence;
+      if (entry.remux) { item.verificationMethod = evidence.verificationMethod; item.verificationClaim = evidence.verificationClaim; }
+      if ((aacRangeProof || chapterProof) && evidence.status !== 'completed') throw fail(evidence.failure?.code || 'OPERATION_EVIDENCE_INVALID',
+        evidence.failure?.message || (aacRangeProof ? 'Complete packet-aligned range evidence is required.' : 'Complete chapter range evidence is required.'));
+      qualificationOwner.verifyCollectedSource?.(entry.qualificationSelection, evidence);
+      if (entry.operationPlan.instrumentation && (!entry.hdr || evidence.status === 'completed')) {
+        entry.telemetryValidation = entry.hdr
+          ? this.hdrOperations.validateTelemetry(entry.operationPlan, entry.operationTelemetryReceipt, evidence)
+          : validateEncodeOperationTelemetry(entry.operationPlan, entry.operationTelemetryReceipt, evidence);
+      }
+      const receiptRecord = await this.recordIncident({ stage: 'validation', reason: 'OPERATION_EVIDENCE_COLLECTED', fileId: item.id, invocationId: task.invocationId,
+        context: { directory: evidence.directory, planFingerprint: evidence.planFingerprint, evidenceIds: qualified.evidenceIds,
+          status: evidence.status, scope: evidence.scope, failure: evidence.failure, ...usage(),
+          ...(entry.remux ? { runtimeGroup: entry.operationRuntimeGroup || null } : {}),
+          telemetryValidation: entry.telemetryValidation,
+          sourceIdentityDisposition: evidence.sourceIdentityDisposition } });
+      if (!receiptRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'Complete evidence was collected but its correlated record could not be saved. Output retained without publication.');
+      // A failed collector deliberately has no validation authority. Keep
+      // its actual acquisition reason, rather than hiding it behind the
+      // genuine-receipt guard in the independent validator.
+      if ((entry.remux || entry.hdr) && evidence.status !== 'completed') {
+        // Cancellation can arrive while recording an already-settled
+        // typed Linux forecast refusal. Keep that receipt private; do not
+        // label a genuinely cancelled job as a verification-limit error.
+        const cancelledLinuxForecast = entry.remux && signal.aborted && evidence.failure?.verificationLimit;
+        throw Object.assign(fail(
+          cancelledLinuxForecast ? 'CANCELLED' : evidence.failure?.code || (entry.hdr ? 'HDR_EVIDENCE_INCOMPLETE' : 'REMUX_EVIDENCE_INCOMPLETE'),
+          cancelledLinuxForecast ? REMUX_VERIFICATION_CANCELLED_MESSAGE
+            : evidence.failure?.message || 'Complete native preservation evidence could not be collected. Output retained without publication.'),
+        { evidenceDirectory: evidence.directory, evidenceReceipt: evidence });
+      }
+      requireQualification(); setJobStage('output-validation');
+      validation = entry.remux ? this.remuxOperations.validate(entry.operationPlan, outputProbe, evidence)
+        : entry.hdr ? this.hdrOperations.validate(entry.operationPlan, outputProbe, evidence)
+        : validateEncodeOperationOutput(entry.operationPlan, outputProbe,
+          { qualification: qualified.qualification, decodedEvidence: evidence.decodedEvidence, ...(aacRangeProof ? { aacRangeProof } : {}), ...(chapterProof ? { chapterProof } : {}) });
+    } else if (entry.encodePreservation) {
+      requireEncodePreservation.call(this, entry);
+      let resolveEvidence;
+      if (resolveWitness) {
+        setJobStage('evidence-collection');
+        const normalizedOutput = normalizeProbe(outputProbe);
+        resolveStageSeal = await readSealedStageContent(task.stage, { signal: jobSignal });
+        const stageWitness = await collectResolveEncodeMedia({ file: task.stage.file, identity: resolveStageSeal.identity,
+          video: normalizedOutput.streams.find(stream => stream.codec_type === 'video'),
+          audio: normalizedOutput.streams.find(stream => stream.codec_type === 'audio'),
+          frameCount: resolveFrameCount, source: false, ffprobe: this.ffprobe, run, signal: jobSignal });
+        resolveEvidence = compareResolveEncodeMedia(resolveWitness, stageWitness, { plan: entry.operationPlan, outputProbe });
+      }
+      validation = validateEncodeOperationOutput(entry.operationPlan, outputProbe, resolveEvidence ? { resolveEvidence } : {});
+    } else validation = this.verify(entry.inspection, outputProbe, entry.vendor ? entry.vendor.twinSettings : this.plan.settings);
+    if (subRipCarrier && validation.valid) {
+      await requireCurrentEncodeSubRipCarrier(entry.operationPlan,subRipCarrier,jobSignal);
+      subRipSeal=await readSealedStageContent(task.stage,{signal:jobSignal});
+      const evidence=entry.operationEvidence;
+      if (!sameStamp(subRipSeal.identity,{ ...evidence.outputAfter, canonicalPath:evidence.outputPath }))
+        throw fail('SUBRIP_OUTPUT_UNBOUND','The subtitle stage differs from the independently decoded output.');
+      entry.subRipEvidence=await verifySubRipFileRange({plan:entry.subRipRange,output:task.stage.file,outputIdentity:subRipSeal.identity,
+        streams:outputProbe.streams,expectedSha256:subRipSeal.sha256,signal:jobSignal});
+      await task.storage.assertReservation(task.storageReservation);
+      await fs.writeFile(path.join(task.storageReservation.directory,'subrip-range-receipt.json'),JSON.stringify(entry.subRipEvidence,null,2),{flag:'wx'});
+    }
+    const validationRecord = await this.recordIncident({ stage: 'validation', reason: 'OUTPUT_CHECKED', fileId: item.id, invocationId: task.invocationId,
+      severity: validation.valid ? 'info' : 'error', context: { validation } });
+    if (protectedReceipt && !validationRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The output-validation record could not be saved. Output retained without publication.');
+    if (!validation.valid) throw fail('INVALID_OUTPUT', validation.errors.join(' '));
+    // Changed-path encodes only: a read-only copy of the checked timing,
+    // attached to the item only once the output is published below.
+    // The ordinary and remux result shapes stay exactly as before.
+    const checkedTiming = validation.validation === 'decoded-operation-contract' && validation.timing ? clone(validation.timing) : null;
+    const validationWarnings = mergeWarnings(item.warnings || [], validation.warnings || []);
+    if (validationWarnings.length) item.warnings = validationWarnings;
+    if (entry.vendor) await vendorOutputCheck({ vendor: entry.vendor, outputProbe, encoderProgress,
+      duration: entry.inspection.duration, file: task.stage.file, ffmpeg: this.ffmpeg, run, signal: jobSignal });
+    await markStageValidated(task.stage);
+    item.outputDisposition = { kind: 'validated-staged', published: false };
+    return { checkedTiming, subRipSeal, aacRangeProof, chapterProof, resolveStageSeal };
+  }
+
+  // Keep the final freshness checks next to the only publication call.
+  async #publishFile(task, controls, invocation, checked) {
+    const { item, entry } = task;
+    const { jobSignal, qualified, protectedReceipt, requireQualification, advanceRemux, observeEvidenceGrowth } = controls;
+    const { setJobStage, subRipCarrier, aacCarrier, chapterCarrier } = invocation;
+    const { checkedTiming, subRipSeal, aacRangeProof, chapterProof, resolveStageSeal } = checked;
+    task.validatingSource = true;
+    setJobStage('source-check');
+    const assessment = await this.assessCompletedSource(entry, jobSignal);
+    item.sourceAssessment = assessment;
+    const sourceRecord = await this.recordIncident({ stage: 'validation', reason: 'SOURCE_ASSESSED', fileId: item.id,
+      severity: assessment.kind === 'unchanged' ? 'info' : 'warning', context: { sourceAssessment: assessment } });
+    if (protectedReceipt && !sourceRecord.persisted) throw fail('OPERATION_DIAGNOSTICS_INCOMPLETE', 'The source assessment could not be recorded. Output retained without publication.');
+    if (assessment.kind !== 'unchanged') {
+      item.sourceIdentityDiagnostic = assessment.diagnostic;
+      // Retaining this completed output cannot authorize a later job or
+      // manufacture a fresh generated-source grant/cache identity.
+      item.reencodeAuthorized = false;
+      entry.reencodeAuthorized = false;
+      this.plan.reencodeAuthorizations.delete(item.id);
+      this.plan.overrides.delete(item.id);
+    }
+    if (assessment.kind === 'changed' || assessment.kind === 'incomplete') {
+      const fields = assessment.diagnostic.changedFields.join(', ');
+      throw Object.assign(fail(assessment.kind === 'changed' ? 'INPUT_CHANGED' : 'SOURCE_CHECK_INCOMPLETE',
+        assessment.kind === 'changed'
+          ? `Source identity changed while it was being encoded. Changed identity fields: ${fields || 'stronger content evidence'}. The completed output was retained without publication.`
+          : 'The completed source check was incomplete. The completed output was retained without publication.'),
+      { sourceIdentityDiagnostic: assessment.diagnostic });
+    }
+    if (assessment.kind === 'ctime-only') item.warnings = mergeWarnings(item.warnings || [], [assessment.warning]);
+    task.validatingSource = false;
+    setJobStage('publication');
+    await this.verifyFolders();
+    // Completion's ctime-only warning does not renew the original source
+    // grant/catalog. Recheck the same frozen qualification, then publish
+    // only through the existing no-overwrite owned stage.
+    requireQualification(); notCancelled(jobSignal);
+    if (entry.operationRuntimeToken) await this.operationRuntime.requireCurrent(entry.operationRuntimeToken, { signal: jobSignal });
+    if (task.storage) await observeEvidenceGrowth();
+    if (task.storageFailure) throw task.storageFailure;
+    if (entry.vendor) await requireVendorDevice(entry.vendor.binding, { signal: jobSignal, run: this.run, adapters: this.vendorAdapters });
+    if (task.ordinaryGuard) { await task.ordinaryGuard.beforePublish(task.stage); notCancelled(jobSignal); }
+    if (subRipSeal) {
+      await requireCurrentEncodeSubRipCarrier(entry.operationPlan, subRipCarrier, jobSignal);
+      const currentStage = await readSealedStageContent(task.stage, { signal: jobSignal });
+      if (currentStage.sha256 !== subRipSeal.sha256 || !sameStamp(currentStage.identity, subRipSeal.identity))
+        throw fail('SUBRIP_OUTPUT_UNBOUND','The checked subtitle stage changed before publication.');
+      // Source assessment samples the file. This route also binds the
+      // complete source used to clip the cues to the publication attempt.
+      task.validatingSource = true;
+      await requireCurrentSubRipFileRange(entry.subRipRange, jobSignal);
+      task.validatingSource = false;
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (aacRangeProof) {
+      await requireCurrentAacPacketRangeCarrier(entry.aacPacketRange, aacCarrier, jobSignal);
+      task.validatingSource = true;
+      await requireCurrentAacPacketRangeSource(entry.aacPacketRange, jobSignal);
+      task.validatingSource = false;
+      const currentStage = await readSealedStageContent(task.stage, { signal: jobSignal });
+      if (currentStage.sha256 !== aacRangeProof.sha256 || !sameStamp(currentStage.identity, aacRangeProof.identity))
+        throw fail('PACKET_RANGE_AAC_EVIDENCE', 'The checked packet-aligned stage changed before publication.');
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (chapterProof) {
+      await requireCurrentChapterCarrier(entry.chapterRange, chapterCarrier, jobSignal);
+      const currentStage = await readSealedStageContent(task.stage, { signal: jobSignal });
+      if (currentStage.sha256 !== chapterProof.sha256 || !sameStamp(currentStage.identity, chapterProof.identity))
+        throw fail('ENCODE_CHAPTER_STAGE', 'The verified chapter stage changed before publication.');
+      task.validatingSource = true;
+      await requireCurrentChapterRange(entry.chapterRange, jobSignal);
+      task.validatingSource = false;
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (resolveStageSeal) {
+      const currentStage = await readSealedStageContent(task.stage, { signal: jobSignal });
+      if (currentStage.sha256 !== resolveStageSeal.sha256 || !sameStamp(currentStage.identity, resolveStageSeal.identity))
+        throw fail('ENCODE_RESOLVE_EVIDENCE', 'The fully checked Resolve output changed before publication.');
+      await this.assertSourceMatches(entry, jobSignal, 'resolve-publication', 'The checked Resolve source changed before publication.');
+      requireEncodePreservation.call(this, entry); notCancelled(jobSignal);
+    }
+    if (entry.mp3Source) {
+      await rereadMp3Source(entry.file, entry.mp3Source, { signal: jobSignal });
+      const receipt = entry.operationEvidence;
+      const candidate = await readMp3File(task.stage.file, { maximumBytes: MAX_MP3_OUTPUT_BYTES,
+        expectedIdentity: receipt.outputAfter, signal: jobSignal });
+      if (candidate.sha256 !== receipt.essenceEvidence.outputFileSha256) {
+        throw fail('MP3_COPY_CHANGED', 'The verified MP3 copy changed before publication.');
+      }
+      requireQualification();
+      notCancelled(jobSignal);
+    }
+    if (entry.obsMp4) {
+      const outputSeal = await readSealedStageContent(task.stage, { signal: jobSignal, progressStage: 'obs-mp4-output-hash-before-publication',
+        onProgress: event => advanceRemux(event.stage, event.completed) });
+      await requireObsMp4Publication(entry.obsMp4, outputSeal, entry.operationEvidence, jobSignal,
+        completed => advanceRemux('obs-mp4-source-hash-before-publication', completed));
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (entry.remux && qualified.verificationMethod === OBS_METHOD) {
+      const currentStage = await readSealedStageContent(task.stage, { signal: jobSignal });
+      await requireObsPublication(entry.file, entry.fingerprint, currentStage, entry.operationEvidence, jobSignal);
+      requireQualification();
+      notCancelled(jobSignal);
+    }
+    if (entry.mkvAacClock) {
+      await recheckMkvAacSource(entry.file, entry.mkvAacClock, entry.inspection.probe, jobSignal);
+      await recheckMkvAacStage(task.stage.file, entry.operationEvidence, jobSignal, entry.mkvAacClock);
+      requireQualification(); notCancelled(jobSignal);
+    }
+    if (task.workspaceGuard) await task.workspaceGuard.beforePublish();
+    const assertCurrent = this.publicationCurrentness?.(entry, qualified);
+    const published = await publishOutput(task.stage, entry.destination, { signal: jobSignal, atomicOnly: this.plan.sameFolder, assertCurrent,
+      ...(entry.remux ? { onProgress: event => advanceRemux(event.stage, event.completed) }
+        : task.workspaceGuard ? { onProgress() {} } : {}) });
+    await this.recordIncident({ stage: 'publication', reason: published ? 'OUTPUT_PUBLISHED' : 'OUTPUT_COLLISION', fileId: item.id,
+      severity: !published || assessment.kind === 'ctime-only' ? 'warning' : 'info', context: { destination: entry.destination, published, sourceAssessment: assessment } });
+    // Saving is in progress until the verified name survives cleanup.
+    // Other workspace snapshots can be requested at any await below.
+    task.pendingPublication = published;
+    if (!published) item.status = 'skipped';
+    if (published && checkedTiming) item.timing = checkedTiming;
+    if (!published && entry.subRipRange) delete item.subtitleChanges;
+    if (!published && entry.aacPacketRange) delete item.aacRangeEdges;
+    if (!published && entry.chapterRange) delete item.chapterRangeInfo;
+    if (!published) {
+      item.outcome = 'destination-collision';
+      item.outputDisposition = { kind: 'retained-completed', published: false };
+      item.reason = 'Another output won the publication race.';
+    }
+    if (published) {
+      try {
+        task.publishedIdentity = await readPublishedOutputIdentity(task.stage);
+        await this.provenanceJournal.recordPublished(entry.outputId, task.publishedIdentity);
+      }
+      catch (error) {
+        if (task.publishedIdentity) item.bookkeepingPending = true;
+        if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_BOOKKEEPING_PENDING', severity: 'warning',
+          fileId: item.id, context: { nativePrivate: vendorRefusal(error).nativePrivate } });
+      }
+    }
+  }
+
+  async #recordFileFailure(task, error) {
+    const { item, entry, signal } = task;
+    if (task.remuxFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(task.remuxFailure, error);
+    if (task.storageFailure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(task.storageFailure, error);
+    if (task.workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') error = operationFailure(task.workspaceGuard.failure, error);
+    if (task.operationExpired && !task.workspaceGuard?.failure && !signal.aborted && error.code !== 'PUBLICATION_UNCERTAIN') {
+      error = Object.assign(fail('OPERATION_DEADLINE', 'The changed operation exceeded its total deadline. No unvalidated output was published.'),
+        { cause: error, evidenceDirectory: error.evidenceDirectory, evidenceReceipt: error.evidenceReceipt,
+          ...diagnosticStderr(error), sourceIdentityDiagnostic: error.sourceIdentityDiagnostic });
+    }
+    // Deletion, empty files and failed identity reads are invalidation
+    // too; an errno must not leave a misleading authorized UI state.
+    if (task.validatingSource || ['INPUT_CHANGED', 'GENERATED_SOURCE', 'PACKET_RANGE_AAC_STALE', 'ENCODE_CHAPTER_RANGE_STALE'].includes(error.code)) {
+      item.reencodeAuthorized = false;
+      entry.reencodeAuthorized = false;
+      this.plan.reencodeAuthorizations.delete(item.id);
+    }
+    item.status = signal.aborted || error.code === 'CANCELLED' ? 'cancelled' : 'failed';
+    const vendorFailure = entry.vendor ? vendorRefusal(error) : null;
+    item.reason = vendorFailure ? vendorFailure.reason : error.message;
+    item.reasonCode = vendorFailure ? vendorFailure.reasonCode : error.code || 'OPERATION_FAILED';
+    if (!entry.vendor) {
+      item.details = error.stderr?.slice(-4000);
+      if (error.sourceIdentityDiagnostic) item.sourceIdentityDiagnostic = error.sourceIdentityDiagnostic;
+    }
+    await this.recordIncident({ stage: item.status === 'cancelled' ? 'cancellation' : 'encoding', reason: item.status === 'cancelled' ? 'JOB_CANCELLED' : 'JOB_FAILED',
+      severity: item.status === 'cancelled' ? 'info' : 'error', fileId: item.id, message: item.reason, ...diagnosticStderr(error),
+      ...(task.invocationId ? { invocationId: task.invocationId } : {}), context: { code: item.reasonCode, sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
+        exitCode: error.exitCode, signal: error.exitSignal ?? error.signal, evidenceDirectory: error.evidenceDirectory,
+        evidenceFailure: error.evidenceReceipt?.failure, ...(vendorFailure ? { nativePrivate: vendorFailure.nativePrivate } : {}) } });
+    if (item.status === 'cancelled') return;
+    if (sharedFailure(error) || error.code === 'PROVENANCE_CAPACITY' || error.code === 'ARCHIVE_DEVICE_CHANGED'
+        || String(error.code).startsWith('WORKSPACE_STORAGE_')) {
+      task.stop = true; this.state.error = item.reason;
+    }
+  }
+
+  async #finishFile(task) {
+    const { item, entry, began } = task;
+    let ordinaryGuardClosureFailure = false;
+    if (task.reservedResult) {
+      try { await this.provenanceJournal.releaseResultSlot?.(entry.outputId); }
+      catch { task.stop = true; this.state.error = 'The output record reservation could not be released.'; }
+    }
+    if (task.ordinaryGuard) {
+      try { await task.ordinaryGuard.close(); }
+      catch (error) { ordinaryGuardClosureFailure = true; task.stop = true;
+        this.state.error = 'Ordinary resource guard closure is unconfirmed.';
+        item.resourceGuardFailure = { code: error.code || 'ORDINARY_GUARD_CLOSE' }; }
+    }
+    if (task.operationTimer) clearTimeout(task.operationTimer);
+    if (task.remuxGroup) { await this.operationRuntime.closeRemuxGroup(task.remuxGroup); task.remuxGroup = null; }
+    if (task.storageMonitor) clearInterval(task.storageMonitor);
+    await task.storageWatch;
+    if (task.telemetry) {
+      try { await closeOperationTelemetry(task.telemetry, { childClosed: true }); }
+      catch (error) { item.evidenceWarning = 'Encoder telemetry handles could not be closed: ' + error.message; }
+    }
+    const { savedIdentity, cleanup } = await this.#reconcilePublication(task);
+    if (item.outputDisposition?.kind === 'publication-uncertain') {
+      // A contested destination needs review before more files are sent there.
+      task.stop = true;
+      this.state.error ||= item.reason;
+    }
+    if (!ordinaryGuardClosureFailure && this.outputAccess && savedIdentity && cleanup?.retained === false) {
+      try {
+        item.outputAccess = await this.outputAccess.issue({ file: savedIdentity.canonicalPath, identity: savedIdentity });
+      } catch (error) {
+        item.outcome = 'saved-with-warning';
+        item.outputAccessWarning = entry.vendor ? 'Output saved, but its open/reveal action could not be bound safely.'
+          : 'Output saved, but its open/reveal action could not be bound safely: ' + error.message;
+        if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_OUTPUT_ACTION_UNAVAILABLE', severity: 'warning',
+          fileId: item.id, context: { nativePrivate: vendorRefusal(error).nativePrivate } });
+      }
+    }
+    if (task.storage && task.storageReservation) {
+      try { item.evidenceStorage = await task.storage.finish(task.storageReservation,
+        { status: item.status === 'cancelled' ? 'cancelled' : ['success', 'skipped'].includes(item.status) ? 'completed' : 'failed' }); }
+      catch (error) { item.evidenceStorage = { observation: 'unavailable',
+        lastObserved: error.storageSnapshot || null, accounting: error.accounting || null,
+        failure: { code: error.code || 'OPERATION_STORAGE_UNAVAILABLE', message: error.message } };
+        item.evidenceWarning = 'Retained evidence accounting is incomplete: ' + error.message; }
+    }
+    if (task.workspaceGuard) {
+      try { await task.workspaceGuard.close(); }
+      catch (error) { task.stop = true; this.state.error = error.message; }
+    }
+    // A per-file measurement ends after publication and cleanup. It
+    // excludes queue wait and does not replace the whole-batch clock.
+    item.elapsedMs = Math.max(0, Math.round(performance.now() - began));
+    if (entry.vendor && ['failed', 'cancelled'].includes(item.status)) item.reason = vendorRefusal({ code: item.reasonCode }).reason;
+    await this.recordIncident({ stage: 'publication', reason: 'JOB_DISPOSITION', fileId: item.id, context: {
+      name: item.name, outputName: item.outputName, settings: this.plan.settings,
+      operation: describeDiagnosticOperation(entry.operationPlan, item.operationRequest),
+      status: item.status, outcome: item.outcome, outputDisposition: item.outputDisposition, cleanup: item.cleanup,
+      warnings: item.warnings, sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
+      evidenceStorage: item.evidenceStorage, evidenceWarning: item.evidenceWarning } });
+    this.emitState();
+  }
+
+  async #reconcilePublication(task) {
+    const { item, entry } = task;
+    let cleanup;
+    try {
+      cleanup = task.checkingAacRestoration
+        ? { retained: true, directory: task.stage.directory, file: task.stage.file, reason: 'AAC restoration did not finish. The closed stage was retained.' }
+        : await cleanupStage(task.stage, { protectedIdentities: this.plan.reservedIdentities });
+      if (cleanup?.retained) {
+        item.cleanup = cleanup;
+        item.reason = [item.reason, 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');
+      }
+    }
+    catch (error) {
+      task.stop = true;
+      this.state.error = entry.vendor ? VENDOR_MESSAGES.VENDOR_ENCODE_FAILED : `Could not clean owned temporary output: ${error.message}`;
+      if (entry.vendor) await this.recordIncident({ stage: 'publication', reason: 'VENDOR_ENCODE_FAILED', severity: 'error',
+        context: { nativePrivate: vendorRefusal(error).nativePrivate } });
+    }
+    let savedIdentity;
+    if (task.pendingPublication) {
+      if (task.publishedIdentity && cleanup && !cleanup.publicationUncertain) {
+        try { savedIdentity = await readPublishedOutputIdentity(task.stage, { afterCleanup: true }); }
+        catch { /* A past receipt cannot confirm what is now at the saved name. */ }
+      }
+      if (!savedIdentity) {
+        item.status = 'failed';
+        item.reasonCode = 'PUBLICATION_UNCERTAIN';
+        item.outcome = 'publication-uncertain';
+        item.outputDisposition = { published: null };
+        item.reason = 'The saved file could not be confirmed. Check the output folder before retrying.'
+          + (cleanup?.reason ? ' ' + cleanup.reason : '');
+        delete item.timing;
+      } else {
+        const bytes = Number(savedIdentity.size);
+        item.status = 'success';
+        item.outputDisposition = { kind: 'published', published: true, file: entry.destination,
+          ...(Number.isSafeInteger(bytes) && bytes > 0 ? { bytes } : {}) };
+        item.reason = [item.warnings?.length && 'Output saved. ' + item.warnings.map(warning => warning.message).join(' '),
+          item.bookkeepingPending && 'Output saved; provenance bookkeeping remains pending.',
+          cleanup.retained && 'Temporary files retained for safety: ' + cleanup.reason].filter(Boolean).join(' ');
+        item.outcome = item.reason ? 'saved-with-warning' : 'saved';
+      }
+    }
+    if (entry.subRipRange && !savedIdentity) delete item.subtitleChanges;
+    if (entry.aacPacketRange && !savedIdentity) delete item.aacRangeEdges;
+    if (entry.chapterRange && !savedIdentity) delete item.chapterRangeInfo;
+    if (task.muxerStage) {
+      try {
+        if (savedIdentity) {
+          const baseline = await cleanupStage(task.muxerStage, { protectedIdentities: this.plan.reservedIdentities, requireExactSeal: true });
+          if (baseline.retained) item.muxerStageCleanup = baseline;
+        } else {
+          item.muxerStageCleanup = { retained: true, directory: task.muxerStage.directory, file: task.muxerStage.file,
+            reason: 'The original muxer output was retained because the restored stage did not finish publication.' };
+        }
+      } catch (error) {
+        item.muxerStageCleanup = { retained: true, directory: task.muxerStage.directory, file: task.muxerStage.file,
+          reason: 'The original muxer output could not be verified for cleanup.' };
+      }
+    }
+    if (item.outputDisposition && item.outputDisposition.published !== true) {
+      // Validation describes the earlier bound bytes, not whichever file
+      // now occupies a pathname. Reconcile even when cleanup found no file
+      // or could not complete its checks. A committed publication remains
+      // published independently of temporary-directory cleanup failures.
+      const staged = cleanup?.completed
+        ? { kind: cleanup.validationCurrent ? 'retained-completed' : 'retained-changed-stage', published: false,
+          validationCurrent: cleanup.validationCurrent, file: cleanup.file, directory: cleanup.directory }
+        : { kind: cleanup?.retained ? 'retained-unverified' : cleanup?.retained === false ? 'stage-unavailable' : 'stage-unverified',
+          published: false, validationCurrent: false, file: task.stage?.file, directory: task.stage?.directory };
+      item.outputDisposition = item.reasonCode === 'PUBLICATION_UNCERTAIN'
+        ? { kind: 'publication-uncertain', published: null, validationCurrent: false, file: entry.destination, stage: staged }
+        : staged;
+    }
+    return { savedIdentity, cleanup };
   }
 
   async cancelBatch(request) {

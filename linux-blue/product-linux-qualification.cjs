@@ -161,8 +161,8 @@ const SOURCE_PINS = {
     "sha256": "1fd039577d83fbb35c8424d098fa06056822f538ae65e6b855c3021aab314cf2"
   },
   "src/encoder-service.cjs": {
-    "bytes": 231124,
-    "sha256": "7cea73028aaa6678eb7dfb82f6a3265581c7898b7667da564f3815d082f466cc"
+    "bytes": 231637,
+    "sha256": "3d584ed9fcc2d54f21250449faa0eebcc26009c43776759a3b623562359d1563"
   },
   "src/hdr-catalog-seals.cjs": {
     "bytes": 6748,

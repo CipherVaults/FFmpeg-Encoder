@@ -2064,3 +2064,38 @@ test('adding files before choosing a destination keeps only the granted media an
   assert.deepEqual(batch.items.map(i=>path.basename(i.name)).sort(),['add.mp4','one.mp4','two.mov']);
   assert.equal(h.inspections.length,3);
 });
+
+for (const cancel of [false, true]) test('large intake drains bounded pending records before ' + (cancel ? 'cancellation' : 'Ready'), { timeout: 30000 }, async t => {
+  const names = Array.from({ length: 35 }, (_, i) => 'video-' + i + '.mp4');
+  const h = await harness(t, { names, backgroundEncode: true });
+  h.service.inspectionWorkers = 2;
+  let active = 0, peak = 0, settled = false, total = 0;
+  const gate = Promise.withResolvers(), filled = Promise.withResolvers();
+  const journal = h.service.diagnostics, append = journal.append.bind(journal);
+  journal.append = async request => {
+    if (request.reason !== 'FILE_INSPECTED') return append(request);
+    total++;
+    peak = Math.max(peak, ++active);
+    if (active === 16) filled.resolve();
+    try { await gate.promise; return await append(request); }
+    finally { active--; }
+  };
+  const preparation = h.prepare().finally(() => { settled = true; });
+  let stop;
+  try {
+    await Promise.race([filled.promise, preparation]);
+    assert.equal(peak, 16);
+    assert.equal(h.service.snapshot().phase, 'preparing');
+    if (cancel) stop = h.service.cancelBatch({ batchId: h.service.snapshot().batchId });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    assert.equal(h.calls.length, 0);
+  } finally { gate.resolve(); }
+  const result = await preparation;
+  if (stop) await stop;
+  assert.equal(active, 0);
+  assert.equal(peak, 16);
+  assert.equal(result.phase, cancel ? 'cancelled' : 'ready');
+  if (!cancel) assert.equal(total, names.length);
+  assert.equal(h.calls.length, 0);
+});

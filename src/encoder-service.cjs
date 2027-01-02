@@ -1165,7 +1165,7 @@ class EncoderService extends EventEmitter {
     return { chapterRange, operationRuntimeToken };
   }
 
-  async prepareItem(item, { input, output, settings, profile, caps, signal, owner, settingsOnly = false }) {
+  async prepareItem(item, { input, output, settings, profile, caps, signal, owner, settingsOnly = false, readyWrites }) {
     const progress = this.state.preparation;
     notCancelled(signal);
     progress.active++;
@@ -1547,13 +1547,27 @@ class EncoderService extends EventEmitter {
       // while the journal yields, and never publish it after cancellation.
       const observed = pendingPreparedReady?.ready || item;
       try {
-        if (!fromDraft || observed.status !== 'ready') await this.recordIncident({
+        // Recheck before launch. One completed receipt can wake both workers.
+        while (readyWrites?.size >= 16) await Promise.race(readyWrites);
+        const report = !fromDraft || observed.status !== 'ready' ? this.recordIncident({
           stage: 'inspection', reason: fromDraft ? 'FILE_PLAN_UPDATED' : 'FILE_INSPECTED',
           severity: observed.status === 'unsupported' ? 'warning' : 'info',
           fileId: item.id, message: observed.reason, ...(inspectionDiagnostic || {}),
           context: { ...(preparedPlan.operation === 'native-encode' ? {} : { file }), status: observed.status, summary: observed.summary, code: item.reasonCode,
             ...(item.encodePreservation ? { preservation: item.encodePreservation, warnings: item.warnings || [] } : {}), sourceIdentityDiagnostic: item.sourceIdentityDiagnostic,
-            ...(nativePrivate ? { nativePrivate } : {}) } });
+            ...(nativePrivate ? { nativePrivate } : {}) } }) : null;
+        // The normal ready path has already registered the exact entry. Let
+        // its informational journal write overlap subsequent inspections.
+        // Never move a held, warned or failed item across its journal gate.
+        if (report && readyWrites) {
+          readyWrites.add(report);
+          report.then(() => readyWrites.delete(report), error => {
+            readyWrites.delete(report);
+            this.preparationFailure ||= error;
+          });
+        }
+        if (report && (!readyWrites || pendingPreparedReady || observed.status !== 'ready' || observed.reason
+            || item.encodePreservation || item.warnings?.length || inspectionDiagnostic)) await report;
         if (pendingPreparedReady) {
           const current = this.plan === preparedPlan && preparedPlan.id === pendingPreparedReady.planId && owner === this.state.batchId
             && this.state.items.includes(item) && item.status === 'pending' && item.operationRequest === pendingPreparedReady.request;
@@ -1572,6 +1586,11 @@ class EncoderService extends EventEmitter {
   }
 
   async prepareWithWorkers(context) {
+    // Bound outstanding successful records separately from the two media
+    // workers. Ready, Cancel and shutdown all wait for the complete set.
+    const readyWrites = this.backgroundEncode && this.plan?.operation === 'encode' && this.plan.encodeFacts
+      && this.state.items.length >= 32 && this.diagnostics instanceof DiagnosticJournal ? new Set() : null;
+    if (readyWrites) context = { ...context, readyWrites };
     let cursor = 0;
     const worker = async () => {
       while (!context.signal.aborted && !this.preparationFailure) {
@@ -1589,6 +1608,7 @@ class EncoderService extends EventEmitter {
       }
     };
     const outcomes = await Promise.allSettled(Array.from({ length: Math.min(this.inspectionWorkers, this.state.items.length) }, worker));
+    if (readyWrites) await Promise.allSettled(readyWrites);
     const rejected = outcomes.find(outcome => outcome.status === 'rejected');
     if (rejected) this.preparationFailure ||= rejected.reason;
     if (this.preparationFailure) throw this.preparationFailure;

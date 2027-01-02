@@ -183,6 +183,19 @@ With H.265 NVIDIA Archive p7 CQ 29 and subfolders selected, all 461 distinct sou
 
 The first cold test script counted 468 MKVs including seven in reserved staging folders. Its first readback also expected three sample windows for the 15 short files at or below ten seconds. Both assertions failed and are retained. The corrected independent comparison used the existing source paths, per-file sample policy and previous cache records. All 461 cache records matched byte for byte, all 461 identities and decisions reconciled and no staging file was imported. In a fresh profile, checking diagnostic storage took 112,065 event metadata calls even with every video cached. Journal times overlap between workers and cannot be added to elapsed time. Private evidence `obs-cold1`, `obs-408-1` and `obs-hot1` includes the original timings and independent comparisons. The 416 focused UI, service, timecode, chapter and command cases passed.
 
+## Large folder writes [R]
+
+Windows can now overlap informational writes for successful inspections with subsequent work in large Encode batches. Two media workers remain. At most 16 inspection records are pending, including those already in the journal. Up to eight adjacent successes for one batch and plan share a retention check. Each file still has its own sequence, exclusive durable record and readback. A warning, session close or read separates groups. The journal still counts foreign files and reserves terminal capacity. Gaps after an interruption mark history incomplete. The service drains writes before Ready or Cancel settles.
+
+| Controlled desktop with 461 files | Before | First trial | Grouping active |
+| --- | ---: | ---: | ---: |
+| 408 reused, 53 freshly inspected | 52.220 s | 45.601 s | 36.260 s |
+| 461 reused | 29.680 s | 27.394 s | 16.035 s |
+
+All four new runs kept 461 unique ready and selected files, every previous cache record byte for byte and zero Starts. The 408-hit profile made 212 probe calls, the hot profile made zero including after the Archive switch changed. The first trial excluded ordinary records with bounded optional fields and still performed 112,065 event metadata checks. Keeping those bounds and flags intact while admitting by explicit ready status reduced the hot count to 22,766. This single comparison varies with disk load. No change to sample coverage, source fingerprints, Start or publication.
+
+Two early tests exposed parallel wakeups exceeding the pending limit. Both ordinary completion and cancellation now exercise the strict bound. The next focused run passed 195 of 196 checks. A test failed whichever write linked fourth, which could be the final sequence and leave no interior gap. Targeting a specific middle record instead verified that recovery can detect a gap before the terminal record, and all 45 journal tests passed. Receipts `inspect-groups-a` through `inspect-groups-f`, `obs-408-2`, `obs-408-3`, `obs-hot2` and `obs-hot3` are retained locally.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

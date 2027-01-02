@@ -747,3 +747,84 @@ test('key byte reservation keeps near-budget ASCII and multibyte contexts readab
   }
   await journal.closeSession();
 });
+
+function inspected(i, planId = 'plan') {
+  return { stage: 'inspection', reason: 'FILE_INSPECTED', batchId: 'batch', planId, fileId: 'file-' + i,
+    message: '', context: { status: 'ready', ordinal: i, code: undefined, sourceIdentityDiagnostic: undefined } };
+}
+
+test('adjacent successful inspection events share a bounded admission and remain individually durable and ordered', async t => {
+  const h = await fixture(t);
+  let admissions = 0, active = 0, peak = 0;
+  const io = { ...fs, readdir: async dir => {
+    if (dir === h.events) admissions++;
+    return fs.readdir(dir);
+  }, link: async (...args) => {
+    peak = Math.max(peak, ++active);
+    try { await new Promise(r => setImmediate(r)); return await fs.link(...args); }
+    finally { active--; }
+  } };
+  const j = h.open({ io }), started = await j.startSession(); admissions = 0;
+  const writes = Array.from({ length: 17 }, (_, i) => j.append(inspected(i)));
+  const after = j.flush();
+  const later = j.append(inspected(17));
+  const barrier = j.append(event('AFTER_FILES'));
+  const last = j.append(inspected(18));
+  const second = j.append(inspected(19, 'another-plan'));
+  const rows = await Promise.all([...writes, later, barrier, last, second]);
+  assert.ok((await after).available);
+  assert.deepEqual(rows.map(row => row.sequence), Array.from({ length: 21 }, (_, i) => i + 1));
+  assert.equal(admissions, 7);
+  assert.ok(peak > 1 && peak <= 8);
+  assert.equal(active, 0);
+  assert.ok((await j.closeSession()).persisted);
+  const events = (await h.open().readSession(started.sessionId, { limit: 30 })).session.events;
+  const inspectedRows = events.filter(e => e.reason === 'FILE_INSPECTED');
+  // Unavailable optional facts keep their original truncation flags.
+  assert.ok(inspectedRows.every(e => e.contextTruncated && e.context.code === null));
+  assert.deepEqual(inspectedRows.map(e => e.fileId),
+    Array.from({ length: 20 }, (_, i) => 'file-' + i));
+  assert.equal((await fs.readdir(h.events)).length, 23);
+});
+
+test('group admission counts foreign files, keeps the terminal slot and persists only the prefix that fits', async t => {
+  const h = await fixture(t);
+  const j = h.open({ limits: { entries: 6 } });
+  await j.startSession();
+  const foreign = path.join(h.events, 'private.other');
+  await fs.writeFile(foreign, 'untouched');
+  const writes = await Promise.all([0,1,2,3,4].map(i => j.append(inspected(i))));
+  assert.deepEqual(writes.map(r => r.persisted), [true,true,true,false,false]);
+  assert.equal(writes[3].status.lastFailure.code, 'DIAGNOSTIC_STORAGE_LIMIT');
+  assert.ok((await j.closeSession()).persisted);
+  assert.equal((await fs.readdir(h.events)).length, 6);
+  assert.equal(await fs.readFile(foreign, 'utf8'), 'untouched');
+});
+
+test('one failed link drains the entire group and leaves a visible logging gap on a subsequent record', async t => {
+  const h = await fixture(t);
+  let active = 0;
+  const io = { ...fs, link: async (...args) => {
+    active++;
+    try {
+      // Publication order may vary. Force a gap in the middle by identity.
+      const record = JSON.parse(await fs.readFile(args[0], 'utf8'));
+      if (record.event.fileId === 'file-2') throw Object.assign(new Error('Test storage'), { code: 'ENOSPC' });
+      await new Promise(r => setImmediate(r));
+      return await fs.link(...args);
+    } finally { active--; }
+  } };
+  const j = h.open({ io });
+  await j.startSession();
+  const results = await Promise.all([0,1,2,3,4].map(i => j.append(inspected(i))));
+  assert.deepEqual(results.map(row => row.persisted), [true, true, false, true, true]);
+  assert.equal(results.find(r => !r.persisted).status.lastFailure.code, 'ENOSPC');
+  assert.equal(active, 0);
+  assert.equal((await fs.readdir(h.events)).length, 5);
+  const reopened = await h.open().list({ limit: 10 });
+  assert.equal(reopened.status.incomplete, true);
+  const terminal = await j.closeSession();
+  assert.equal(terminal.persisted, true);
+  const saved = JSON.parse(await fs.readFile(h.eventPath(terminal.eventId), 'utf8'));
+  assert.deepEqual(saved.event.loggingGap, { failures: 1, lastCode: 'ENOSPC' });
+});

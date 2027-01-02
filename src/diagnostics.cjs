@@ -136,6 +136,7 @@ function liveOwner(owner) {
  */
 class DiagnosticJournal {
   #pending = Promise.resolve();
+  #collecting = null;
   #initialized = false;
   #directories = new Map();
   #records = new Map();
@@ -166,6 +167,8 @@ class DiagnosticJournal {
     return value;
   }
   #enqueue(operation) {
+    // Any other operation is an ordering barrier, including reads and close.
+    this.#collecting = null;
     const result = this.#pending.then(operation);
     this.#pending = result.then(() => undefined, () => undefined);
     return result;
@@ -183,7 +186,7 @@ class DiagnosticJournal {
     return { persisted: false, status: this.snapshot() };
   }
   snapshot() { return clone({ ...this.#status, sessionId: this.#session }); }
-  flush() { return this.#pending.then(() => this.snapshot()); }
+  flush() { this.#collecting = null; return this.#pending.then(() => this.snapshot()); }
 
   async #guard(directory, create = false) {
     const parent = path.dirname(directory);
@@ -288,6 +291,11 @@ class DiagnosticJournal {
       }
     }
     this.#records = recovered;
+    // A crash between two independent publications can precede the next
+    // loggingGap marker. Do not present a sparse or duplicate sequence as complete.
+    if (this.#sessions().some(session => session.events.some((event, index) => event.sequence !== index))) {
+      this.#notice('A previous logging failure left diagnostic history incomplete.');
+    }
     this.#initialized = true;
   }
   async #publish(directory, name, bytes) {
@@ -401,7 +409,7 @@ class DiagnosticJournal {
     }
     return usage;
   }
-  async #write(event, stderr, stderrCapture) {
+  #encode(event, stderr, stderrCapture) {
     // If storage becomes usable again, retain evidence of the gap. A later
     // restart must not turn a previously disclosed logging failure into a
     // misleadingly complete history merely because all surviving JSON parses.
@@ -418,11 +426,17 @@ class DiagnosticJournal {
     if (['session-end', 'session-interrupted'].includes(event.type) && (tail || bytes.length > TERMINAL_RESERVE_BYTES)) {
       throw fail('DIAGNOSTIC_EVENT_LIMIT', 'Terminal diagnostic record exceeds its reserved compact limit.');
     }
+    return { bytes, tail };
+  }
+  async #write(event, stderr, stderrCapture) {
+    const { bytes, tail } = this.#encode(event, stderr, stderrCapture);
     await this.#prune(bytes.length + (event.stderr?.bytes || 0), tail ? 2 : 1, event);
     if (tail) await this.#publish(this.stderrDirectory, event.id + '.txt', Buffer.from(tail.text));
     // If this publication fails, a bounded orphan stderr may remain. Preserve
     // it and disclose incomplete logging; it is not a successful transition.
-    const stat = await this.#publish(this.eventDirectory, event.id + '.json', bytes);
+    return this.#recordPublished(event, await this.#publish(this.eventDirectory, event.id + '.json', bytes));
+  }
+  #recordPublished(event, stat) {
     this.#records.set(event.id, { event: clone(event), stat });
     this.#status.available = true;
     return { persisted: true, eventId: event.id, sequence: event.sequence, status: this.snapshot() };
@@ -454,6 +468,49 @@ class DiagnosticJournal {
         return { ...result, sessionId: this.#session, recovered };
       } catch (error) { return { ...this.#failure(error), sessionId: this.#session, recovered }; }
     });
+  }
+  // Only consecutive, already inspected ready files in the same draft can
+  // share one retention admission. No timers or work outside #pending. Each
+  // still has its own sequence, durable write, readback and failure result.
+  #queueReady(fields) {
+    let group = this.#collecting;
+    if (!group || group.rows.length === 8 || group.planId !== fields.planId || group.batchId !== fields.batchId) {
+      group = { rows: [], planId: fields.planId, batchId: fields.batchId };
+      group.done = this.#enqueue(async () => {
+        if (this.#collecting === group) this.#collecting = null;
+        if (!this.#session || this.#closed) throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Start an open diagnostic session first.');
+        if (!this.#started) return group.rows.map(() => this.#failure(fail('DIAGNOSTIC_SESSION_NOT_PERSISTED', 'The session start was not persisted.')));
+        try {
+          await this.#initialize();
+          const events = group.rows.map(row => ({ id: randomUUID(), sessionId: this.#session, sequence: ++this.#sequence,
+            at: this.#time(), type: 'event', ...row }));
+          if (events.length === 1) return [await this.#write(events[0])];
+          const data = events.map(event => this.#encode(event).bytes);
+          try {
+            await this.#prune(data.reduce((size, bytes) => size + bytes.length, 0), events.length, events[0]);
+          } catch (error) {
+            // Near the cap a prefix may still fit. Preserve normal per-event
+            // accounting, including the terminal reserve and any logging gap.
+            if (error.code !== 'DIAGNOSTIC_STORAGE_LIMIT') throw error;
+            const results = [];
+            for (const event of events) {
+              try { results.push(await this.#write(event)); }
+              catch (issue) { results.push(this.#failure(issue)); }
+            }
+            return results;
+          }
+          const results = await Promise.allSettled(events.map((event, index) =>
+            this.#publish(this.eventDirectory, event.id + '.json', data[index])));
+          return results.map((result, index) => result.status === 'fulfilled'
+            ? this.#recordPublished(events[index], result.value) : this.#failure(result.reason));
+        } catch (error) {
+          return group.rows.map(() => this.#failure(error));
+        }
+      });
+      this.#collecting = group;
+    }
+    const slot = group.rows.push(fields) - 1;
+    return group.done.then(results => results[slot]);
   }
   append(request) {
     requestObject(request, ['stage', 'reason', 'severity', 'message', 'context', 'stderr', 'stderrCapture', 'batchId', 'planId', 'fileId', 'jobId', 'invocationId']);
@@ -489,6 +546,14 @@ class DiagnosticJournal {
         throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Inconsistent upstream stderr capture descriptor.');
       }
       stderrCapture = { totalBytes, truncated };
+    }
+    if (fields.stage === 'inspection' && fields.reason === 'FILE_INSPECTED' && fields.severity === 'info'
+        && fields.batchId && fields.planId && fields.fileId && !fields.jobId && !fields.invocationId
+        // Bounded optional fact fields may be null. Retain the truncation
+        // flag verbatim. Only the explicit status selects the ready path.
+        && fields.context?.status === 'ready' && !Object.hasOwn(fields.context, 'nativePrivate')
+        && !fields.message && stderr === undefined) {
+      return this.#queueReady(fields);
     }
     return this.#enqueue(async () => {
       if (!this.#session || this.#closed) throw fail('INVALID_DIAGNOSTIC_REQUEST', 'Start an open diagnostic session first.');

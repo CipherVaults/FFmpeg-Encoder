@@ -599,7 +599,11 @@ test('mapped ordinary streams receive one final codec decision without global ov
   probe.streams=[probe.streams[2],probe.streams[0],...probe.streams.slice(3),probe.streams[1]];
   for(const profileId of ['h264-cpu','h265-cpu','av1-cpu']){
     const profile=PROFILES.find(p=>p.id===profileId);
-    const args=buildEncodeArgs({input:'/owned/source.mov',output:'/owned/result.mkv',settings:{profileId,preset:profile.defaultPreset,quality:profile.quality.default},probe});
+    const buildMapped=source=>buildEncodeArgs({input:'/owned/source.mov',output:'/owned/result.mkv',
+      settings:{profileId,preset:profile.defaultPreset,quality:profile.quality.default},probe:source});
+    // Never let the extra moving track disappear from the map.
+    assert.throws(()=>buildMapped(probe),{code:'MULTIPLE_VIDEO_TRACKS'});
+    const args=buildMapped({...probe,streams:probe.streams.filter(stream=>stream.index!==10)});
     assert.deepEqual(codecChoices(args),[['-c:v:0',profile.encoder],['-c:a:0','copy'],['-c:s:0','copy'],['-c:t:0','copy'],['-c:a:1','copy']]);
     assert.deepEqual(args.flatMap((v,i)=>v==='-map'?[args[i+1]]:[]),['0:0','0:7','0:8','0:9','0:2']);
     assert.equal(option(args,'-map_metadata'),'0');assert.equal(option(args,'-map_chapters'),'0');assert.ok(args.includes('-n'));

@@ -12,7 +12,7 @@ const { WINDOWS_CHAPTER_RANGE, WINDOWS_CHAPTER_FLAC_RANGE, isChapterFlacStream, 
   requireChapterStageProof, requireChapterSourceIdentity } = require('./operation-chapter-range.cjs');
 const { WINDOWS_SUBRIP_FAMILY } = require('./operation-subrip.cjs');
 const { assertEncodeOperationPlan, describeEncodeSubRipRange, describeEncodeAacPacketRange, describeEncodeChapterRange, fingerprintEncodeSource } = require('./encode-operation.cjs');
-const { WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
+const { TRANSFORM_AAC_CLOCK, WINDOWS_AAC_FAMILY, EXPLICIT_AAC_DISCARD_CLOCK, EXPLICIT_AAC_DISCARD_ALIGNMENT,
   WINDOWS_NVENC_LONG_AAC_CLOCK, WINDOWS_NVENC_AAC_SETTINGS, nvencAacClockForFamily, isWindowsNvencAacClock,
   isExplicitAacDiscardClock, isWindowsAacTuple, isWindowsNvencAacSource, observeExplicitAacClock, observeFullCopyAacClock } = require('./operation-aac-discard-clock.cjs');
 const { WINDOWS_FLAC_RANGE, WINDOWS_LONG_FULL_COPY, assertProportionalCollectionSelection, verifyProportionalCollectedSource, assertLongNvencAacSource } = require('./operation-family.cjs');
@@ -168,9 +168,29 @@ const INPUT_GUARDS = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', '
 const PROPERTY_FIELDS = ['sample_aspect_ratio', 'chroma_location', 'side_data_type'];
 const BENIGN_SEI_KEY = 'side_datum/h_26_45__user_data_unregistered_sei_message:side_data_type';
 const CHAPTER_FLAC_FRAME_FIELDS = ['pkt_pos', 'pkt_size'];
-function frameArgs(file, index, sourceProperties = false, chapterFlac = false) {
+// A 90° phone-style track can carry the display matrix on every decoded
+// frame. Compare the entire escaped literal from the already validated
+// stream dictionary. Keep the ordinary compact parser strict for all other
+// fields, including a second matrix or unexpected ancillary information.
+function readTurnedFrame(line, stream) {
+  const matrix = stream.side_data_list?.[0]?.displaymatrix;
+  need(typeof line === 'string' && line.length <= LINE_LIMIT && typeof matrix === 'string'
+    && matrix.length <= 1024 && /^[ 0-9:\n-]+$/.test(matrix), 'Invalid source rotation record.');
+  const base = 'side_datum/3x3_displaymatrix:';
+  const expected = [base + 'side_data_type=3x3 displaymatrix',
+    base + 'displaymatrix=' + matrix.replaceAll('\n', '\\n'), base + 'rotation=90'];
+  const kept = line.split('|').filter(value => {
+    if (!value.startsWith(base)) return true;
+    need(value === expected.shift(), 'A source frame changed its rotation.', 'OPERATION_SOURCE_FAMILY_MISMATCH');
+    return false;
+  });
+  need(expected.length === 0, 'A source frame lost its rotation.', 'OPERATION_SOURCE_FAMILY_MISMATCH');
+  return kept.join('|');
+}
+
+function frameArgs(file, index, sourceProperties = false, chapterFlac = false, turned = false) {
   return ['-v', 'error', ...INPUT_GUARDS, '-select_streams', String(index), '-show_frames', '-show_entries',
-    `frame=${[...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS.slice(0, 2) : []), ...(chapterFlac ? CHAPTER_FLAC_FRAME_FIELDS : [])].join(',')}:frame_tags=:frame_side_data=${sourceProperties || chapterFlac ? 'side_data_type' : ''}`, '-of', 'compact=p=1:nk=0:escape=c', '-i', file];
+    `frame=${[...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS.slice(0, 2) : []), ...(chapterFlac ? CHAPTER_FLAC_FRAME_FIELDS : [])].join(',')}:frame_tags=:frame_side_data=${turned ? 'side_data_type,rotation,displaymatrix' : sourceProperties || chapterFlac ? 'side_data_type' : ''}`, '-of', 'compact=p=1:nk=0:escape=c', '-i', file];
 }
 function checkFrame(line, stream, sourceProperties = false, chapterFlac = false) {
   const row = compactRow(line, 'frame', [...FRAME_FIELDS, ...(sourceProperties ? PROPERTY_FIELDS : []),
@@ -253,6 +273,9 @@ async function collectOperationEvidence(options) {
   const aacStart = aacRange ? BigInt(aacRange.audio.kept.startTicks) : null;
   const aacEnd = aacRange ? BigInt(aacRange.audio.kept.endTicks) : null;
   const { containerClockPolicy } = options;
+  const edit = require('./windows-transforms.cjs').transformCollection(options);
+  const editAac = edit === 'aac';
+  need(editAac === (containerClockPolicy === TRANSFORM_AAC_CLOCK), 'This discard clock belongs to one live edit.');
   const explicitDiscard = isExplicitAacDiscardClock(containerClockPolicy);
   const windowsNvencAac = isWindowsNvencAacClock(containerClockPolicy);
   const longWindowsNvencAac = containerClockPolicy === WINDOWS_NVENC_LONG_AAC_CLOCK;
@@ -264,7 +287,7 @@ async function collectOperationEvidence(options) {
   const approvedSource = own(options, 'familySelection') ? collectionBinding() : null;
   const windowsLongFullCopy = approvedSource && sourcePolicy.id === WINDOWS_LONG_FULL_COPY
     && sourcePolicy.rate === 30 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-  const windowsFullCopy = windowsLongFullCopy
+  const windowsFullCopy = edit === 'copy' || windowsLongFullCopy
     || (sourcePolicy?.id === 'full-sdr-resize-copy-v1' && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR);
   if (sourceProperties) {
     exact(sourcePolicy, ['id', 'rate', 'maximumExtentUs'], 'Decoded source policy');
@@ -274,7 +297,7 @@ async function collectOperationEvidence(options) {
       : windowsNvencAac && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 31000000;
     const windowsLongFlac = approvedSource && sourcePolicy.id === WINDOWS_LONG_FLAC
       && sourcePolicy.rate === 60 && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR;
-    need(chapterProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 120000000
+    need(edit || chapterProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 120000000
       || aacProof && sourcePolicy.rate === 30 && sourcePolicy.maximumExtentUs === 150000000 || measuredNvenc || windowsLongFlac || windowsLongFullCopy
       || (approvedSource && [UHD_FULL, PROPORTIONAL, RESIZE_1440_PROPORTIONAL, RESIZE_PROPORTIONAL, FULL_COPY_PROPORTIONAL].includes(sourcePolicy.id)) || ((['short-sdr-range-v1', 'short-sdr-range-flac-v1', WINDOWS_AAC_FAMILY].includes(sourcePolicy.id) && [30, 60].includes(sourcePolicy.rate)
       || sourcePolicy.id === WINDOWS_FLAC_RANGE && [30, 60].includes(sourcePolicy.rate) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
@@ -284,7 +307,7 @@ async function collectOperationEvidence(options) {
   }
   const packetClock = own(options, 'containerClockPolicy');
   if (packetClock) need(sourceProperties && (explicitDiscard
-    ? (sourcePolicy.rate === 30 || longWindowsNvencAac && sourcePolicy.rate === 60) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
+    ? (sourcePolicy.rate === 30 || (longWindowsNvencAac || editAac) && sourcePolicy.rate === 60) && plan?.runtimeIdentity === REGULAR_WINDOWS_PAIR
     : sourcePolicy.id === 'short-sdr-range-v1' && options.containerClockPolicy === CONTAINER_CLOCK),
   'The packet/codec-delay clock requires its exact qualified SDR source policy.');
   exact(budget, ['sourceDecode', 'timeoutMs', 'maxFrameBytes', 'maxPcmBytes', 'maxRecords', 'maxSpoolBytes'], 'Evidence budget');
@@ -453,8 +476,9 @@ async function collectOperationEvidence(options) {
     let completeVideoCount = 0, completeFirst, completeLast, cadenceErrorUs = 0, durationErrorUs = 0, phaseErrorUs = 0;
     const rate = typeof sv.avg_frame_rate === 'string' && /^[1-9]\d*\/[1-9]\d*$/.test(sv.avg_frame_rate) ? base(sv.avg_frame_rate) : null;
     const period = rate ? { n: rate.d, d: rate.n } : null;
-    await invoke('source-video-frames', ffprobe, frameArgs(sourcePath, sv.index, sourceProperties), lineSink(async line => {
-      const frame = checkFrame(line, sv, sourceProperties); need(!priorSource || cmp(frame.time, priorSource) > 0n, 'Source video PTS are not strictly increasing.');
+    const turned = edit && plan.contract.geometry.filterRequired && plan.contract.geometry.display.rotationDegrees === 90;
+    await invoke('source-video-frames', ffprobe, frameArgs(sourcePath, sv.index, sourceProperties, false, turned), lineSink(async line => {
+      const frame = checkFrame(turned ? readTurnedFrame(line, sv) : line, sv, sourceProperties); need(!priorSource || cmp(frame.time, priorSource) > 0n, 'Source video PTS are not strictly increasing.');
       if (period) {
         if (priorSource) cadenceErrorUs = Math.max(cadenceErrorUs, errorUs(sub(sub(frame.time, priorSource), period)));
         durationErrorUs = Math.max(durationErrorUs, errorUs(sub(frame.duration, period)));
@@ -472,7 +496,7 @@ async function collectOperationEvidence(options) {
       maximumNominalCadenceErrorUs: period ? cadenceErrorUs : null, maximumNominalDurationErrorUs: period ? durationErrorUs : null,
       maximumNominalPhaseErrorUs: period ? phaseErrorUs : null,
       ...(sourceProperties ? { properties: { policy: sourcePolicy.id, sampleAspectRatio: '1:1', chromaLocation: 'left',
-        sideDataPolicy: 'h26x-unregistered-sei-only', framesChecked: completeVideoCount } } : {}) };
+        sideDataPolicy: turned ? 'exact-90-degree-matrix-and-h26x-sei' : 'h26x-unregistered-sei-only', framesChecked: completeVideoCount } } : {}) };
     receipt.encoderInputs.video = { outputIndex: mapping.outputIndex, records: String(sourceCount), orderedPts: encoderPtsHash.digest('hex'),
       scope: 'independent-selected-source-timestamps-minus-canonical-filter-origin' };
     const iterator = timeline.rows(); let outputCount = 0, outputFirst, outputLast, priorOutput, maxError = 0, maxDurationError = 0;
@@ -527,7 +551,7 @@ async function collectOperationEvidence(options) {
         if (aacRange) need(cmp(frame.time, { n: totalSamples, d: 48000n }) === 0n,
           'The complete original AAC decode is not contiguous from its held native origin.');
         need(!priorEnd || cmp(sub(frame.time, priorEnd), mul(base(sa.time_base), -1n)) >= 0n, 'Source audio decoded frames overlap beyond their observed timestamp tick.');
-        if (windowsNvencAac && priorEnd) need(cmp(frame.time, priorEnd) === 0n,
+        if ((windowsNvencAac || editAac) && priorEnd) need(cmp(frame.time, priorEnd) === 0n,
           'The complete NVIDIA AAC input must be sample-contiguous.', 'OPERATION_EVIDENCE_AAC_GAPS_UNQUALIFIED');
         if (priorEnd && cmp(sub(frame.time, priorEnd), base(sa.time_base)) > 0n) completeAudioGaps++;
         completeAudioFirst ||= frame.time; priorEnd = end;
@@ -641,7 +665,7 @@ async function collectOperationEvidence(options) {
       if (explicitDiscard) {
         const sampleRate = Number(sa.sample_rate);
         const phase = mul(sub(selectedFirst, effectiveAudioOrigin), BigInt(sampleRate));
-        const completeInput = windowsNvencAac
+        const completeInput = windowsNvencAac || editAac
           ? totalSamples === int(String(sa.duration_ts), 'Complete NVIDIA AAC source extent', 1n)
             && cmp(priorEnd, { n: totalSamples, d: BigInt(sampleRate) }) === 0n
           : sa.codec_name === 'pcm_s16le' && sa.sample_fmt === 's16'

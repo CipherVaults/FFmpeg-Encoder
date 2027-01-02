@@ -50,6 +50,8 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     'src/nvidia-archive.cjs',
     'ui/desktop.css',
     'ui/desktop.js',
+    'src/resolution-limits.cjs',
+    'src/windows-transforms.cjs',
   ];
   const packageAdditions=[
     ...desktopAdditions,
@@ -85,8 +87,8 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
     'ui/locale.js',
   ];
   const pinAdditions=[...packageAdditions, 'src/operation-chapters.cjs', 'src/operation-packet-range.cjs', 'ui/index.html', 'ui/styles.css'];
-  assert.equal(plan.files.filter(row=>row.group==='application').length,221);
-  assert.equal(plan.files.length,322);
+  assert.equal(plan.files.filter(row=>row.group==='application').length,223);
+  assert.equal(plan.files.length,324);
   const historical='scripts/v07-sdr-flac-range-calibration.cjs';
   const helper='linux-blue/flac-timing-qualification.cjs';
   const historicalTarget='electron/resources/app/'+historical;
@@ -102,7 +104,7 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   });
   const beforeDesktop=new Map([...rowsByTarget].filter(([,row])=>!desktopAdditions.includes(row.source)));
   assert.equal(digest(JSON.stringify(topology(beforeDesktop))),'5215ff630b266422fa9b01e8d820c9e9e4492d09bb09ea2724a50eb12508e25b');
-  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'d4c6d5c523d9975ef2cec95edafb38af91744000b4e8a830353f1dcb25382832',
+  assert.equal(digest(JSON.stringify(topology(rowsByTarget))),'2c744785a2941ed822eebcb6f8002baa5128d1f76930e11b13fc12ac94eda63e',
     'reviewed current inert package topology changed');
   const successorRows=new Map(rowsByTarget);
   for(const source of packageAdditions){
@@ -125,7 +127,7 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   const qualificationFile=require.resolve('../linux-blue/product-linux-qualification.cjs');
   const qualification=require(qualificationFile);
   assert.deepEqual(qualification.verifyProductSources(),{
-    scope:'reviewed-product-source-closure-only',files:208,usableForEncoding:false,
+    scope:'reviewed-product-source-closure-only',files:210,usableForEncoding:false,
   });
   const declaration=(await fs.readFile(qualificationFile,'utf8')).match(/const SOURCE_PINS = (\{[\s\S]*?\n\});/);
   assert.ok(declaration,'reviewed active source pin declaration missing');
@@ -137,7 +139,7 @@ test('actual fixed plan binds the launcher artifacts and the reviewed applicatio
   assert.deepEqual(helperRow,{root:'source',source:helper,target:helperTarget,group:'application',...pins[helper]});
   const activePaths=Object.keys(pins).sort();
   assert.equal(digest(JSON.stringify(activePaths.filter(source=>!desktopAdditions.includes(source)))),'dd21d97bd7d09578726ef4286267e9f057f6d0757bfe382b11e2446f291c95e9');
-  assert.equal(digest(JSON.stringify(activePaths)),'f1afad74e90a893e969022031bc8597b6a9ffacb726762542fa1ea647825a07a',
+  assert.equal(digest(JSON.stringify(activePaths)),'6743527fc4f836303c500ebd10f50ed04cf37131cf7f46081e6ae9fb1f1f2ed7',
     'reviewed current active product paths changed');
   for(const source of pinAdditions) assert.ok(Object.hasOwn(pins,source),source);
   const successorPaths=activePaths.filter(source=>!pinAdditions.includes(source));

@@ -938,6 +938,76 @@ function usesWindowsLongFullCopyBudget(plan, settings) {
   }
 }
 
-module.exports = { OperationFamilySelector, WINDOWS_FLAC_RANGE, WINDOWS_LONG_FULL_COPY, WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY,
+// The Windows resize/cut extension shares the exact probe, identity and clock
+// readers with the earlier families. Its own settings and source tests run
+// separately and never make a legacy selector or proportional token eligible.
+function bindShortTransform(value) {
+  record(value, BINDINGS, BINDINGS.filter(key => key !== 'environment'), 'Bound Windows transform');
+  record(value.settings, ['profileId', 'preset', 'quality', 'recipeId'], ['profileId', 'preset', 'quality']);
+  const config = validateSettings(value.settings), source = sourceIdentity(value.sourceIdentity);
+  const fingerprint = digest(value.sourceProbeFingerprint, 'Source probe fingerprint');
+  const plan = assertEncodeOperationPlan(value.plan, { settings: config, sourceProbeFingerprint: fingerprint, sourcePath: source.canonicalPath });
+  need(!plan.compatibilityPath && value.runtimeIdentity === REGULAR_WINDOWS_PAIR && plan.runtimeIdentity === value.runtimeIdentity
+    && plan.expectedOutput?.operation === 'encode' && plan.expectedOutput.color?.supported === true
+    && plan.expectedOutput.color.classification === 'sdr', 'A changed SDR Encode job and its Windows media tools must agree.');
+  const device = config.profileId.endsWith('-cpu') ? null : environment(value.environment, config, REGULAR_WINDOWS_PAIR);
+  need(device !== null || value.environment == null, 'The CPU cannot have a device binding.');
+  return { plan, probe: describeEncodeOperationSource(plan), source, config, device, budget: budget(value.budget),
+    executionBudgetMs: integer(value.executionBudgetMs, 'Execution budget', 1, 1800000) };
+}
+
+function shortTransformSource(probe, source, geometry) {
+  const [video, audio] = probe.streams;
+  need([1, 2].includes(probe.streams.length) && video.index === 0 && video.codec_type === 'video'
+    && (!audio || audio.index === 1 && audio.codec_type === 'audio') && !probe.chapters.length
+    && probe.programs?.length === 0 && probe.stream_groups?.length === 0,
+  'This edit needs a single picture with optional sound. Keep the whole file at its original size to retain the other tracks.');
+  const portraitTurn = geometry?.filterRequired && geometry.display.rotationDegrees === 90;
+  if (portraitTurn) {
+    const entries = list(video.side_data_list, 1, 'Input rotation');
+    need(entries.length === 1, 'A 90-degree turn needs an explicit orientation matrix.');
+    record(entries[0], ['side_data_type', 'displaymatrix', 'rotation']);
+    need(entries[0].side_data_type === 'Display Matrix' && typeof entries[0].displaymatrix === 'string'
+      && entries[0].displaymatrix.length <= 1024 && [90, '90'].includes(entries[0].rotation),
+    'This turn needs the measured 90-degree display matrix.');
+    streamSideData({}, audio || {});
+  } else streamSideData(video, audio || {});
+  const media = probe.mediaEvidence, container = media.container;
+  need(container.relationships.state === 'known' && known(container.relationships.reportedStreamCount, 'stream count') === String(probe.streams.length)
+    && known(container.programs.reportedCount, 'program count') === '0' && known(container.streamGroups.reportedCount, 'stream group count') === '0'
+    && observedRational(container.startSeconds, 'container start').n === 0n,
+  'The source must have an unambiguous zero-based timeline.');
+  const size = exactInteger(known(container.size, 'byte size'), 'Byte size', 1n, BigInt(MAX_BYTES));
+  need(!source || size === BigInt(source.size), 'The source size changed.');
+  const [v, a] = media.streams;
+  need(v.index === 0 && (!audio || a?.index === 1) && !v.hdr.entries.length && !a?.hdr.entries.length
+    && compare(observedRational(v.geometry.sampleAspectRatio, 'sample aspect ratio'), rat(1n)) === 0n
+    && compare(observedRational(v.geometry.displayAspectRatio, 'display aspect ratio'), rat(BigInt(video.width), BigInt(video.height))) === 0n,
+  'This edit needs square pixels and a known SDR display shape.');
+  const clock = timeline(v), duration = positiveExtent(container.durationSeconds, 'Container duration');
+  need(compare(absolute(minus(clock.exactDuration, duration)), rat(1n, 1000000n)) <= 0n
+    && (!audio || compare(timeline(a).exactDuration, clock.exactDuration) === 0n),
+  'The complete original video, audio and container must end together for this edit.');
+  const frames = exactInteger(String(video.nb_frames), 'Frame count', 1n, 7200n);
+  const rate = Number(video.avg_frame_rate?.split('/')[0]);
+  need([30, 60].includes(rate) && video.r_frame_rate === rate + '/1' && video.avg_frame_rate === video.r_frame_rate
+    && compare(clock.timeBase, rat(1n, BigInt(rate))) <= 0n && compare(clock.exactDuration, rat(frames, BigInt(rate))) === 0n,
+  'This cut or resize currently needs a regular 30 or 60 fps source.');
+  // Recompute the whole transform from typed, original evidence. This
+  // rejects reflected, translated, scaled and competing legacy rotations.
+  if (portraitTurn) need(v.geometry.rotationSource === 'display-matrix'
+    && same(geometry, resolveGeometry(v, geometry.requested)), 'The source rotation no longer matches this resize.');
+  return { orientation: portraitTurn ? 'portrait-turn' : orientation(v.geometry), rate, frames: Number(frames) };
+}
+
+function checkedResizeInput(options) {
+  record(options, ['inspection', 'request', 'runtimeIdentity', 'settings']);
+  const resolution = resolutionOf(options.request);
+  if (!resolution || resolution === 'source') return null;
+  inert(options.inspection); inert(options.request); inert(options.settings);
+  return options.runtimeIdentity === REGULAR_WINDOWS_PAIR ? normalizeProbe(options.inspection.probe) : null;
+}
+
+module.exports = { bindShortTransform, shortTransformSource, checkedResizeInput, OperationFamilySelector, WINDOWS_FLAC_RANGE, WINDOWS_LONG_FULL_COPY, WINDOWS_LONG_FULL_COPY_RESOURCE_POLICY,
   usesWindowsLongFullCopyBudget, isProportionalFamilySelection, assertProportionalCollectionSelection,
   verifyProportionalCollectedSource, assertLongNvencAacSource };

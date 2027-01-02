@@ -4940,3 +4940,14 @@ test('Windows Add files keeps checkbox intent by identity when relative names an
   assert.deepEqual(checks().map(box => box.checked),[false,false,false]);
   assert.equal(h.calls.some(call=>call.name==='startBatch'),false);
 });
+
+
+test('the regular Windows menus share the offered size list and a remembered ceiling', async () => {
+  const sizeMenu = { version: 1, choices: ['source', '2160', '1440', '1080', '720', '480', '360', '144'] };
+  const h = await harness({ getPreferences: async () => ({ profileId: 'h265-cpu', settingsByProfile: {}, notices: [],
+    sizeMenu, encodeResolution: '480' }) });
+  for (const key of ['default-resolution', 'workbench-resolution', 'batch-operation-resolution']) {
+    assert.deepEqual(h.byId(key).options.map(item => item.value), sizeMenu.choices);
+  }
+  assert.equal(h.byId('workbench-resolution').value, '480');
+});

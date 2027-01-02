@@ -70,6 +70,27 @@ In the real development window, a controlled picker fed two explicit disposable 
 
 The targeted checks included 40 intake and related cases, 23 after the last picker changes and six source inventory and language checks. These counts overlap. The 204-case window and coordination pass preceded the last changes.
 
+## Resolution and cuts in the regular Windows service
+
+The old service saved 4K to 1440p and 1080p with H.265 CPU slow CRF 25 and Precision FLAC. The same inputs were refused for both Archive modes before encoding. The added SDR path retains the chosen encoder, current device and driver checks, pinned 9.1 tools, stage, telemetry, full source and output decoding, native audio timing, publication checks and unchanged tolerances. No alternate algorithm or encoder is substituted.
+
+| Controlled example | Observed on this Windows system |
+| --- | --- |
+| 3840 × 2160, 30 fps, stereo PCM | AV1 p7 CQ 30 and H.265 p7 CQ 29 Archive saved both 2560 × 1440 and 1920 × 1080. Each retained all 60 frames and 96,000 stereo sample frames, with exact decoded PCM. |
+| 7680 × 4320 | A genuine 3840 × 2160 AV1 reduction. The 3840 × 1600 cinema example became 1920 × 800 at a 1080p ceiling. |
+| 1920 × 1080 | AV1 reduced to 1280 × 720, 854 × 480, 640 × 360 and 256 × 144. H.264 p7 CQ 28 saved 1280 × 720. Portrait 720p, 360p and 144p reductions also saved. |
+| 90° display matrix | A 720 × 1280 AV1 output and a CPU output each had 96 frames and 153,600 decoded stereo sample frames. A separate 90 × 160 luma comparison of the full sequence against automatic rotation gave a mean absolute difference below 0.53 levels, versus over 83 for the reversed direction. |
+| Smaller silent and AAC sources | Both 640 × 360 inputs kept their size with a 720p ceiling and a 0.5–2.5 s cut, yielding 60 frames each. The AAC result had 96,000 decoded sample frames. |
+| Other audio checks | A complete AV1 resize kept each AAC payload in order. A 1.4 s AV1 CQ 32 cut yielded 42 frames and 67,200 decoded stereo sample frames. At 60 fps, H.264 with Precision AAC gave 324 frames and 259,200 sample frames. AV1 with a fractional cut and lossless audio gave 293 frames and 234,864 sample frames. |
+
+The application did block faulty or incomplete attempts. Two early trims interpreted an absent rotation as a new zero value. The fix applies explicit orientation only to real resizes. The first AV1 AAC cut hit a clock limited to HEVC. Its replacement has a separate binding for the edited picture and checked audio. The initial rotated case hit a transposed dimension guard, then failed collection until every original decoded frame's full display matrix was compared. Those failed jobs stay failed. At 240p the 426 × 240 landscape output preserved 640:639 SAR, but portrait failed exact SAR. **240p stays unavailable.** There is no relaxation for non-square output, odd or conflicting geometry, or an unverified transform.
+
+This extension is finite. It covers progressive H.264 High 8-bit limited-range BT.709 MOV/MP4 at regular 30/60 fps with an exact zero-based clock, up to 120 s and 512 MiB, with no sound or one matched 48 kHz stereo AAC or 16-bit PCM track. The reviewed edits use the checked device and driver or specific CPU profiles. Cuts on this path span 0.5–30 s. The ordinary whole-file route and separate longer and chapter paths keep their own rules. No hardware-family-wide or general-purpose media qualification is inferred.
+
+The first targeted run had 846 passes, one obsolete test expecting a moving track to disappear, and one old-runtime skip for the separate FFmpeg 9.0.2 subtitle fixture. The revised test checks both refusal with the second picture and exact mapping without it. The affected run passed 207 checks. The six source inventory and translation checks passed separately. These results overlap and precede final package checks.
+
+In the real window after the correction, the 640 × 360 AAC clip retained its cut and stayed eligible and selected through Add and Change destination. The manually excluded second clip stayed unchecked, and the new file entered checked. The source and output folders here were private disposable test folders.
+
 ## Next checkpoint
 
 Keep the user's exclusions, cut and quality choices through edits and additions. Finish the desktop design, test the real jobs and qualify the exact offline artifacts. Keep all original performance misses and evidence. Owner acceptance and public release remain separate.

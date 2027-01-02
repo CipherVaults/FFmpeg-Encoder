@@ -12,7 +12,7 @@ const ARCHIVE_NAME = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a
 const FIELDS = Object.freeze({
   fullAudioPolicy: ['copy', 'precision-aac', 'precision-flac'],
   rangeAudioPolicy: ['precision-aac', 'precision-flac', 'copy'],
-  resolution: ['source', '2160', '1440', '1080', '720'],
+  resolution: require('./resolution-limits.cjs').RESOLUTIONS,
   hdrPolicy: ['preserve', 'sdr'],
   remuxTarget: ['matroska', 'mp4', 'mov'],
   previewExpanded: null,

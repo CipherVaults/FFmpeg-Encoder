@@ -353,7 +353,26 @@
   const batchOperationFields = { resolution: 'batch-operation-resolution', fullAudioPolicy: 'batch-operation-full-audio',
     rangeAudioPolicy: 'batch-operation-range-audio', hdrPolicy: 'batch-operation-hdr' };
   let batchOperationEdits = new Set();
-  const workbenchResolutions = new Set(['source', '2160', '1440', '1080', '720']);
+  // The paired service supplies the cleared ceilings. Older runtimes keep
+  // their original choices. Never infer media support from a menu entry.
+  const workbenchResolutions = new Set(Array.from(byId('workbench-resolution').options, option => option.value));
+  function applySizeMenu(menu) {
+    if (menu?.version !== 1 || !Array.isArray(menu.choices) || menu.choices[0] !== 'source'
+        || menu.choices.length > 16 || !menu.choices.slice(1).every(value => typeof value === 'string' && /^[1-9]\d{1,3}$/.test(value))
+        || new Set(menu.choices).size !== menu.choices.length) return;
+    workbenchResolutions.clear();
+    for (const value of menu.choices) workbenchResolutions.add(value);
+    for (const id of ['workbench-resolution', 'default-resolution', 'batch-operation-resolution']) {
+      const select = byId(id), current = select.value;
+      const source = select.options[0];
+      select.replaceChildren(source, ...menu.choices.slice(1).map(value => {
+        const option = document.createElement('option');
+        option.value = value; option.textContent = value + 'p'; option.dir = 'ltr';
+        return option;
+      }));
+      select.value = workbenchResolutions.has(current) ? current : 'source';
+    }
+  }
   let workbenchResolutionChoice = null;
   let rememberedEncodeResolution = null;
   let workbenchGeometry = null;
@@ -1505,6 +1524,7 @@
         view.outputFolder = result.outputFolder;
       });
     }
+    applySizeMenu(result.sizeMenu);
     rememberedSettings = { ...result.settingsByProfile };
     rememberedModes = {};
     for (const [id, pair] of Object.entries(result.modeSettings || {})) rememberedModes[id] = { ...pair };
@@ -2523,7 +2543,7 @@
     info.id = `${prefix}-help`;
     const options = {
       mode: [['full', 'Full video'], ['range', 'Single time range']],
-      resolution: [['source', 'Keep source resolution'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p']],
+      resolution: [...workbenchResolutions].map(value => [value, value === 'source' ? 'Keep source resolution' : value + 'p']),
       audioPolicy: [['copy', 'Copy, where qualified'], ['precision-aac', 'Precision AAC'], ['precision-flac', 'Precision FLAC']],
     };
     for (const [key, label] of [['mode', 'Interval'], ['resolution', 'Resolution'],

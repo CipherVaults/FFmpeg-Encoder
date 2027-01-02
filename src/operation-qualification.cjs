@@ -79,7 +79,7 @@ function requestScope(value) {
     for (const key of ['startUs', 'endUs']) if (own(value.range, key)) range[key] = integer(value.range[key], key);
     need(!own(range, 'startUs') || !own(range, 'endUs') || range.endUs > range.startUs, 'Range boundaries must be ordered.');
   }
-  need(['source', '2160', '1440', '1080', '720'].includes(value.resolution) && value.target === 'matroska'
+  need(require('./resolution-limits.cjs').RESOLUTIONS.includes(value.resolution) && value.target === 'matroska'
     && ['preserve', 'sdr'].includes(value.hdrPolicy) && ['copy', 'precision-aac', 'precision-flac'].includes(value.audioPolicy), 'Only the implemented SDR Encode operation scope can be qualified.');
   const bitrate = value.aacBitrateKbps === null ? null : integer(value.aacBitrateKbps, 'AAC bitrate', 32, 1536);
   need(bitrate === null || value.audioPolicy === 'precision-aac', 'An explicit AAC bitrate requires precision AAC.');

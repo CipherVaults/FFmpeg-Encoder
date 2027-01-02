@@ -12,7 +12,7 @@ const PREFERENCES_FILE = 'preferences.json';
 const MODES_FILE = 'encoder-modes.json';
 const MAX_PREFERENCES_BYTES = 256 * 1024;
 const MAX_PATH_LENGTH = 32768;
-const ENCODE_RESOLUTIONS = new Set(['source', '2160', '1440', '1080', '720']);
+const ENCODE_RESOLUTIONS = new Set(require('./resolution-limits.cjs').RESOLUTIONS);
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const exactKeys = (value, keys) => object(value) && Reflect.ownKeys(value).length === keys.length

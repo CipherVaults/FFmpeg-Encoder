@@ -4,7 +4,7 @@
 // Demuxed packet PTS have CodecDelay removed; the stored container endpoint
 // includes it. This does not replace decoded timing/content validation, grant
 // publication, or make a lossy AAC sample-count difference lossless.
-const { EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_LONG_AAC_CLOCK, isExplicitAacDiscardClock, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
+const { TRANSFORM_AAC_CLOCK, EXPLICIT_AAC_DISCARD_CLOCK, WINDOWS_NVENC_LONG_AAC_CLOCK, isExplicitAacDiscardClock, isWindowsAacTuple } = require('./operation-aac-discard-clock.cjs');
 const REPRESENTATION = 'matroska-packet-end-plus-codec-delay';
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER), US = 1000000n;
 const VIDEO_KEYS = ['sourceFrameCount', 'outputFrameCount', 'firstSourcePtsUs', 'lastSourcePtsUs', 'lastSourceDurationUs',
@@ -111,7 +111,10 @@ function validateContainerClock(clock, options) {
     record(mapping, ['inputIndex', 'outputIndex', 'codecType', 'codecName'], ['inputIndex', 'outputIndex', 'codecType']);
     integer(mapping.inputIndex, 'Input mapping index', 0, 1023); integer(mapping.outputIndex, 'Output mapping index', 0, 1023);
     need(['video', 'audio'].includes(mapping.codecType), 'Only one video and one AAC audio clock are qualified.');
-    if (own(mapping, 'codecName')) need(mapping.codecName === (mapping.codecType === 'video' ? 'hevc' : 'aac'), 'This representation is limited to the qualified HEVC/AAC output family.');
+    if (clock.representation === TRANSFORM_AAC_CLOCK) {
+      need(mapping.codecType === 'video' ? ['hevc', 'av1', 'h264'].includes(mapping.codecName) : mapping.codecName === 'aac',
+        'The edit needs a supported encoded picture and the mapped AAC sound.');
+    } else if (own(mapping, 'codecName')) need(mapping.codecName === (mapping.codecType === 'video' ? 'hevc' : 'aac'), 'This representation is limited to the qualified HEVC/AAC output family.');
   }
   need(new Set(mappings.map(item => item.inputIndex)).size === 2 && new Set(mappings.map(item => item.outputIndex)).size === 2, 'Container clock mappings must be unique.');
   const videoMapping = mappings.find(item => item.codecType === 'video'), audioMapping = mappings.find(item => item.codecType === 'audio');
@@ -171,7 +174,7 @@ function validateContainerClock(clock, options) {
   }
   need(seen.size === mappings.length && maximum, 'A mapped packet clock is missing.');
   if (explicitDiscard) {
-    const maximumTicks = clock.representation === WINDOWS_NVENC_LONG_AAC_CLOCK ? 31000 : 4000;
+    const maximumTicks = [TRANSFORM_AAC_CLOCK, WINDOWS_NVENC_LONG_AAC_CLOCK].includes(clock.representation) ? 31000 : 4000;
     const ticks = integer(clock.nativeDurationTicks, 'Native Matroska duration', 1, maximumTicks);
     const duration = rational(ticks * 1000n, 1n);
     within(duration, maximum, 1000, 'Physical Matroska duration and the longest stored clock');

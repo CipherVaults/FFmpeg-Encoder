@@ -363,14 +363,20 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
  // 59ebfd5 protects alternate angles, final probe errors and checked saves.
  // The audio shift is a typed history fact. No native Linux proof is issued.
  const betaThreeSources={
+   'src/app-settings.cjs': [19774,'f1ac0fe1992b774023f41e788e55ed9318a97f881474fc1cee63b89c3d93842a'],
+   'src/container-clock.cjs': [15208,'6c85d82a507d83cb379ca85cd07454f6614c5277807f73cf1326e45681ad51e9'],
+   'src/operation-contract.cjs': [29675,'372a386dae5ab822a97b6a53d8565c3f7a6f5a8e7c7c52066fad62c146059a74'],
+   'src/operation-controls.cjs': [19177,'a80f2d63682f333f65132e308c42943357f05bc21cb83775a2292b1203b7c2df'],
+   'src/operation-evidence.cjs': [71191,'dbd5c7fdaf2ac77f45caa712042800df3e3d13fb1b4c598f1ec76591a371a842'],
+   'src/operation-family.cjs': [87711,'15a08cd89afeadbae87cbb30b66655f135376289353bbe9382bade91d36aa1c5'],
    'src/operation-draft.cjs': [10036,'cf58d4771a62a7aeffcb07b04816341d63683c03f916573f31f0d41f31398bc5'],
   'src/native-file-controls.cjs': [34685,'ca331c917bd06a1f0d1318daaed92e105685f83a128a1f0af9327d72f83e89ae'],
   // The bounded startup cursor, single-observer queue and reserved result records.
   'src/diagnostics.cjs': [50720,'e55c4b152269df6b98aad8f4538fb35071e12b445fd0310880275cf0dd010213'],
-  'src/encoder-service.cjs': [223863,'08d5dc9ac052962bef60b28cdb90eced9319b8313e6521c9cd20b717e7978ec0'],
-  'src/preferences.cjs': [15365,'f900b51fbe569e2a9a53ec2168cc2d10fd5af099b93d1abf89534f9736d4c196'],
+  'src/encoder-service.cjs': [223993,'59cc530cd0c25bc87d0985d2a522fa6d2f29f1399b7b526f66cba4d945b49523'],
+  'src/preferences.cjs': [15370,'5ee768b6a3074a4bcf1f5cf167198081dbd19b799699c9f57fab3ed7faed1347'],
   'src/provenance.cjs': [38704,'c440826aff06aba6783dde56129c1cd5c127abc6a2bfa5b1b297712658e7bbde'],
-   'src/media.cjs': [26906,'731316b0c0826b8c1f0a40fbb4c1969dcc8a78f96c8c2231cb6f05c6630ef5c2'],
+   'src/media.cjs': [26908,'d3b06f7e83515c8f1b566563781670d710f2ca50646427bae120fa61e7bf7418'],
    'src/outputs.cjs': [35962,'650bdb1a5d499dd57c9dff37faec969fa7eeaa6d6f8a3c265890735753f31088'],
    'src/remux-validation.cjs': [50777,'ead2f5c811963516626c5584855fa594d873ec8f0e29c5d7476649839183f24f'],
  };
@@ -429,6 +435,16 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
    const [bytesExpected,shaExpected]=betaThreeSources[name];
    assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
    changed++;
+  }else if(name==='src/app-settings.cjs'){
+   assert.equal(hash,'b0e9a2c7da8a21ccc4f5a7223fb6176777aa14e4d02875c3d324bcb318aae970');
+   const [bytesExpected,shaExpected]=betaThreeSources[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
+  }else if(name==='src/operation-contract.cjs'){
+   assert.equal(hash,'e87c0bd40a27e9bc4309cfff489a3270899edc6505face10a9c4461272bb343d');
+   const [bytesExpected,shaExpected]=betaThreeSources[name];
+   assert.deepEqual({bytes:bytes.length,sha256:actual},{bytes:bytesExpected,sha256:shaExpected});
+   changed++;
   }else if(name==='src/native-file-controls.cjs'){
    assert.equal(hash,'c8f9edab25393bf4944df0e07da239923b97a16f13fc5115842887efb97f81d6');
   const [bytesExpected,shaExpected]=betaThreeSources[name];
@@ -457,7 +473,7 @@ test('historical 97 pins remain intact with explicitly reviewed current source d
   }else assert.equal(actual,hash,name);
   assert.deepEqual(pins[name],{bytes:bytes.length,sha256:actual},name);
  }
- assert.equal(changed,44);
+ assert.equal(changed,46);
  assert.equal(historicalOnly,1);
 });
 

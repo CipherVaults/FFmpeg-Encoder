@@ -840,7 +840,9 @@ class EncoderService extends EventEmitter {
     const capability = catalogCapability(this.capabilityResult, profileId);
     if (capability && !capability.available) notices.push(`${capability.label} remains selected but is unavailable: ${capability.reason || 'The encoder could not initialize on this computer.'}`);
     return clone({ inputFolder: this.rememberedFolders.input, outputFolder: this.rememberedFolders.output,
-      profileId, settingsByProfile, ...(modeSettings ? { modeSettings } : {}),
+      profileId, settingsByProfile,
+      ...(this.runtimeIdentity === REGULAR_WINDOWS_PAIR ? { sizeMenu: require('./resolution-limits.cjs').SIZE_MENU } : {}),
+      ...(modeSettings ? { modeSettings } : {}),
       ...(encodeResolution !== undefined ? { encodeResolution } : {}), notices });
   }
 

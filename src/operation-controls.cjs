@@ -238,7 +238,12 @@ function createOperationControls({ runtime, stateDir, run, families, policyIdent
   const encodeCatalog = defaultEncodeCatalog
     ? (regularWindows ? REGULAR_WINDOWS_ENCODE : { families: FAMILIES, policyIdentity: POLICY_ID })
     : { families, policyIdentity };
-  return { operationQualifications: new OperationFamilySelector(encodeCatalog),
+  const operationQualifications = encodeCatalog === REGULAR_WINDOWS_ENCODE
+    ? new (require('./windows-transforms.cjs').WindowsTransformSelector)(encodeCatalog, {
+      environment: WINDOWS_NVIDIA_AAC_RANGE.environment, budget: EVIDENCE_BUDGET,
+      executionBudgetMs: EXECUTION_BUDGET_MS, tolerances: RESIZE_TOLERANCES })
+    : new OperationFamilySelector(encodeCatalog);
+  return { operationQualifications,
     ...(encodeCatalog === REGULAR_WINDOWS_ENCODE ? {
       usesProportionalEncodeBudget: usesRegularEncodeBudget,
       capabilities: options => checkCapabilities({ ...options, ffmpeg: runtime.ffmpeg, ffprobe: runtime.ffprobe,

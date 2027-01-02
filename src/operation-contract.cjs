@@ -9,10 +9,9 @@ const OPERATION_DEFAULTS = Object.freeze({ fullAudioPolicy: 'copy', rangeAudioPo
   resolution: 'source', hdrPolicy: 'preserve', remuxTarget: 'matroska' });
 const AUDIO_POLICIES = ['copy', 'precision-aac', 'precision-flac'];
 const TARGETS = ['matroska', 'mp4', 'mov'];
-const RESOLUTIONS = ['source', '2160', '1440', '1080', '720'];
+const { RESOLUTIONS, BOXES } = require('./resolution-limits.cjs');
 const HDR_POLICIES = ['preserve', 'sdr', 'hlg-base', 'dolby-pq'];
 const ORIGINS = ['factory', 'app', 'batch', 'file', 'not-applicable'];
-const BOXES = { 2160: [3840, 2160], 1440: [2560, 1440], 1080: [1920, 1080], 720: [1280, 720] };
 const LAYOUTS = Object.freeze({ mono: { channels: 1, bitrate: 128, minimum: 64, maximum: 256 },
   stereo: { channels: 2, bitrate: 320, minimum: 96, maximum: 512 },
   '5.1': { channels: 6, bitrate: 512, minimum: 256, maximum: 1024 },
@@ -233,7 +232,12 @@ function resolveGeometry(videoEvidence, resolution) {
   }
   if (geometry.fieldOrder?.state !== 'known' || geometry.fieldOrder.value !== 'progressive') fail('GEOMETRY_INTERLACE_UNQUALIFIED', 'Resizing requires positively identified progressive video; no automatic deinterlacing.');
   const factorW = div(rat(BigInt(boxWidth)), displayWidth), factorH = div(rat(BigInt(boxHeight)), displayHeight);
-  const factor = compare(factorW, factorH) < 0 ? factorW : factorH;
+  // Normalising an anamorphic source can otherwise add coded columns.
+  // Limit *both* sample and display dimensions after any quarter-turn.
+  const turned = degrees === 90 || degrees === 270;
+  const codedWidth = turned ? height : width, codedHeight = turned ? width : height;
+  const factor = [factorW, factorH, div(rat(codedWidth), displayWidth), div(rat(codedHeight), displayHeight)]
+    .reduce((a, b) => compare(a, b) < 0 ? a : b);
   const idealW = mul(displayWidth, factor), idealH = mul(displayHeight, factor), dar = div(displayWidth, displayHeight);
   function alignedChoices(ideal, maximum, original) {
     const lower = ideal.n / (ideal.d * 2n) * 2n;
@@ -241,6 +245,7 @@ function resolveGeometry(videoEvidence, resolution) {
   }
   const candidates = [];
   for (const w of alignedChoices(idealW, boxWidth, displayWidth)) for (const h of alignedChoices(idealH, boxHeight, displayHeight)) {
+    if (w > codedWidth || h > codedHeight) continue;
     candidates.push({ w, h, error: div(absolute(sub(rat(w, h), dar)), dar) });
   }
   if (!candidates.length) fail('GEOMETRY_TOO_SMALL', 'The source cannot fit even output dimensions without upscaling.');

@@ -319,3 +319,26 @@ test('the range limit is the full-duration end main accepts, or null when main c
   const noBase = video(); noBase.timeline.timeBase = unknown();
   for (const value of [missing, conflict, noOrigin, noBase, null, undefined, {}]) assert.equal(rangeLimitUs(value), null);
 });
+
+
+test('the current ceiling list handles real reductions and anamorphic inputs without adding coded pixels', () => {
+  const { SIZE_MENU } = require('../src/resolution-limits.cjs');
+  const ceilings = [['2160', 3840, 2160], ['1440', 2560, 1440], ['1080', 1920, 1080], ['720', 1280, 720],
+    ['480', 854, 480], ['360', 640, 360], ['144', 256, 144]];
+  assert.deepEqual(SIZE_MENU, { version: 1, choices: ['source', ...ceilings.map(row => row[0])] });
+  assert.throws(() => request({ resolution: '240' }));
+  for (const [cap, w, h] of ceilings) {
+    for (const direction of [false, true]) {
+      const src = direction ? video(4320, 7680) : video(7680, 4320);
+      const out = resolveGeometry(src, cap).output;
+      assert.deepEqual([out.width, out.height], direction ? [h, w] : [w, h]);
+      assert.equal(fraction(out.sampleAspectRatio), 1);
+    }
+  }
+  const tallPixels = video(1024, 1080);
+  tallPixels.geometry.sampleAspectRatio = rational(15, 8);
+  const result = resolveGeometry(tallPixels, '720');
+  assert.ok(result.filterRequired);
+  assert.ok(result.output.width <= 1024 && result.output.height <= 720);
+  assert.ok(Math.abs(result.output.width * fraction(result.output.sampleAspectRatio) / result.output.height / (16 / 9) - 1) <= 0.001);
+});

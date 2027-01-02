@@ -427,7 +427,7 @@ function buildEncodeArgs({ input, output, settings, probe, colorEvidence, output
   const copyOrdinals = { audio: 0, subtitle: 0, attachment: 0 };
   const copySpecifiers = { audio: 'a', subtitle: 's', attachment: 't' };
   for (const stream of mapped.slice(1)) {
-    // mappedStreams already rejects unsupported types and omits alternate video.
+    // mappedStreams already rejects unsupported types and additional motion video.
     args.push(`-c:${copySpecifiers[stream.codec_type]}:${copyOrdinals[stream.codec_type]++}`, 'copy');
   }
   mapped.forEach((stream, index) => {
